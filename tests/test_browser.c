@@ -1550,6 +1550,20 @@ static void command_cases(void)
     check(strstr(report, "last navigations") && strstr(report, "/landing") && strstr(report, "errors (") && strstr(report, "[custom search]")
               && !strstr(report, "SECRET42"),
           "command_log_export_report_redacted", report);
+    // #113 (6): the header names the User-Agent in effect (ua defaults to honest, #86), not
+    // the Chrome string the skin hands over, and lists every site or tab override.
+    char user_agent_line[256];
+    snprintf(user_agent_line, sizeof user_agent_line, "user agent: %s\n", HONEST_UA);
+    check(strstr(report, user_agent_line) && !strstr(report, "user agent: Mozilla/5.0 (Linux; Android 16; K)"),
+          "command_log_export_user_agent_in_effect", report);
+    post_command(browser, "config.set", "site example.com ua chrome");
+    host_run_for(&host, 30);
+    wanted = host.counters.commands + 1;
+    post_command(browser, "log.export", NULL);
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    report = host.command_argument ? host.command_argument : "";
+    check(strstr(report, user_agent_line) && strstr(report, "user agent override: site example.com: chrome ("),
+          "command_log_export_user_agent_overrides", report);
     post_command(browser, "no.such", NULL);
     host_run_for(&host, 30);
     check(console_has(browser, "unknown command no.such"), "command_unknown_is_reported", NULL);

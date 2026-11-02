@@ -5127,6 +5127,9 @@ PhaseTimes phase_times;
 
 void style_compute(Document *document, const MediaEnvironment *environment)
 {
+    // Selectors and the cascade read style attribute text: inline style blocks that scripts
+    // changed since the last pass are written out once here, not on every write (#113).
+    document_style_flush_all(document);
     StyleSet *set = style_set(document);
     if (!set)
         return;

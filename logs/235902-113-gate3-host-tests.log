@@ -1,0 +1,3111 @@
+(host cc: clang version 22.1.8; sanitize: none)
+== suite arena
+PASS reset_after_oversized_first
+PASS usable_after_oversized_reset
+PASS repeated_reset
+PASS create_one_chunk
+PASS push_16_aligned
+PASS push_grows_chunks
+PASS oversized_gets_own_chunk
+PASS oversized_keeps_current_chunk
+PASS reset_to_first_chunk
+PASS push_after_reset
+PASS reset_keeps_high_water
+PASS smaller_reset_keeps_high_water
+PASS alloc_block_size_covers_request
+PASS release_then_same_class_reuses
+PASS other_class_distinct
+PASS quickjs_refill_exact_class
+PASS resize_keeps_contents
+PASS resize_smaller_in_place
+PASS resize_null_allocates
+PASS past_largest_class_is_null
+suite arena: passed 20 failed 0 skipped 0
+== suite raster
+PASS rect_list_draws_whole
+PASS rect_edges_snap_to_device_px
+PASS rect_scales_then_snaps
+PASS rect_alpha_blends_over_white
+PASS rect_transparent_or_empty_draws_nothing
+PASS clip_list_draws_whole
+PASS nested_clips_intersect
+PASS clip_pop_restores_outer
+PASS outer_clip_still_applies
+PASS unbalanced_pop_ignored_then_unclipped
+PASS clipped_items_culled
+PASS scroll_moves_page_items
+PASS fixed_layer_ignores_scroll
+PASS scrolling_layer_resumes
+PASS covering_rect_skips_what_it_hides
+PASS covering_rect_picture
+PASS clipped_rect_does_not_cover
+PASS translucent_rect_does_not_cover
+PASS grouped_rect_does_not_cover
+PASS scrolled_rect_does_not_cover
+PASS fixed_layer_rect_covers
+PASS round_rect_area
+PASS round_rect_corners_open_sides_full
+PASS round_rect_through_rasterizer
+PASS huge_radius_clamped_to_pill
+PASS round_flag_without_radius_is_2px
+PASS oval_area
+PASS outline_straddles_edge
+PASS outline_area
+PASS round_outline_ring
+PASS star_draws
+PASS nonzero_fills_star_middle
+PASS evenodd_empties_star_middle
+PASS fill_rules_differ_by_middle_area
+PASS nonzero_opposite_winding_hole
+PASS nonzero_same_winding_filled
+PASS evenodd_same_winding_hole
+PASS edge_coverage_is_area
+PASS slanted_triangle_area
+PASS cubic_circle_area
+PASS path_origin_and_clip
+PASS path_past_left_edge
+PASS stroke_butt_cap
+PASS stroke_square_cap
+PASS stroke_round_cap
+PASS miter_join_fills_corner
+PASS bevel_join_cuts_corner
+PASS join_areas
+PASS miter_limit_bevels_sharp_turn
+PASS closed_stroke_ring
+PASS stroke_overlap_blends_once
+PASS zero_length_round_cap_dot
+PASS zero_length_butt_nothing
+PASS fill_then_stroke
+PASS opacity_list_draws_whole
+PASS opacity_group_composites_once
+PASS nested_groups_multiply
+PASS opacity_zero_skips_full_passes
+PASS open_group_composited_within_its_clip
+PASS unbalanced_group_end_ignored
+PASS border_list_draws_whole
+PASS solid_border_ring
+PASS border_side_colours
+PASS border_corner_diagonal
+PASS border_side_widths
+PASS rounded_border_ring
+PASS dashed_border
+PASS dotted_border
+PASS double_border
+PASS inset_border_shades
+PASS border_none_draws_nothing
+PASS text_list_draws_whole
+PASS glyph_per_code_point
+PASS glyph_on_snapped_baseline
+PASS glyph_mask_coverage_blends
+PASS glyphs_advance
+PASS subpixel_quarters
+PASS utf8_two_bytes
+PASS utf8_three_bytes
+PASS utf8_four_bytes
+PASS utf8_malformed_replaced
+PASS underline
+PASS text_scaled
+PASS text_clipped_and_culled
+PASS no_glyph_callback
+PASS image_list_draws_whole
+PASS image_corners_keep_source_pixels
+PASS image_filtered_and_bounded
+PASS missing_image_placeholder
+PASS no_image_callback_placeholder
+PASS video_list_draws_whole
+PASS video_letterboxed_bgra_on_black
+PASS no_video_callback_black
+PASS pattern_list_draws_whole
+PASS pattern_repeats_from_tile_origin
+PASS pattern_repeat_x_only
+PASS pattern_no_repeat_one_tile
+PASS pattern_scaled_tile
+PASS pattern_without_pixels_draws_nothing
+PASS bad_magic_rejected
+PASS short_header_rejected
+PASS truncated_item_stops_after_good_ones
+PASS unknown_kind_stops
+PASS count_past_end_stops
+PASS path_bad_command_rejected
+PASS path_missing_point_rejected
+PASS path_count_past_end_rejected
+PASS hostile_numbers_survive
+PASS deep_opacity_nesting
+PASS path_with_inf_point
+PASS path_scaled_past_float_range
+PASS path_denormal_height_edge
+PASS path_denormal_height_edge_draws
+PASS offscreen_cubics_flatten_to_chords
+PASS shape_over_edge_budget_dropped
+PASS scratch_in_frame_arena
+suite raster: passed 116 failed 0 skipped 0
+== suite text_select
+PASS hit_past_glyph_middle_is_after_it
+PASS hit_before_glyph_middle_is_before_it
+PASS hit_right_of_line_is_its_end
+PASS hit_between_blocks_takes_nearest_line
+PASS hit_without_text_finds_nothing
+PASS hit_on_garbage_finds_nothing
+PASS drag_across_lines_copies_with_newline
+PASS backwards_drag_same_text
+PASS click_selects_nothing
+PASS select_all_copies_everything
+PASS copy_reports_full_length
+PASS double_click_selects_word
+PASS double_click_on_space_selects_it
+PASS double_click_at_run_end_takes_last_word
+PASS triple_click_selects_paragraph
+PASS triple_click_stops_at_block_gap
+PASS double_click_word_with_non_ascii_letters
+PASS same_line_runs_joined_gap_is_space
+PASS boxes_cover_selected_glyphs
+PASS selection_holds_on_same_list
+PASS selection_dropped_when_text_changed
+PASS fixed_layer_text_hit_in_viewport_coordinates
+PASS paint_blends_inside_box_only
+PASS paint_survives_nan_and_huge_boxes
+suite text_select: passed 24 failed 0 skipped 0
+== suite download
+PASS html_is_shown
+PASS xhtml_is_shown
+PASS text_is_shown
+PASS image_is_shown
+PASS json_is_shown
+PASS no_type_is_sniffed_as_html
+PASS zip_downloads
+PASS pdf_downloads
+PASS epub_downloads_crlf
+PASS apk_downloads
+PASS octet_stream_downloads
+PASS attachment_downloads_even_html
+PASS attachment_case_insensitive
+PASS inline_html_is_shown
+PASS error_status_is_shown
+PASS partial_content_downloads
+PASS header_name_matched_whole
+PASS name_from_quoted_filename
+PASS name_from_token_filename
+PASS booksdl_real_header
+PASS filename_star_utf8_wins
+PASS filename_star_latin1_to_utf8
+PASS quoted_escapes_and_reserved_quote
+PASS name_from_url_segment
+PASS empty_segment_is_download
+PASS suggested_name_beats_url
+PASS server_name_beats_suggested
+PASS path_components_dropped
+PASS windows_path_dropped
+PASS reserved_replaced
+PASS dots_and_spaces_trimmed
+PASS device_name_prefixed
+PASS control_bytes_replaced
+PASS long_name_cut_keeping_extension
+PASS small_buffer_terminated
+PASS first_try_is_the_name
+PASS first_collision_is_1
+PASS later_collision_numbers
+PASS no_extension
+PASS tar_gz_kept_together
+PASS only_last_extension
+suite download: passed 41 failed 0 skipped 0
+== suite html_tokenizer
+PASS plain_text
+PASS simple_tags
+PASS tag_names_lowercased
+PASS bare_less_than_is_text
+PASS less_than_slash_at_end
+PASS empty_end_tag_dropped
+PASS end_tag_bogus_comment
+PASS attribute_double_quoted
+PASS attribute_single_quoted
+PASS attribute_unquoted
+PASS attribute_no_value
+PASS attribute_spaces_around_equals
+PASS attribute_gt_inside_quotes
+PASS attribute_missing_space
+PASS attribute_duplicate_first_wins
+PASS attribute_names_lowercased
+PASS attribute_equals_name
+PASS attribute_empty_quoted
+PASS attribute_reference_decoded
+PASS attribute_legacy_reference_kept
+PASS self_closing
+PASS slash_inside_tag_ignored
+PASS end_tag_attributes_dropped
+PASS unquoted_value_with_quotes
+PASS comment
+PASS comment_abrupt_empty
+PASS comment_bang_close
+PASS comment_with_dashes
+PASS comment_unterminated
+PASS doctype
+PASS doctype_legacy
+PASS processing_instruction
+PASS cdata_is_bogus_comment
+PASS script_raw
+PASS script_end_tag_case
+PASS script_not_end_tag_prefix
+PASS script_unterminated
+PASS style_raw_no_references
+PASS title_rcdata_references
+PASS textarea_rcdata
+PASS empty_script
+PASS plaintext_to_end
+PASS named_references
+PASS named_typographic
+PASS legacy_without_semicolon
+PASS non_legacy_needs_semicolon
+PASS unknown_reference_literal
+PASS numeric_decimal
+PASS numeric_emoji
+PASS numeric_invalid
+PASS numeric_windows_1252
+PASS numeric_no_digits
+PASS reference_longest_match
+PASS reference_legacy_in_attribute_before_alnum
+PASS reference_legacy_in_text_before_alnum
+PASS reference_truncated
+PASS reference_lone_ampersand
+PASS crlf_normalized
+PASS cr_at_ends_and_doubled
+PASS nul_kept_in_data_state
+PASS invalid_utf8_passes_through
+PASS eof_inside_tag_drops_it
+PASS eof_inside_attribute_name
+PASS huge_attribute_value
+suite html_tokenizer: passed 64 failed 0 skipped 0
+== suite html_tree
+PASS empty_input
+PASS implied_everything
+PASS doctype_and_comment
+PASS head_content_goes_to_head
+PASS whitespace_between_head_elements_kept_in_head
+PASS template_in_head_keeps_content
+PASS head_content_after_head_closed
+PASS html_attributes_kept
+PASS duplicate_body_ignored
+PASS xhtml_style_cdata_unwrapped
+PASS xhtml_style_comment_dropped_entities_decoded
+PASS xhtml_self_closed_div_is_empty
+PASS xhtml_self_closed_style_then_text
+PASS html_style_cdata_kept
+PASS paragraph_closes_paragraph
+PASS block_closes_paragraph
+PASS inline_stays_in_paragraph
+PASS list_items
+PASS nested_list_items
+PASS list_item_closes_paragraph
+PASS definition_list
+PASS options
+PASS table_rows_and_cells
+PASS table_sections
+PASS void_elements
+PASS self_closing_ignored_on_html
+PASS self_closing_honoured_in_svg
+PASS stray_end_p_makes_empty_p
+PASS end_br_is_br
+PASS stray_end_tags_ignored
+PASS misnested_formatting
+PASS formatting_end_blocked_by_block
+PASS nested_links_split
+PASS heading_closes_heading
+PASS any_heading_end_closes
+PASS pre_leading_newline_dropped
+PASS pre_only_first_newline
+PASS unknown_elements
+PASS unknown_end_tag_not_open
+PASS content_after_body_end
+PASS script_in_body
+PASS image_renamed_img
+PASS text_merged_across_references
+PASS depth_cap_10k_divs
+PASS title_collapsed_and_trimmed
+PASS base_href_first
+PASS scripts_in_order_module_last_nomodule_skipped
+PASS no_title_is_null
+PASS no_base_is_null
+PASS no_scripts_is_null
+PASS missing_attribute_is_null
+PASS attribute_lookup_href
+PASS attribute_lookup_class
+PASS inner_html_ok
+PASS inner_html_row_context_ok
+PASS inner_html_result_in_place_and_nothing_on_document_node
+PASS inner_html_context_name_survives_pool_growth
+PASS inner_html_too_deep_leaves_parent
+PASS inner_html_costs_only_its_content_nodes
+  (1003 nodes for 1000 sets)
+PASS inner_html_after_reuse_ok
+PASS inner_html_other_context_after_reuse_ok
+PASS inner_html_reused_nodes_tree
+PASS example_com_body_shape
+PASS example_com_head_shape
+PASS example_com_title
+PASS example_com_one_external_script
+PASS hostile_parses
+PASS hostile_depth_capped
+PASS hostile_title_references
+PASS hostile_huge_attribute_kept
+PASS hostile_deep_text_present
+PASS hostile_nested_links_split
+PASS hostile_stray_p_makes_empty_p
+suite html_tree: passed 73 failed 0 skipped 0
+== suite layout
+PASS paragraph_one_item
+PASS paragraph_position
+PASS paragraph_content_size
+PASS wrap_first_line
+PASS wrap_second_line
+PASS wrap_one_pixel_over
+PASS fits_at_exact_width
+PASS long_word_breaks_between_characters
+PASS collapse_leading_space_dropped
+PASS collapse_one_space_between_elements
+PASS collapse_space_after_element
+PASS h1_size_bold_margin
+PASS margins_collapse_between_blocks
+PASS h2_to_h6_sizes
+PASS inline_style_flags
+PASS link_text_underlined_blue
+PASS link_hit_box
+PASS text_after_link
+PASS anchor_without_href_is_plain
+PASS wrapped_link_box_per_line
+PASS img_alt_box
+PASS img_alt_text_inside_box
+PASS text_after_img
+PASS img_empty_alt_hidden_missing_alt_placeholder
+PASS linked_image_has_hit_box
+PASS input_box_hidden_skipped
+PASS ul_bullet_outside
+PASS ul_item_indented
+PASS ul_second_item
+PASS ol_numbers_from_start
+PASS nested_list_circle_no_margin
+PASS third_level_square
+PASS marker_on_first_line_of_nested_block
+PASS empty_item_marker_not_carried
+PASS blockquote_indent
+PASS blockquote_narrower_wrap
+PASS dl_dt_dd
+PASS pre_keeps_spaces
+PASS pre_newline_and_tab
+PASS pre_does_not_wrap
+PASS code_inline_monospace
+PASS br_and_empty_line
+PASS hr_rule
+PASS hr_spacing
+PASS table_rows_cells_spaced
+PASS display_none_elements
+PASS wide_and_invalid_utf8_measured
+PASS empty_document
+PASS float_left_shortens_line
+PASS clear_left_below_float
+PASS float_left_box
+PASS float_right_edge
+PASS context_contains_floats
+PASS border_under_child
+PASS small_author_width
+PASS first_letter
+PASS cjk_no_break_before_closing_punctuation
+PASS break_after_hyphen
+PASS word_break_break_all
+PASS counter_increment_and_style
+PASS counters_nested
+PASS attr_in_content
+PASS example_com_styled_lines_centered_at_360
+PASS example_com_styled_height
+PASS hostile_layout_valid
+PASS hostile_deep_text_laid_out
+PASS hostile_huge_href_carried
+PASS control_text_box_size_20
+PASS control_text_value
+PASS control_password_masked_per_code_point
+PASS control_placeholder_grey
+PASS control_checkbox_checked_and_not
+PASS control_radio_oval_and_dot
+PASS control_button_labels
+PASS control_button_grey_fill
+PASS control_select_shows_selected
+PASS control_select_width_widest_option
+PASS control_textarea_lines
+PASS control_textarea_rows_height
+PASS control_caret_after_value
+PASS control_focus_ring_blue
+PASS control_composition_underline
+PASS control_long_value_keeps_caret_in_view
+PASS control_find_box_and_hit
+PASS find_box_nothing_for_document
+PASS control_caret_on_text_line_in_tall_box
+PASS css_display_none_and_text_align
+PASS margin_auto_centers_and_background_patched
+PASS borders_as_rects
+PASS padding_and_border_offset_text
+PASS visibility_hidden_keeps_space
+PASS roman_markers_and_pseudo_content
+PASS line_height
+PASS flex_space_between
+PASS flex_grow_and_gap
+PASS flex_wrap_to_second_line
+PASS flex_align_items_center
+PASS flex_column_gap
+PASS inline_block_atom
+PASS absolute_against_relative_parent
+PASS absolute_out_of_flow
+PASS fixed_inside_layer
+PASS fixed_out_of_flow
+PASS relative_offset
+PASS overflow_hidden_clips
+PASS media_query_switch_at_412
+PASS flex_item_stretches_to_definite_height
+PASS flex_item_stretches_to_tallest_item
+PASS flex_start_item_keeps_its_height
+PASS stretched_item_height_is_definite_for_children
+PASS flex_item_counts_nested_right_padding
+PASS flex_item_counts_nested_right_margin_and_border
+PASS aspect_ratio_sets_auto_height
+PASS aspect_ratio_single_number
+PASS aspect_ratio_grows_to_content
+PASS aspect_ratio_ignored_with_height
+PASS absolute_height_from_top_and_bottom
+PASS absolute_inset_height_is_definite_for_children
+PASS absolute_percent_height_of_containing_block
+PASS table_columns_shared_across_rows
+PASS table_narrow_column_keeps_min_content
+PASS table_colspan_widens_columns
+PASS table_width_attribute_and_spacing
+PASS table_row_height_and_valign
+PASS table_cell_height_is_minimum
+PASS table_bgcolor_centered
+PASS anonymous_table_around_cells
+PASS anonymous_cell_for_loose_text
+PASS header_group_first_footer_group_last
+PASS fixed_layout_first_row_then_equal_shares
+PASS collapsed_borders_share_the_line
+PASS flex_item_percent_width_of_container
+PASS flex_item_half_width
+PASS percent_inside_measure_is_auto
+PASS flex_text_is_anonymous_item
+PASS justify_center_inside_measure
+PASS center_and_auto_margin_inside_measure
+PASS controls_as_flex_items
+PASS input_css_width_and_height
+PASS button_author_colors
+PASS button_css_padding
+PASS long_alt_text_cut_to_line
+PASS visibility_hidden_paints_nothing
+PASS visibility_visible_child_of_hidden_paints
+PASS clipped_box_does_not_widen_page
+PASS clipped_cell_keeps_min_content
+PASS absolute_box_inside_clip_does_not_widen_page
+PASS fixed_box_does_not_widen_page
+PASS inline_block_on_text_baseline
+PASS mixed_sizes_share_baseline
+PASS negative_margin_top_in_flow
+PASS positive_and_negative_margins_collapse_to_sum
+PASS absolute_box_negative_margin_top
+PASS body_background_paints_the_canvas
+PASS canvas_does_not_lengthen_the_page
+PASS root_background_wins_over_body
+PASS body_keeps_its_own_background_when_root_has_one
+PASS meta_viewport_width
+PASS meta_viewport_width
+PASS meta_viewport_width
+PASS meta_viewport_width
+PASS meta_viewport_width
+PASS meta_viewport_width
+PASS progress_track
+PASS progress_value_part
+PASS progress_default_box_indeterminate
+PASS absolute_child_clipped_by_positioned_overflow_box
+PASS clip_rect_zero_hides_checkbox
+PASS clip_rect_zero_hides_sr_only_text
+PASS clip_path_inset_half_hides_radio
+PASS clip_rect_partial
+PASS appearance_none_checkbox_draws_nothing
+PASS checkbox_css_size
+PASS svg_stroke_current_color
+PASS svg_path_position
+PASS svg_viewbox_scale
+PASS svg_css_fill_and_default_black
+PASS svg_compact_arc_flags
+PASS button_with_svg_icon
+PASS button_with_svg_keeps_native_look
+PASS flex_max_width_and_overflow_min_keep_page_in_viewport
+PASS flex_button_after_confined_url
+PASS flex_auto_margin_pushes_to_end
+PASS text_overflow_ellipsis
+PASS flex_wrap_unset_is_nowrap
+PASS scrolling_flex_row_does_not_widen_page
+PASS ahem_text_is_one_em_per_glyph
+PASS ahem_line_height_one_em_ascent_point_eight
+PASS video_default_box_is_black_300x150
+PASS video_width_height_attributes
+PASS video_one_side_keeps_two_to_one
+PASS audio_without_controls_draws_nothing
+PASS audio_controls_bar_with_play_glyph
+PASS video_with_a_frame_emits_the_video_item
+PASS video_controls_show_pause_while_playing
+PASS collapsed_table_survives_failed_edge_allocation
+PASS collapsed_table_edges_bounded_by_cells
+  (frame arena reserved 2752512 bytes, 2000 cells drawn)
+PASS dense_collapsed_table_still_collapses
+PASS svg_use_fan_out_bounded
+  (49164 paths, 37.7 ms)
+PASS svg_use_lookup_not_linear_in_nodes
+  (with uses 8.6 ms, without 6.6 ms (best of 3))
+PASS ellipsis_long_word_linear
+  (ellipsis 0.1 ms, clip 0.1 ms)
+PASS ellipsis_long_word_cut
+PASS ellipsis_cut_on_code_points
+PASS nested_flex_plain_visits_linear
+PASS nested_flex_plain_time_bounded
+  (plain: depth 10: 76 visits 0.04 ms; depth 20: 136 visits 0.08 ms)
+PASS nested_flex_webbloks_visits_linear
+PASS nested_flex_webbloks_time_bounded
+  (webbloks: depth 10: 76 visits 0.04 ms; depth 20: 136 visits 0.12 ms)
+PASS nested_flex_alternating_visits_linear
+PASS nested_flex_alternating_time_bounded
+  (alternating: depth 10: 63 visits 0.03 ms; depth 20: 123 visits 0.07 ms)
+PASS paint_order_absolute_before_later_relative
+PASS paint_order_negative_z_under_flow
+PASS paint_order_positive_z_over_auto
+PASS paint_order_context_contains_negative_child
+PASS paint_order_auto_is_not_a_context
+PASS paint_order_opacity_context
+PASS paint_order_moved_box_keeps_clip
+PASS paint_order_fixed_layer_holds_its_descendants
+PASS paint_order_float_paints_with_its_positioned_box
+PASS paint_order_fixed_escapes_fixed_parent_clip
+PASS paint_order_flex_item_z_index
+PASS flex_max_width_redistributes_free_space
+PASS flex_min_width_redistributes_shrink
+PASS svg_use_resolves_connected_element_after_inner_html
+PASS svg_use_skips_template_content
+PASS svg_use_resolves_inside_shadow_tree
+PASS ellipsis_after_inline_block_visible
+PASS zero_width_combining_acute
+PASS zero_width_thai_tone_mark
+PASS zero_width_hebrew_points
+PASS zero_width_devanagari_virama
+PASS zero_width_joiners_and_spaces
+PASS zero_width_variation_selector
+PASS zero_width_byte_order_mark
+PASS zero_width_bidi_controls
+PASS advance_cache_one_call_per_run
+PASS advance_cache_second_measure_asks_nothing
+PASS advance_cache_per_face
+PASS advance_cache_latin_and_marks_not_asked
+PASS advance_cache_code_point_hit
+PASS advance_cache_code_point_miss_once
+PASS advance_cache_latin_then_past_table
+PASS advance_cache_batches_and_grows
+PASS advance_cache_cap_linear
+PASS advance_cache_refused_keeps_estimate
+PASS fixed_percent_width_of_viewport_with_negative_left
+PASS absolute_percent_width_of_containing_block_with_negative_left
+PASS absolute_shrink_to_fit_room_right_of_negative_left
+PASS hit_skips_pointer_events_none_menu_over_results
+PASS hit_skips_visibility_hidden_dropdown
+PASS hit_visible_child_of_hidden_parent_takes_taps
+PASS hit_pointer_events_auto_child_of_none_parent
+PASS hit_svg_pointer_events_value_is_auto_for_a_box
+PASS hit_opacity_zero_still_takes_taps
+PASS hit_positioned_box_where_it_is_placed_not_above
+PASS hit_positioned_box_at_its_place
+PASS hit_higher_z_index_wins
+PASS hit_positioned_empty_overlay_over_flow_text
+PASS hit_pointer_events_none_block_passes_to_the_block_under
+PASS opacity_zero_absolute_paints_nothing
+PASS opacity_zero_subtree_paints_nothing
+PASS opacity_zero_link_still_tappable
+PASS opacity_zero_with_animation_still_paints
+PASS opacity_half_still_paints
+PASS video_moves_with_relative_offset
+PASS youtube_watch_drawer_off_screen
+PASS youtube_watch_touch_feedback_not_painted
+PASS svg_empty_mask_hides
+PASS svg_mask_with_content_still_draws
+PASS fixed_child_of_transformed_box_sits_in_it
+PASS absolute_child_of_transformed_box_sits_in_it
+PASS transform_none_is_no_containing_block
+PASS grid_named_areas_side_by_side
+PASS grid_container_is_one_row_tall
+PASS grid_areas_across_rows
+PASS grid_auto_placement_row_by_row
+PASS grid_line_numbers_and_fixed_rows
+PASS grid_auto_column_fits_content
+PASS grid_single_column_row_gap
+PASS flex_list_items_side_by_side
+PASS grid_list_items_side_by_side
+PASS root_height_100_percent_page_scrolls_to_content_end
+PASS fixed_height_box_overflow_lengthens_page
+PASS clipped_overflow_does_not_lengthen_page
+PASS root_height_100_percent_grid_page_scrolls
+PASS select_all_over_layout_runs
+PASS double_click_over_layout_word
+suite layout: passed 286 failed 0 skipped 0
+== suite css
+PASS rules_and_declarations
+PASS declaration_values_trimmed
+PASS important
+PASS custom_property
+PASS var_detected
+PASS comma_list_shares_declarations
+PASS specificity_and_order
+PASS rules_from_media_supports_layer_only
+PASS media_nesting
+PASS string_with_comment_and_braces
+PASS supports_conditions_evaluated
+PASS partless_first_selector
+PASS comments_are_whitespace
+PASS unclosed_comment_runs_to_end
+PASS good_rules_survive_bad_neighbours
+PASS bad_selector_counted
+PASS unclosed_block_runs_to_end
+PASS important_variants_unknown_dropped
+PASS html_comment_tokens_ignored
+PASS long_selector_list
+PASS one_bad_selector_drops_the_list
+PASS hostile_input_no_rules_no_crash
+PASS inline_declarations
+PASS property_lookup
+PASS invalid_background_values_dropped
+PASS valid_background_values_kept
+PASS background_image_deep_image_set_returns_invalid
+PASS background_image_deep_cross_fade_returns_invalid
+PASS background_image_validation_bounded_at_100000_levels
+PASS background_image_shallow_nesting_still_valid
+PASS escaped_selectors_not_dropped
+PASS escaped_selector_rule_count
+PASS escaped_class_names_decoded
+PASS escaped_selector_blocks_intact
+suite css: passed 34 failed 0 skipped 0
+== suite style
+PASS colors
+PASS bad_colors_rejected
+PASS media_queries_at_412px
+PASS media_range_syntax_at_412px
+PASS background_gradient_resets_color
+PASS background_url_resets_color
+PASS background_color_beside_image_kept
+PASS background_position_only_resets_color
+PASS background_color_stop_not_taken
+PASS background_color_longhand
+PASS box_sizing_inherit
+PASS box_sizing_inherit_from_content_box
+PASS type_selector
+PASS more_specific_wins
+PASS id_beats_classes
+PASS later_rule_wins_at_equal_specificity
+PASS important_beats_id_and_inline
+PASS inline_beats_rules
+PASS media_rules
+PASS em_against_parent_and_color_inherits
+PASS rem_against_root
+PASS calc_keeps_percent_and_px
+PASS percent_font_size_and_inherited_color
+PASS padding_shorthand_em
+PASS viewport_units
+PASS bolder_and_unitless_line_height
+PASS line_height_px_and_letter_spacing_em
+PASS var_and_calc_of_var
+PASS custom_property_inherits
+PASS fallback_and_invalid_var
+PASS nested_fallback_var
+PASS cycle_does_not_hang
+PASS custom_index_own_chain
+PASS custom_index_override_above_index
+PASS custom_index_nearest_wins_through_two_indexes
+PASS custom_index_sibling_does_not_see_cousin
+PASS ua_h1
+PASS ua_paragraph
+PASS ua_link_only_with_href
+PASS ua_lists
+PASS ua_pre
+PASS ua_hidden_and_bold
+PASS before_content_escape
+PASS after_content_and_style
+PASS content_none_no_pseudo
+PASS text_node_uses_parent_style
+PASS computed_value_text
+PASS class_buckets_match
+PASS link_hrefs_skip_alternate
+PASS link_sheets_in_document_order
+PASS late_link_sheet_appended
+PASS sharing_keeps_different_matches_apart
+PASS identical_siblings_share
+PASS pseudo_content_not_shared_away
+PASS same_style_attribute_parsed_once_applies_twice
+PASS hints_tell_apart_and_share
+PASS fewer_styles_than_elements
+PASS comment_in_string_kept
+PASS dom_style_text_untouched
+PASS hint_body_bgcolor_text
+PASS table_display_table
+PASS hint_table_width_percent
+PASS hint_cellspacing
+PASS hint_table_align_center
+PASS hint_row_bgcolor
+PASS hint_cell_bgcolor_size
+PASS hint_cell_align_valign_nowrap
+PASS hint_cellpadding_beats_ua
+PASS ua_cell_valign_middle
+PASS hint_font_color_size_face
+PASS hint_font_relative_size
+PASS center_centers_tables
+PASS hint_div_align
+PASS hint_img_size
+PASS hint_table_border
+PASS author_rules_beat_hints
+PASS visited_never_matches
+PASS partial_equals_full_descendant_rules
+PASS partial_equals_full_sibling_rules
+PASS change_restyles_only_its_subtree
+PASS partial_restyle_applied
+PASS width_change_without_media_flip_restyles_nothing
+PASS width_change_keeps_styles
+PASS media_flip_restyles
+PASS media_flip_back_restyles
+PASS viewport_units_follow_width
+PASS height_units_ignore_width_changes
+PASS max_in_var_in_calc
+PASS min_clamp_max_absolute
+PASS percent_argument_first_and_nested_max
+PASS restyle_does_not_grow_page_arena
+  (page arena +10240 bytes over 1000 toggles, chains hold 65536)
+PASS custom_chains_right_after_reclaim
+PASS scope_pseudo_is_the_root
+PASS scope_rule_applies_inside
+PASS scope_rule_not_outside
+PASS scope_relative_child_selector
+PASS scope_with_limit_applies_above_it
+PASS scope_limit_excludes_below
+PASS nested_scopes
+suite style: passed 99 failed 0 skipped 0
+== suite cookies
+PASS host_only_by_default
+PASS domain_attribute
+PASS domain_refusals_and_public_suffixes
+PASS default_path_and_path_match
+PASS same_name_domain_path_replaces
+PASS no_equals_is_a_nameless_value
+PASS longer_path_first
+PASS control_characters_refused
+PASS non_http_urls_refused
+PASS past_expires_not_stored
+PASS max_age_expires
+PASS max_age_beats_expires
+PASS max_age_zero_deletes
+PASS cookie_dates
+PASS secure_only_over_https
+PASS secure_from_http_refused
+PASS http_only_hidden_from_script
+PASS same_site_modes
+PASS cookie_prefixes
+PASS third_party_blocked_same_site_allowed
+PASS registrable_domains
+PASS per_site_limit_drops_oldest
+PASS round_trip_keeps_persistent_only
+PASS round_trip_keeps_flags
+PASS any_flipped_byte_loads_empty
+PASS truncated_loads_empty
+PASS expired_on_load_dropped
+suite cookies: passed 27 failed 0 skipped 0
+== suite url
+PASS link_relative_file
+PASS link_parent_directory
+PASS link_root_relative
+PASS link_protocol_relative
+PASS link_absolute_other_host
+PASS link_query_only
+PASS link_whitespace_and_newlines_stripped
+PASS link_javascript_rejected
+PASS link_mailto_rejected
+PASS link_data_rejected
+PASS link_garbage_port_rejected
+PASS link_fragment_only
+PASS link_empty_is_document
+PASS link_scheme_uppercase_lowered
+PASS link_same_scheme_relative
+PASS rfc_g
+PASS rfc_dot_g
+PASS rfc_g_slash
+PASS rfc_slash_g
+PASS rfc_query
+PASS rfc_g_query
+PASS rfc_fragment
+PASS rfc_dot
+PASS rfc_dot_slash
+PASS rfc_dot_dot
+PASS rfc_dot_dot_g
+PASS rfc_dot_dot_twice
+PASS rfc_dot_dot_twice_g
+PASS rfc_above_root
+PASS rfc_dot_inside
+PASS rfc_dot_dot_inside
+PASS rfc_g_dot
+PASS rfc_dot_dot_g_name
+PASS rfc_g_semicolon
+PASS relative_on_host_without_path
+PASS base_href_resolved_against_page
+PASS link_against_base
+PASS url_bare_host_gets_https
+PASS url_bare_host_with_path
+PASS url_explicit_http_kept
+PASS url_empty_rejected
+PASS url_other_scheme_rejected
+PASS url_typed_host_lowercased
+PASS url_typed_bare_host_lowercased
+PASS link_absolute_host_lowercased
+PASS link_protocol_relative_host_lowercased
+PASS link_relative_on_upper_base_lowercased
+PASS url_javascript_scheme_rejected
+PASS search_google
+PASS search_duckduckgo
+PASS search_single_word
+PASS search_decimal_number
+PASS search_question_with_dot
+PASS search_javascript_text
+PASS address_bare_host
+PASS address_with_path
+PASS address_scheme
+PASS address_localhost_port
+PASS address_ipv4
+PASS address_turkish_tld_host
+PASS address_idn_tld
+PASS typed_empty
+PASS typed_about_page
+PASS typed_about_scheme_lowercased
+PASS typed_about_with_space_is_search
+PASS posted_about_page
+PASS url_is_about_rule
+PASS search_custom_template
+PASS search_custom_without_template_is_google
+PASS search_template_rule
+PASS redact_custom_search
+PASS redact_other_url_kept
+PASS submit_get_replaces_query_and_fragment
+PASS submit_get_empty_action_is_document
+PASS submit_get_relative_action
+PASS submit_get_empty_entries
+PASS submit_post_keeps_url
+PASS submit_javascript_action_refused
+PASS submit_query_only_action
+PASS urlencode_matches_c_rules
+PASS urlencode_turkish
+PASS urlencode_emoji
+PASS request_form_encodes_unsafe
+PASS request_form_keeps_percent
+PASS request_form_utf8
+PASS data_url_percent
+PASS data_url_base64_skips_spaces
+PASS data_url_base64_escaped_padding
+PASS data_url_broken_escape_refused
+PASS data_url_other_scheme
+PASS data_url_without_comma
+PASS fetch_site_navigation
+PASS fetch_site_same_origin
+PASS fetch_site_same_site
+PASS fetch_site_cross_site
+PASS fetch_site_scheme_differs
+PASS escape_html
+suite url: passed 97 failed 0 skipped 0
+== suite media
+PASS demux h264-aac.mp4 progressive piece 0
+PASS demux h264-aac.mp4 progressive piece 1000
+PASS demux h264-aac-faststart.mp4 progressive piece 0
+PASS demux h264-aac-faststart.mp4 progressive piece 777
+PASS demux hevc.mp4 progressive piece 0
+PASS demux av1.mp4 progressive piece 0
+PASS demux h264-frag.mp4 segments piece 0
+PASS demux h264-frag.mp4 segments piece 333
+PASS demux h264-frag.mp4 progressive piece 0
+PASS demux aac-frag.mp4 segments piece 0
+PASS demux aac-frag.mp4 segments piece 100
+PASS demux vp9-opus.webm progressive piece 0
+PASS demux vp9-opus.webm segments piece 0
+PASS demux vp9-opus.webm segments piece 97
+PASS demux vp8.webm progressive piece 0
+PASS demux av1.webm progressive piece 0
+PASS demux av1.webm segments piece 50
+PASS demux sine.mp3 progressive piece 0
+PASS demux sine.mp3 progressive piece 37
+PASS demux vbr.mp3 segments piece 0
+PASS demux vbr.mp3 segments piece 64
+PASS tracks h264-aac.mp4 0 avc1.64000b
+PASS tracks h264-aac.mp4 1 mp4a.40.2
+PASS tracks hevc.mp4 0 hvc1.1.6.L30.90
+PASS tracks av1.mp4 0 av01.0.00M.08
+PASS tracks vp9-opus.webm 0 vp9
+PASS tracks vp9-opus.webm 1 opus
+PASS tracks av1.webm 0 av01.0.00M.08
+PASS tracks vbr.mp3 0 mp3
+PASS webm built: lacing, unknown sizes, groups (progressive, piece 0)
+PASS webm built: lacing, unknown sizes, groups (segments, piece 0)
+PASS webm built: lacing, unknown sizes, groups (progressive, piece 1)
+PASS webm built: lacing, unknown sizes, groups (segments, piece 1)
+PASS webm built: lacing, unknown sizes, groups (progressive, piece 7)
+PASS webm built: lacing, unknown sizes, groups (segments, piece 7)
+PASS webm built: lacing, unknown sizes, groups (progressive, piece 64)
+PASS webm built: lacing, unknown sizes, groups (segments, piece 64)
+PASS opus packet durations from the TOC byte
+PASS sniffing mp4 and webm
+PASS type video/mp4; codecs="avc1.42E01E, mp4a.40.2" -> 2
+PASS type video/mp4;codecs=avc1.4d401e -> 2
+PASS type video/mp4 -> 1
+PASS type VIDEO/MP4 -> 1
+PASS type audio/mp4; codecs="mp4a.40.2" -> 2
+PASS type audio/mp4; codecs="avc1.42E01E" -> 0
+PASS type video/mp4; codecs="avc1.42E01" -> 0
+PASS type video/mp4; codecs="vorbis" -> 0
+PASS type video/mp4; codecs="hvc1.1.6.L93.B0" -> 0
+PASS type video/webm; codecs="vp9" -> 2
+PASS type video/webm; codecs="vp09.00.10.08" -> 2
+PASS type video/webm; codecs="vp09.00.10.09" -> 0
+PASS type video/webm; codecs="vp8, vorbis" -> 2
+PASS type audio/webm; codecs="opus" -> 2
+PASS type audio/webm; codecs="vp9" -> 0
+PASS type video/webm; codecs="avc1.42E01E" -> 0
+PASS type video/webm; codecs="" -> 1
+PASS type video/webm;codecs= -> 1
+PASS type video/webm;codecs -> 1
+PASS type video/webm;codecs="," -> 0
+PASS type audio/mp4;codecs="Opus" -> 2
+PASS type AUDIO/WEBM;CODECS="vorbis" -> 2
+PASS type audio/webm;codecs=vorbis;test="6" -> 2
+PASS type audio/mp4;codecs="mp4a.40." -> 0
+PASS type video/webm; codecs="vp9 -> 0
+PASS type video/ogg; codecs="theora" -> 0
+PASS type audio/mpeg -> 0
+PASS type audio/mpeg -> 1
+PASS type audio/mp3; codecs=mp3 -> 2
+PASS type video/mpeg -> 0
+PASS type  -> 0
+PASS type video/mp4 -> 0 (no decoders)
+PASS type video/webm; codecs="vp9" -> 0 (no decoders)
+PASS codec string grammar per family
+PASS mse: init then every segment
+PASS mse: re-appending replaces frames
+PASS mse: remove takes dependents to the next keyframe
+PASS mse: out of order segments merge into one range
+PASS mse: track buffer stays in decode order
+PASS mse: timestampOffset
+PASS mse: sequence mode
+PASS mse: appendWindow drops frames outside it
+PASS mse: an audio-only SourceBuffer, 8 MB cap
+PASS mse: webm with two tracks, buffered is their intersection
+PASS mse: a media segment before any init segment is an append error
+PASS mse: an init segment with a codec nobody decodes
+PASS mse: a box smaller than its header is an append error
+PASS mse: abort forgets a partial segment
+PASS mse: eviction behind the current time, else QuotaExceededError
+suite media: passed 88 failed 0 skipped 0
+== suite mediacodec
+PASS type avc1.42E01E
+PASS type avc1.42c01e
+PASS type avc1.4d401f
+PASS type avc1.640028
+PASS type avc3.640033
+PASS type avc1.6e0028
+PASS type avc1.42000b
+PASS type avc1.42100b
+PASS type avc1.420009
+PASS type avc1.640034
+PASS type avc1.53001f
+PASS type avc1.6400
+PASS type avc1.64001g
+PASS type hvc1.1.6.L93.B0
+PASS type hev1.2.4.L120.B0
+PASS type hvc1.1.6.H150.90
+PASS type hvc1.1.6.L186.B0
+PASS type hvc1.4.10.L120.9D.08
+PASS type hvc1.1.6.L94.B0
+PASS type vp09.00.10.08
+PASS type vp09.00.51.08.01.01.01.01.00
+PASS type vp09.02.10.10.01.01.01.01.00
+PASS type vp09.02.10.10.01.09.16.09.01
+PASS type vp09.02.10.10.01.09.18.09.01
+PASS type vp09.00.15.08
+PASS type vp9
+PASS type vp9.0
+PASS type vp8
+PASS type vp08.00.10.08
+PASS type av01.0.04M.08
+PASS type av01.0.08M.10
+PASS type av01.0.13H.08
+PASS type av01.0.12M.10.0.110.09.16.09.0
+PASS type av01.0.12M.10.0.110.01.01.01.0
+PASS type av01.1.04M.08
+PASS type av01.0.04M.12
+PASS type mp4a.40.2
+PASS type mp4a.40.5
+PASS type mp4a.40.29
+PASS type mp4a.67
+PASS type mp4a.40.34
+PASS type mp4a.69
+PASS type mp4a.6B
+PASS type mp3
+PASS type opus
+PASS type vorbis
+PASS type flac
+PASS type ac-3
+PASS type 
+PASS setup avcC one SPS one PPS
+PASS setup avcC two SPS two PPS 2-byte lengths
+PASS setup avcC no parameter sets (avc3)
+PASS setup avcC SPS length past the record
+PASS setup avcC 3-byte lengths refused
+PASS setup avcC version 2 refused
+PASS setup avc1 without avcC refused
+PASS setup hvcC VPS SPS PPS
+PASS setup hvcC array past the record
+PASS setup av1C without its marker refused
+PASS setup vpcC to CodecPrivate
+PASS setup vpcC profile 2 10-bit
+PASS setup WebM VP9 CodecPrivate as it is
+PASS setup vp8: no csd
+PASS setup mp3: no csd
+PASS setup AudioSpecificConfig
+PASS setup AAC without its config refused
+PASS setup OpusHead, delay, 80 ms pre-roll
+PASS setup Opus without OpusHead refused
+PASS setup Vorbis headers from Xiph lacing
+PASS setup Vorbis lacing past the record
+PASS setup FLAC fLaC and metadata
+PASS setup unknown codec refused
+PASS fixture h264-aac.mp4 video track
+PASS setup h264-aac.mp4 avcC: SPS and PPS as ffmpeg writes them
+PASS annexb h264-aac.mp4 first sample (SEI, IDR) as ffmpeg's
+PASS fixture hevc.mp4 video track
+PASS setup hevc.mp4 hvcC: VPS, SPS, PPS and SEI as ffmpeg writes them
+PASS annexb hevc.mp4 first sample as ffmpeg's
+PASS setup av1.mp4 av1C as csd-0
+PASS setup av1.webm av1C as csd-0
+PASS setup aac-frag.mp4 AudioSpecificConfig as csd-0
+PASS setup vp9-opus.webm OpusHead, delay 6500 us
+PASS fixture vp9-opus.webm has an OpusHead and a codec delay
+PASS setup vp9-opus.webm VP9 without CodecPrivate: no csd
+PASS annexb 4-byte lengths
+PASS annexb 2-byte lengths grow
+PASS annexb 1-byte lengths grow
+PASS annexb length past the sample refused
+PASS annexb a torn length refused
+PASS annexb an empty NAL unit is dropped
+PASS annexb 3-byte lengths refused
+PASS annexb output too small refused
+PASS picture I420 layout from color format 19
+PASS picture I420 BT.601 limited: white and red
+PASS picture crop to the red half
+PASS picture NV12 gives the I420 result
+PASS picture full range black and white
+PASS picture BT.709 limited red
+PASS picture buffer shorter than its layout refused
+PASS picture crop outside the picture refused
+PASS picture unknown color format refused
+PASS picture Qualcomm NV12 with padded rows
+PASS picture from MediaImage2 (I420) gives the same pixels
+PASS picture MediaImage2 with one plane refused
+PASS picture MediaImage2 with chroma not halved both ways refused
+PASS picture short MediaImage2 refused
+PASS picture 16-bit samples use the high byte
+PASS pcm 16-bit stereo to float
+PASS pcm float mono as it is
+PASS pcm 5.1 mixed down to stereo
+PASS pcm 8-bit unsigned
+PASS pcm 24-bit packed
+PASS pcm stops at the output's capacity
+PASS pcm unknown encoding refused
+suite mediacodec: passed 114 failed 0 skipped 0
+== suite media_android
+PASS store answers avc1.640028
+PASS store answers avc1.42e01e
+PASS store answers avc1.640033
+PASS store answers avc1.6e0028
+PASS store answers vp09.00.10.08
+PASS store answers vp09.01.10.08
+PASS store answers opus
+PASS store answers mp4a.40.2
+PASS store answers hvc1.1.6.L93.B0
+PASS store answers vp09.02.10.10.01.09.16.09.01
+PASS store answers ac-3
+PASS no store and no codec list: nothing claimed
+PASS open: the store's non-secure decoder, on the skin's surface, SPS and PPS as csd
+PASS samples reach the codec with start codes
+PASS unshown pictures: at most four held, the codec never stalls
+PASS video_frame renders its picture and lets the older ones go
+PASS a handle let go earlier is ignored
+PASS a flush voids the handles before it
+PASS the end of stream waits for a free input, then drains
+PASS drained stays drained
+PASS close keeps a pictured surface for the core's word
+PASS surface gone: window released, skin told once
+PASS an unpictured surface goes with its decoder
+PASS with no view one picture waits, the rest are not rendered
+PASS nothing left open
+PASS no surface: output as bytes, and why
+PASS a YUV output becomes BGRA, its buffer handed straight back
+PASS BGRA pictures reach the skin as RGBA
+PASS bytes mode: gone still reaches the skin
+PASS Opus: the store's decoder, OpusHead, delay and pre-roll
+PASS 16-bit PCM out of the decoder becomes float
+PASS a sink opens an AAudio stream
+PASS the ring takes it all before playing; nothing heard yet
+PASS position: the timestamp carried to now, never back
+PASS paused: the position stays
+PASS flush: no jump either way, new frames count from there
+PASS a disconnected stream is replaced, the clock goes on
+PASS a flush before the first start
+PASS closed sinks close their streams
+PASS status line counts
+PASS a 1 s core stall: the device plays on from the ring, the clock moves
+PASS the core tops the ring up after its run
+PASS a mute is heard at once, not after the ring
+PASS the ring runs out: the clock stops at what was written, one underrun
+PASS nothing left open
+suite media_android: passed 45 failed 0 skipped 0
+== suite media_windows
+PASS MFTEnumEx and the documented limits answer avc1.64001f
+PASS MFTEnumEx and the documented limits answer avc1.640033
+PASS MFTEnumEx and the documented limits answer avc1.640034
+PASS MFTEnumEx and the documented limits answer avc1.6e0028
+PASS MFTEnumEx and the documented limits answer avc1.58001e
+PASS MFTEnumEx and the documented limits answer avc1.42e01e
+PASS MFTEnumEx and the documented limits answer mp4a.40.2
+PASS MFTEnumEx and the documented limits answer mp4a.40.5
+PASS MFTEnumEx and the documented limits answer mp4a.40.1
+PASS MFTEnumEx and the documented limits answer opus
+PASS MFTEnumEx and the documented limits answer flac
+PASS MFTEnumEx and the documented limits answer mp3
+PASS MFTEnumEx and the documented limits answer vp09.00.10.08
+PASS MFTEnumEx and the documented limits answer vorbis
+PASS MFTEnumEx and the documented limits answer hvc1.1.6.L93.B0
+PASS MFTEnumEx and the documented limits answer avc1.64001F
+PASS MFTEnumEx and the documented limits answer vp09.02.10.10.01.09.16.09.01
+PASS the probe kept Opus's second layout, refused FLAC after three, and said so
+PASS probes release every MF object and are not counted as decoders
+PASS the Opus probe's second layout is the OpusHead after "OpusHead" (version 1, 2 channels) and decoded
+PASS MFShutdown at the end
+PASS no Media Foundation: nothing claimed, about:media says why
+PASS open: the input type has the container's size, mixed interlacing, and streaming began
+PASS Annex B: SPS and PPS with start codes in front of the keyframe only, NAL lengths become start codes
+PASS MF_E_NOTACCEPTING is the seam's 1 (full: take output, feed again)
+PASS drain: all twelve pictures in presentation order with their times in us, then 2 (drained) for good
+PASS pictures: the 64x48 crop of the padded 64x64 NV12 frame (no padding rows), grey 128 from Y 126 (BT.601 limited)
+PASS flush: the MFT is flushed and 'drained' is forgotten
+PASS about:media names the MFT, its output and the open count
+PASS close: the transform, its activation object (shut down), every type, sample and buffer released
+PASS I420 in the MFT's own 2D buffers (pitch 128): red stays red
+PASS the MFT's own samples are released after each picture
+PASS H.264: the MFT is put in low-latency mode before streaming
+PASS an MFT that would hold 30 pictures still gives them back with 24 in flight
+PASS AAC: HEAACWAVEINFO's 12 bytes (raw, profile 0xFE) + the AudioSpecificConfig; rate and channels from the ASC
+PASS AAC: float PCM out, 1024 frames, the sample's time
+PASS AAC 5.1: the decoder folds down to stereo float
+PASS AV1: opens on an AV1 MFT
+PASS AV1: the sequence header goes in front of keyframes that lack one, after a temporal delimiter, never twice
+PASS AV1: a temporal delimiter longer than its sample is a decode error
+PASS preload: the ring takes PCM, no device and no render thread yet
+PASS play: the render thread opens the device (shared-mode float at the stream's rate, event driven, 100 ms), fills it and starts it
+PASS the clock: IAudioClock's position in ring frames, carried forward by QPC between wakes
+PASS the clock is carried at most as far as the ring frames queued in the device
+PASS a 400 ms stall of the writer: the device plays on from the ring and the clock moves
+PASS dry: silence is padded (one period at a time) and never counted as heard
+PASS refilled while the device plays silence: the clock still says 24000
+PASS refilled: the next real frame follows at most one period of silence; the clock counts it from 24000
+PASS flush: the client is stopped then Reset, nothing from before is heard after, the clock goes on from where it was heard
+PASS pause: the clock holds, the client stops, play starts it again
+PASS volume 0.5: the device hears half
+PASS device lost: the old client is released, a new one opened and started, the clock moves on
+PASS the position never went back
+PASS about:media shows the sink, its ring and the device loss
+PASS close: the client released, the slot free
+PASS no audio device at play: the clock runs through the ring silently, and about:media says so
+PASS a device that appears is opened within half a second and the clock goes on from where the silence left it
+PASS preloaded sinks that never played hold no device stream and no thread
+PASS closing never-played sinks
+PASS media_thread: the core thread's canPlayType
+PASS media_thread: a decoder opens with COM on the media thread
+PASS threaded: open starts a render thread
+PASS threaded: every frame heard once and in order across ring wraps; the clock monotonic
+PASS threaded: close joins the render thread (which undid its COM) and releases the client
+suite media_windows: passed 64 failed 0 skipped 0
+== suite linux_media
+PASS convert_picture_426x240_stays_in_its_block
+PASS convert_picture_256x144_stays_in_its_block
+PASS convert_picture_640x360_stays_in_its_block
+PASS convert_picture_854x480_stays_in_its_block
+PASS convert_picture_1280x720_stays_in_its_block
+PASS convert_picture_2x2_stays_in_its_block
+PASS convert_picture_6x6_stays_in_its_block
+PASS convert_picture_424x240_stays_in_its_block
+PASS convert_picture_842x474_stays_in_its_block
+PASS convert_picture_1x1_stays_in_its_block
+PASS decode_image_webp_426x240_stays_in_its_block
+PASS decode_image_webp_2x2_stays_in_its_block
+PASS decode_image_webp_854x480_stays_in_its_block
+suite linux_media: passed 13 failed 0 skipped 0
+== suite config
+PASS shipped_defaults_parse
+PASS file_parses
+PASS global_value
+PASS value_is_rest_of_line_with_hash
+PASS spaces_around_words
+PASS unknown_key_refused
+PASS key_in_wrong_scope_refused
+PASS bad_switch_refused
+PASS bad_choice_refused
+PASS bad_scope_refused
+PASS uppercase_host_refused
+PASS bad_tab_refused
+PASS missing_version_refused
+PASS newer_version_refused
+PASS duplicate_refused
+PASS bad_template_refused_unechoed
+PASS layers_parse
+PASS default_when_unset
+PASS global_over_default
+PASS registrable_domain_covers_subdomains
+PASS exact_host_over_domain
+PASS tab_over_site
+PASS other_tab_unaffected
+PASS shipped_site_entry_applies
+PASS user_domain_over_shipped_host
+PASS user_global_over_shipped_global
+PASS global_only_key_ignores_site
+PASS no_tree_is_defaults
+PASS resolve_names_the_entry
+PASS generation_base_parses
+PASS line_parses
+PASS edit_is_a_new_generation
+PASS file_keeps_comments_and_order
+PASS tab_and_shipped_resolve
+PASS closed_tab_entries_dropped
+PASS removing_the_users_entry_uncovers_the_shipped_one
+suite config: passed 36 failed 0 skipped 0
+== suite session
+PASS round_trip_10_tabs_20_entries
+PASS restore_order_and_utf8
+PASS active_tab_and_history_index
+PASS empty_session_round_trip
+PASS tabs_without_history
+PASS console_capped_keeps_newest
+PASS reads_m18_java_session
+PASS legacy_encoder_matches_m18_bytes
+PASS writes_v4_without_settings
+PASS v4_keeps_every_tab
+PASS v3_hands_over_its_settings
+PASS v1_file_still_loads
+PASS v2_round_trip_search_engine
+PASS v2_bad_search_engine_refused
+PASS future_version_refused
+PASS v3_custom_engine_round_trip
+PASS custom_engine_without_template_refused
+PASS no_truncation_accepted
+  (bit-flip fuzz: 20000 variants, 4809 still decoded to a valid session, rest refused)
+PASS bit_flips_never_crash_20000
+PASS missing_file_is_no_session
+PASS atomic_write_leaves_no_temp
+PASS load_from_disk
+PASS truncated_file_falls_back
+PASS bad_file_kept_as_session_bad
+PASS garbage_replaces_older_bad_file
+PASS page_round_trip
+PASS missing_page_is_null
+PASS evicts_oldest_past_count
+PASS resave_refreshes_age
+PASS evicts_oldest_past_bytes
+PASS over_cap_page_not_kept_nothing_evicted
+PASS corrupt_page_deleted_reads_missing
+PASS collision_not_served
+PASS file_name_matches_java
+PASS reads_m18_java_page
+PASS writes_m18_page_bytes_exactly
+suite session: passed 36 failed 0 skipped 0
+== suite forms
+PASS kinds_by_tag_and_type
+PASS kinds_allocate_nothing
+PASS value_default_from_attribute
+PASS value_single_line_strips_breaks
+PASS value_default_survives_set
+PASS textarea_default_drops_leading_newline
+PASS number_accepts_valid
+PASS number_rejects_invalid
+PASS checkbox_value_defaults_on
+PASS checkbox_value_attribute
+PASS select_default_selected
+PASS select_option_text_collapsed
+PASS select_set_value_picks_option
+PASS select_set_unknown_value_shows_first
+PASS select_empty
+PASS select_skips_disabled_first
+PASS radio_default_checked
+PASS radio_group_exclusive
+PASS radio_other_form_untouched
+PASS radio_form_attribute_joins_group
+PASS checkbox_uncheck
+PASS reset_restores_defaults
+PASS owner_ancestor
+PASS owner_form_attribute
+PASS owner_form_attribute_unknown_is_none
+PASS label_descendant
+PASS label_for
+PASS label_for_missing
+PASS elements_tree_order
+PASS urlencode_edge_cases
+PASS urlencode_turkish
+PASS submission_entries_no_submitter
+PASS submission_includes_submitter_only
+PASS submission_button_element_submitter
+PASS submission_get_action_raw
+PASS submission_post
+PASS submission_formmethod_formaction
+PASS implicit_default_button
+PASS implicit_single_field
+PASS implicit_two_fields_no_button_blocked
+PASS implicit_disabled_default_button_blocks
+PASS implicit_checkbox_does_not_block
+PASS focus_caret_at_end
+PASS edit_clear
+PASS edit_compose_first_letter
+PASS edit_composition_span
+PASS edit_commit_same_text_not_a_change
+PASS edit_commit_closes_composition
+PASS edit_composition_bytes_turkish
+PASS edit_typed_value
+PASS edit_backspace_multibyte
+PASS edit_turkish_i_pair_caret_mid
+PASS edit_caret_inside_surrogate_pair
+PASS edit_clamp_and_swap
+PASS edit_script_set_value
+PASS edit_textarea_keeps_newlines
+PASS focus_moves
+PASS utf16_length
+PASS edit_no_growth_per_keystroke
+PASS google_search_field_found
+PASS google_enter_presses_search_button
+PASS google_submission
+suite forms: passed 62 failed 0 skipped 0
+== suite selector
+PASS unsupported_or_malformed_rejected
+PASS subset_accepted
+PASS too_many_complex_rejected
+PASS sixteen_complex_accepted
+PASS tag
+PASS tag_case_insensitive
+PASS id
+PASS id_case_sensitive
+PASS class
+PASS two_classes
+PASS tag_and_class
+PASS class_among_several
+PASS attribute_exists
+PASS attribute_equals
+PASS attribute_name_case_insensitive
+PASS attribute_value_case_sensitive
+PASS descendant
+PASS child
+PASS child_not_grandchild
+PASS descendant_deeper
+PASS child_rejects_grandchild
+PASS child_chain
+PASS mixed_chain
+PASS descendant_then_child
+PASS comma_list
+PASS comma_list_no_duplicates
+PASS star_matches_every_element
+PASS query_first_is_document_order
+PASS query_first_scoped_to_root
+PASS deep_tree_no_match
+PASS deep_tree_match
+PASS deep_tree_child_and_descendant
+PASS deep_tree_fast
+PASS extended_selectors_match
+PASS specificity
+PASS sibling_chain_not_exponential
+PASS has_descendant
+PASS has_child
+PASS has_adjacent
+PASS has_sibling
+PASS has_list
+PASS not_has
+PASS is_list
+PASS where_list
+PASS not_list
+PASS not_complex
+PASS not_not
+PASS first_of_type
+PASS last_of_type
+PASS only_of_type
+PASS nth_of_type
+PASS placeholder_shown
+PASS nested_in_nested
+PASS eof_closes_bracket
+PASS eof_closes_string_and_bracket
+PASS eof_closes_parenthesis
+PASS scope_parses
+PASS scope_without_scope_is_root_only
+PASS lang_prefix
+PASS lang_case_insensitive
+PASS lang_not_partial_subtag
+PASS lang_list
+PASS lang_escaped_star
+PASS lang_quoted_star
+PASS lang_bare_star_invalid
+PASS lang_number_invalid
+PASS dir_rtl
+PASS dir_ltr_default
+PASS dir_bad_argument_rejected
+PASS escaped_colon_in_attribute_name
+PASS angular_jq_probe_list
+PASS escaped_name_with_value
+PASS escaped_colon_in_class
+PASS escaped_slash_in_class
+PASS escape_starts_class
+PASS escaped_comma_in_class
+PASS tailwind_arbitrary_variant
+PASS hex_escape_space_terminated
+PASS hex_escape_stops_at_six_digits
+PASS hex_escape_in_tag_name
+PASS escaped_tag_name_case_insensitive
+PASS escaped_quote_in_string
+PASS escaped_quote_in_other_string
+PASS hex_escape_to_utf8_in_identifier
+PASS hex_escape_to_utf8_in_string
+PASS string_line_continuation
+PASS zero_escape_is_replacement_character
+PASS surrogate_escape_is_replacement_character
+PASS out_of_range_escape_is_replacement_character
+PASS escape_inside_is
+PASS string_inside_is
+PASS string_inside_has
+PASS string_and_escape_inside_not_list
+PASS parenthesis_inside_string_inside_is
+PASS flag_i_equals
+PASS flag_i_prefix
+PASS flag_i_word
+PASS flag_s_case_sensitive
+PASS flag_s_matches_exact
+PASS escape_buffer_overflow_refused
+suite selector: passed 100 failed 0 skipped 0
+== suite macos_compile
+suite macos_compile: passed 45 failed 0 skipped 0
+== suite windows_compile
+suite windows_compile: passed 49 failed 0 skipped 0
+== suite html5lib_tokenizer
+suite html5lib_tokenizer: passed 6976 failed 0 skipped 60 (known failures 0, regressions 0, newly passing 0)
+== suite html5lib_tree
+suite html5lib_tree: passed 1792 failed 0 skipped 0 (known failures 0, regressions 0, newly passing 0)
+== suite js_seam
+PASS process_create
+PASS tab_create
+PASS evaluate_arithmetic
+PASS evaluate_string_is_raw
+PASS evaluate_undefined
+PASS evaluate_object_as_json
+PASS evaluate_cycle_falls_back
+PASS no_leaked_exception_after_cycle
+PASS evaluate_utf8_roundtrip
+PASS evaluate_respects_length
+PASS exception_reference_error
+PASS exception_has_message_and_stack
+PASS exception_non_error_value
+PASS exception_syntax_error
+PASS evaluate_after_exception
+PASS isolation_define_in_first
+PASS isolation_var_not_visible
+PASS isolation_global_not_visible
+PASS isolation_patch_prototype_in_first
+PASS isolation_prototype_not_shared
+PASS isolation_state_persists_in_tab
+PASS isolation_survives_neighbour_destroy
+PASS console_empty_initially
+PASS console_log_returns_undefined
+PASS console_log_captured
+PASS console_take_clears
+PASS console_second_tab_logs
+PASS console_not_shared_between_tabs
+PASS console_lands_in_own_tab
+PASS console_promise_job_queued
+PASS console_promise_job_ran
+PASS console_logs_error
+PASS console_error_has_message
+PASS console_flood_finishes
+PASS console_flood_capped
+PASS console_recovers_after_take
+PASS budget_interrupts_infinite_loop
+PASS budget_tab_usable_after_interrupt
+PASS budget_endless_job_chain_returns
+PASS destroy_with_pending_job_no_crash
+PASS destroy_pending_job_output_not_misrouted
+PASS unhandled_rejections_reported
+PASS handled_rejections_quiet
+passed 43 failed 0 skipped 0
+== suite js_dom
+PASS title_collapsed
+PASS body
+PASS document_element
+PASS head
+PASS document_node_type
+PASS get_element_by_id
+PASS get_element_by_id_missing
+PASS wrapper_identity
+PASS wrapper_identity_across_calls
+PASS window_self
+PASS title_set
+PASS title_set_reaches_arena
+PASS title_missing_is_empty
+PASS title_created_in_head
+PASS query_all_count
+PASS query_all_document_order
+PASS query_first
+PASS query_none
+PASS element_query_scoped
+PASS element_query_excludes_outside
+PASS query_unsupported_throws
+PASS query_error_name
+PASS query_long_selector_lists
+PASS query_long_list_with_bad_selector_throws
+PASS text_content_get
+PASS inner_html_get
+PASS id_and_class_name
+PASS get_attribute_case_insensitive
+PASS get_attribute_missing
+PASS children_vs_child_nodes
+PASS tree_navigation
+PASS first_element_child
+PASS text_node_type
+PASS contains
+PASS contains_not
+PASS create_and_append
+PASS append_reaches_layout
+PASS mutation_sets_dirty
+PASS dirty_taken_once
+PASS thousand_appends
+PASS thousand_appends_one_dirty
+PASS custom_element_name
+PASS create_element_invalid_name
+PASS append_moves
+PASS insert_before_first
+PASS insert_before_null_appends
+PASS remove_child
+PASS remove_child_not_child
+PASS insert_before_bad_reference
+PASS remove
+PASS remove_detached_is_noop
+PASS append_ancestor_throws
+PASS append_into_text_throws
+PASS append_document_throws
+PASS append_non_node_throws
+PASS set_attribute_lowercases
+PASS set_attribute_replaces
+PASS remove_attribute_keeps_others
+PASS set_attribute_invalid_name
+PASS id_setter
+PASS class_name_setter
+PASS text_content_set_escapes_in_html
+PASS text_content_set_one_text_node
+PASS text_content_empty_removes_all
+PASS inner_html_set
+PASS inner_html_script_kept_not_run
+PASS inner_html_leading_space_and_void
+PASS text_data_set
+PASS inner_html_reaches_layout
+PASS class_list_add_dedupes
+PASS class_list_remove
+PASS class_list_toggle
+PASS class_list_toggle_force
+PASS class_list_contains
+PASS class_list_whitespace_throws
+PASS class_list_empty_throws
+PASS heading_shown
+PASS display_none_get
+PASS display_none_hides_in_layout
+PASS display_cleared
+PASS display_cleared_shows
+PASS display_other_value_shows
+PASS background_image_invalid_ignored
+PASS background_image_negative_radius_refused
+PASS background_image_cross_fade_percent_refused
+PASS background_image_light_dark_strings_refused
+PASS background_image_valid_kept
+PASS background_position_two_horizontal_refused
+PASS background_position_three_value_offset_refused
+PASS background_position_valid_kept
+PASS tree_consistent_after_mutations
+PASS deep_chain_refused
+PASS deep_chain_capped
+PASS deep_subtree_graft_refused
+PASS tree_consistent_after_refusals
+  (adsense pattern: result 16px|0px|true|true, pool +9591 bytes, nodes 39 -> 40, JS heap live 217280 peak 302608)
+PASS adsense_reset_loop_no_quota_error
+PASS adsense_reset_loop_pool_linear
+PASS style_block_serializes_on_read
+PASS style_block_replace_moves_last
+PASS style_block_outer_html
+PASS style_block_selectors_and_clone
+PASS style_block_set_attribute_wins
+PASS style_block_remove_attribute_drops
+PASS style_block_emptied_removes_attribute
+PASS style_block_display_flag
+suite js_dom: passed 105 failed 0 skipped 0
+== suite js_lifetime
+PASS console_kept_with_separator
+PASS first_navigation_no_separator
+PASS globals_fresh_per_page
+PASS new_page_document
+PASS setup_ran
+PASS works_with_page
+PASS no_page_readText_throws
+PASS no_page_appendSomething_throws
+PASS no_page_queryOld_throws
+PASS no_page_toggleClass_throws
+PASS no_page_hide_throws
+PASS no_page_setTimer_throws
+PASS no_page_listen_throws
+PASS no_page_console_log_harmless
+PASS no_page_console_log_dropped
+PASS page_untouched_by_guarded_calls
+PASS tree_consistent
+PASS nothing_reachable_after_navigation
+PASS old_listeners_gone
+PASS attached_everything
+PASS page_heap_holds_150_mb
+PASS page_heap_limit_still_holds
+suite js_lifetime: passed 22 failed 0 skipped 0
+== suite js_timers
+PASS zero_runs_and_next_in_10
+PASS zero_delay_first
+PASS nothing_due_at_9
+PASS not_early
+PASS all_ran_none_left
+PASS due_order_then_id_order
+PASS rescheduled_zero_is_due_now
+PASS one_tick_per_run
+PASS next_tick_next_run
+PASS interval_three_then_self_cleared
+PASS interval_gone
+PASS interval_zero_clamped_to_4ms
+PASS interval_clamped_runs_at_4ms
+PASS returns_id
+PASS string_callback_refused
+PASS bad_delays_are_zero
+PASS long_timer_task_completes
+PASS throwing_timer_reported_others_run
+PASS spinning_timeout_stopped_and_reported
+PASS next_timer_still_runs
+PASS stopped_near_50ms
+PASS spinning_interval_cleared
+PASS spinning_interval_not_rerun
+PASS budget_uncatchable
+PASS evaluation_budget_still_applies
+PASS evaluation_budget_is_its_own
+PASS no_timers_after_navigation
+PASS old_timers_never_fire
+PASS new_page_untouched
+PASS new_page_timers_work
+suite js_timers: passed 30 failed 0 skipped 0
+== suite js_events
+PASS not_prevented
+PASS capture_target_bubble_order
+PASS stop_propagation_finishes_current_node
+PASS stop_immediate_propagation
+PASS prevent_default_reported
+PASS kept_event_after_dispatch
+PASS duplicates_ignored_capture_distinct_once_and_handle_event
+PASS once_removed
+PASS remove_only_matching_capture_flag
+PASS added_during_dispatch_waits
+PASS added_during_dispatch_runs_next_time
+PASS listener_error_reported
+PASS listener_error_does_not_stop_others
+PASS remove_self_during_dispatch
+PASS detached_path_stops_at_root
+PASS dcl_bubbles_then_load_on_window
+PASS spinning_listener_stopped
+PASS spinning_listener_cut_at_budget
+PASS dispatch_abandoned_after_overrun
+PASS found_tap_text
+PASS tap_hits_deepest_element
+PASS tap_dispatches_to_deepest
+PASS found_link_inner_text
+PASS tap_inside_link_hits_inner
+PASS unprevented_link_tap_returns_href
+PASS prevent_default_stops_navigation
+PASS found_button_text
+PASS tap_button
+PASS tap_below_content_hits_nothing
+PASS hidden_not_hit
+PASS hidden_not_dispatched
+PASS closed_details_shows_summary_only
+PASS summary_tap_opens_and_fires_toggle
+PASS summary_tap_closes
+PASS found_start_text
+PASS viewport_change_marks_shown_list_stale
+PASS tap_hits_what_is_on_screen
+PASS tap_after_viewport_change_clicks
+PASS relaid_out_list_is_current
+PASS found_start_text_again
+PASS tap_after_relayout_clicks
+PASS found_details_text
+PASS fragment_link_not_handed_to_shell
+PASS fragment_link_sets_hash
+PASS fragment_link_fires_hashchange
+suite js_events: passed 45 failed 0 skipped 0
+== suite js_scripts
+PASS scripts_found
+PASS nine_classic_scripts_and_a_module
+PASS blocking_in_document_order_then_deferred
+PASS nomodule_and_data_scripts_excluded
+PASS empty_src_and_blank_skipped
+PASS scripts_run_in_order_then_load_events
+PASS error_has_file_and_line
+PASS nomodule_not_run
+PASS syntax_error_reported
+PASS syntax_error_has_name_and_line
+PASS next_script_runs
+PASS module_file_as_classic_script_is_syntax_error
+PASS module_file_as_classic_script_page_goes_on
+PASS demo_scripts_ran_clean
+PASS demo_dom_content_loaded
+PASS demo_counter
+PASS demo_todo_added
+PASS demo_todo_done_and_removed
+PASS demo_remove_done_items
+PASS demo_box_hidden
+PASS demo_box_shown_again
+PASS demo_guarded_link_prevented_once
+PASS demo_interval_pending
+PASS demo_tree_consistent
+PASS modules_deferred_imports_in_order
+PASS module_evaluated_once_per_url
+PASS top_level_await
+PASS dynamic_import
+PASS module_error_has_file_and_line
+PASS failed_graph_not_evaluated
+PASS missing_import_named
+PASS bare_specifier_type_error
+PASS module_fetched_once
+PASS bare_specifier_not_fetched
+PASS module_cycle_failed_import_no_crash
+PASS module_cycle_failed_import_reported
+suite js_scripts: passed 36 failed 0 skipped 0
+== suite js_forms
+PASS js_value_get
+PASS js_value_set_keeps_default
+PASS js_value_set_does_not_touch_attribute
+PASS js_type_strings
+PASS js_checked
+PASS js_select_index_value_options
+PASS js_select_value_set
+PASS js_form_elements_named
+PASS js_form_properties_undefined_on_div
+PASS js_textarea_value
+PASS js_number_sanitized
+PASS js_disabled_reflects
+PASS js_form_reset
+PASS js_focus_event_active_element
+PASS state_focused_field
+PASS edit_fires_input_per_change
+PASS blur_after_edit_fires_change
+PASS blur_without_edit_no_change
+PASS state_generation_moves
+PASS script_value_on_focused_field_bumps_generation
+PASS tap_submit_fires_submit_event
+PASS prevent_default_stops_submission
+PASS tap_submit_builds_submission
+PASS form_submit_skips_event_and_submitter
+PASS request_submit_fires_event
+PASS request_submit_inside_submit_ignored
+PASS request_submit_bad_submitter
+PASS tap_checkbox_toggles_before_click
+PASS tap_checkbox_prevented_reverts
+PASS tap_label_for_toggles
+PASS tap_radio_prevented_restores_old
+PASS tap_checked_radio_stays
+PASS tap_label_text_focuses_field
+PASS tap_text_blurs_field
+PASS tap_select_asks_for_list
+PASS open_select_is_taken_once
+PASS choose_option_fires_change_once
+PASS tap_reset_restores
+PASS enter_single_field_submits
+PASS enter_two_fields_no_button_does_nothing
+PASS enter_dispatches_key_events
+PASS enter_keydown_prevented_skips_submission
+  (google: 3 scripts, 0 threw; console: )
+PASS google_tap_search_field
+PASS google_field_focused
+PASS google_enter_submits_search
+suite js_forms: passed 45 failed 0 skipped 0
+== suite js_frames
+PASS iframe_about_blank_on_insert
+PASS no_load_without_src
+PASS src_resolved
+PASS frame_load_requested
+PASS frame_loaded_realm
+PASS events_across_realms
+PASS cross_document_node_adopted
+PASS frame_timer_queued
+PASS frame_raf_asks_for_frame
+PASS frame_timers_and_raf_run
+PASS frame_layout_at_iframe_width
+PASS second_src
+PASS frame_replaced
+PASS old_frame_document_gone
+PASS removed_frame_has_no_document
+PASS removed_frame_no_requests
+PASS frame_churn_bounded
+frame churn: page arena 3211264 after 10 loads, 3407872 after 60
+PASS frame_module_ran
+PASS frame_module_imports_in_frame_realm
+PASS frame_module_cycle_failed_import_both_fail_no_crash
+PASS frame_module_cycle_failed_import_tab_alive
+PASS frame_fetch_reaches_shell
+PASS frame_fetch_answered_in_frame
+PASS frame_styled_before_load_event
+PASS frame_clipped_to_iframe_box
+PASS iframe_background_painted
+PASS frame_text_painted_in_iframe_box
+PASS frame_links_not_carried_over
+PASS translated_frame_does_not_widen_page
+PASS parsed_iframe_requests_its_src
+PASS parsed_iframe_without_src_is_about_blank
+PASS frame_event_source_close_leaves_no_routes
+PASS iframe_in_inserted_subtree_gets_frame
+PASS iframe_in_shadow_root_gets_frame
+PASS iframe_in_shadow_root_loads_src
+PASS shadow_iframe_attached_when_host_connects
+PASS shadow_iframe_src_change
+PASS shadow_iframe_src_change_loads
+PASS removed_host_takes_the_frame
+PASS post_message_parent_ready
+PASS frame_to_parent_message
+PASS parent_posts_down
+PASS parent_to_frame_message
+PASS same_window_post
+PASS same_window_message
+PASS bad_target_origin_is_syntax_error
+PASS uncloneable_window_message
+PASS iframe_push_state_bound_to_top_history
+PASS history_methods_check_this
+suite js_frames: passed 49 failed 0 skipped 0
+== suite js_workers
+PASS worker_interface_without_shared_ones
+PASS message_round_trip
+PASS structured_values_cross_and_come_back
+PASS post_uncloneable_throws_data_clone_error
+PASS transfer_detaches_and_delivers
+PASS transfer_twice_is_data_clone_error
+PASS messages_keep_their_order
+PASS message_posted_while_starting
+PASS global_scope_shape
+PASS blob_worker_location_has_page_origin
+PASS timers_in_worker
+PASS microtasks_in_worker
+PASS structured_clone_inside_worker
+PASS uncaught_error_reaches_worker_object
+PASS cancelled_worker_error_not_reported
+PASS worker_onerror_returning_true_cancels
+PASS uncancelled_error_event_fired
+PASS uncancelled_worker_error_on_page_console
+PASS error_in_message_handler_fires_error_at_global
+PASS worker_console_runs
+PASS worker_console_reaches_page_console
+PASS revoked_blob_url_fires_error_event
+PASS cross_origin_script_fires_error_event
+PASS unparsable_url_throws_syntax_error
+PASS bad_type_throws_type_error
+PASS parse_error_is_a_plain_error_event
+PASS parse_error_said_on_console
+PASS runtime_syntax_error_is_an_error_event
+PASS terminate_from_message_handler
+PASS terminate_stops_a_busy_loop
+PASS close_ends_after_current_task
+PASS close_drops_queued_messages
+PASS closed_worker_thread_ends
+PASS four_workers_running
+PASS navigation_ends_the_pages_workers
+PASS seventeenth_worker_fires_error
+PASS limit_said_on_console
+PASS sixteen_running_at_the_limit
+PASS terminate_frees_a_place
+PASS tab_close_ends_every_worker
+PASS worker_posting_after_page_end_ends
+PASS nested_worker_round_trip
+PASS worker_interface_in_workers
+PASS nested_error_goes_up_when_not_cancelled
+PASS nested_error_cancelled_in_parent
+PASS cancelled_nested_error_stays_in_parent
+PASS earlier_workers_gone
+PASS chain_running
+PASS parent_and_child_threads
+PASS terminating_parent_ends_child
+PASS worker_message_port_without_worker_timers
+PASS worker_signal_timeout_without_worker_timers
+PASS worker_xhr_failure_without_worker_timers
+PASS worker_start_failure_without_worker_timers
+PASS timer_swapping_worker_gone
+suite js_workers: passed 55 failed 0 skipped 0
+== suite images
+PASS decode_quad.png
+PASS downsample_quad.png
+PASS truncated_never_crash_quad.png
+PASS truncated_header_broken_quad.png
+PASS decode_quad.jpg
+PASS downsample_quad.jpg
+PASS truncated_never_crash_quad.jpg
+PASS truncated_header_broken_quad.jpg
+PASS decode_quad.gif
+PASS downsample_quad.gif
+PASS truncated_never_crash_quad.gif
+PASS truncated_header_broken_quad.gif
+PASS decode_quad.bmp
+PASS downsample_quad.bmp
+PASS truncated_never_crash_quad.bmp
+PASS truncated_header_broken_quad.bmp
+PASS downsample_height_bound
+PASS never_upscaled
+PASS corrupt_png_broken
+PASS empty_broken
+PASS svg_unsupported
+PASS webp_to_platform
+PASS avif_to_platform
+PASS oversized_refused
+PASS srcset_density_exact
+PASS srcset_density_low
+PASS srcset_density_largest_when_none_enough
+PASS srcset_phone_ratio
+PASS srcset_width_descriptors_phone
+PASS srcset_width_descriptors_1x
+PASS src_is_the_1x_candidate
+PASS src_only_trimmed
+PASS srcset_data_url_with_comma
+PASS srcset_bad_descriptor_skipped
+PASS srcset_comma_inside_url
+PASS srcset_trailing_comma_ends_candidate
+PASS no_source
+PASS only_commas_no_source
+PASS reserved_box_before_pixels
+PASS requests_carry_decode_bounds
+PASS install_takes_pixels
+PASS no_jump_when_sized_image_arrives
+PASS image_item_at_attribute_size
+PASS unsized_image_takes_natural_size
+PASS second_install_refused
+PASS broken_shows_alt_box
+PASS css_width_with_height_attribute_stretches
+PASS css_width_height_auto_keeps_ratio
+PASS css_percent_width_of_the_line
+PASS css_max_width_clamps
+PASS css_both_sides_win
+PASS css_width_with_natural_ratio_only
+PASS no_css_natural_size
+PASS min_width_scales_up_with_ratio
+PASS max_height_scales_down_with_ratio
+PASS min_width_and_max_height_both_win
+PASS border_box_content_size
+PASS lazy_only_near_images_requested
+PASS loading_not_requested_twice
+PASS scrolling_near_requests_the_rest
+PASS under_cap_nothing_evicted
+PASS evicts_largest_offscreen_first
+PASS eviction_frees_pixels_and_accounting
+PASS evicted_taken_once
+PASS upload_frees_c_copy_keeps_accounting
+PASS evicted_rerequested_when_near
+PASS generation_bumps_on_install
+PASS seam_requests
+PASS serial_changes_on_navigation
+PASS install_without_request_freed
+PASS late_decode_for_old_page_freed
+PASS install_marks_dirty
+PASS platform_install_old_serial_refused
+suite images: passed 73 failed 0 skipped 0
+== suite web_globals
+  (console: navigator=true | location=https://duckduckgo.com ?q=merhaba&t=h_ | document.location=true | currentScript=HEAD | URLSearchParams=2 | URL=https://duckduckgo.com/x?y=1 | MutationObserver=function | matchMedia=false | requestAnimationFrame=number | localStorage=v | IntersectionObserver=function
+)
+PASS fixture_page_no_errors
+PASS fixture_navigator
+PASS fixture_location
+PASS fixture_document_location
+PASS fixture_current_script
+PASS fixture_url_search_params
+PASS fixture_url
+PASS fixture_mutation_observer
+PASS fixture_match_media
+PASS fixture_request_animation_frame
+PASS fixture_local_storage
+PASS fixture_intersection_observer
+PASS window_self_globalThis
+PASS navigator_user_agent_matches_http
+PASS navigator_languages
+PASS navigator_values
+PASS cookie_enabled_tells_the_truth
+PASS navigator_absent_features
+PASS fetch_and_xhr_no_websocket
+PASS navigator_not_frozen
+PASS location_parts
+PASS location_same_object_everywhere
+PASS location_href_set_navigates
+PASS location_replace
+PASS window_location_assignment
+PASS location_search_set
+PASS location_reload
+PASS location_hash_no_load
+PASS location_hash_updated
+PASS history_length_from_shell
+PASS history_push_state
+PASS history_push_updates_location_and_state
+PASS history_replace_state
+PASS history_other_origin_refused
+PASS history_back_forward_sum
+PASS requests_taken_once
+PASS viewport_and_screen
+PASS scroll_requests_last_wins
+PASS performance_now
+PASS queue_microtask_runs
+PASS queue_microtask_order
+PASS raf_returns_id
+PASS raf_asks_for_a_frame
+PASS raf_runs_once_cancelled_skipped
+PASS raf_inside_frame_wants_next
+PASS raf_next_frame
+PASS raf_no_more_frames
+PASS btoa_latin1
+PASS atob
+PASS btoa_rejects_non_latin1
+PASS atob_rejects_bad_length
+PASS intersection_observe
+PASS intersection_initial_entry
+PASS intersection_no_entry_without_change
+PASS intersection_leaves_viewport
+PASS local_storage_methods_and_properties
+PASS local_storage_delete
+PASS storage_survives_navigation
+PASS storage_per_origin
+PASS session_storage_per_tab
+PASS storage_clear
+PASS storage_quota
+PASS match_media
+PASS computed_style_display
+PASS computed_style_follows_style_display
+PASS console_levels
+PASS console_clear_marker
+PASS computed_style_real_values
+PASS missing_web_api_named
+PASS other_errors_not_called_missing_api
+PASS missing_web_api_once_per_page
+PASS missing_web_api_again_on_next_page
+PASS page_function_not_called_missing_api
+PASS url_relative_dot_segments
+PASS url_percent_encoding
+PASS url_protocol_relative_and_query
+PASS url_relative_without_base_throws
+PASS url_can_parse_and_opaque
+PASS url_search_params_live
+PASS url_search_set_updates_params
+PASS params_parse
+PASS params_object_sort_iterate
+PASS params_pairs_and_encoding
+PASS params_for_each
+PASS mutation_records_wait_for_microtask
+PASS mutation_records_delivered
+PASS mutation_inner_html_and_remove
+PASS mutation_child_lists
+PASS mutation_attribute_filter
+PASS mutation_filter_keeps_only_named
+PASS mutation_take_records
+PASS mutation_disconnect
+PASS mutation_nothing_after_disconnect
+PASS mutation_observe_needs_options
+PASS current_script_null_outside_scripts
+PASS current_script_during_and_after
+PASS document_cookie_empty_string
+PASS document_cookie_write_then_read
+PASS document_cookie_http_only_refused
+PASS document_cookie_hides_http_only_and_deletes
+PASS per_tag_interfaces
+PASS image_constructor
+PASS document_cookie_per_site
+PASS constructors_for_instanceof
+PASS constructors_illegal
+PASS bounding_client_rect_viewport_relative
+PASS offset_box
+PASS detached_element_zero_rect
+PASS get_elements_by_tag_name_html
+PASS get_elements_by_tag_name_scoped_case_insensitive
+PASS get_elements_by_tag_name_star_and_odd_names
+PASS get_elements_by_class_name
+PASS document_named_collections
+PASS document_collections_named_access
+PASS document_style_sheets
+PASS document_fragment_and_clone_node
+PASS fragment_inserted_moves_children
+PASS matches_and_closest
+PASS has_pseudo_class
+PASS contextual_fragment_and_replace_children
+PASS append_prepend_before_after_replace_with
+PASS crypto_random
+PASS crypto_random_quota
+PASS reflected_url_attributes
+PASS reflected_string_and_boolean_attributes
+PASS dataset
+PASS input_type_settable
+PASS node_list_item
+PASS script_events
+PASS create_html_document
+PASS form_targeting_a_frame_not_submitted
+PASS console_commands
+PASS document_fonts
+PASS visual_viewport
+PASS fetch_queued_same_origin_with_cookies
+PASS fetch_resolves_json
+PASS cross_origin_sends_origin
+PASS cors_blocks_unless_allowed
+PASS xhr_queued
+PASS xhr_states_and_load
+PASS fetch_abort_and_failure
+PASS stale_answer_ignored
+PASS fetch_is_streamed_request
+PASS fetch_resolves_at_head
+PASS fetch_body_piece_read_as_it_arrives
+PASS fetch_body_pieces_keep_their_boundaries
+PASS fetch_body_ends_and_is_used
+PASS fetch_text_after_reader_runs
+PASS fetch_text_after_reader_rejects
+PASS fetch_text_waits_for_end
+PASS fetch_text_and_clone_json
+PASS fetch_abort_after_head
+PASS fetch_abort_errors_body
+PASS fetch_abort_cancels_stream
+PASS response_from_stream_runs
+PASS response_from_stream_text
+PASS stream_body_rules
+PASS fetch_clone_original_reads_at_its_pace
+PASS fetch_clone_copy_reads_after_the_end
+PASS fetch_clone_dropped_copy_original_reads_all
+PASS fetch_clone_copy_drains_runs
+PASS fetch_clone_cancelled_original_copy_reads_all
+PASS fetch_clone_both_cancelled_page_goes_on
+PASS event_source_constructed
+PASS event_source_streamed_request
+PASS event_source_messages_in_pieces
+PASS event_source_reconnecting
+PASS event_source_reconnects_with_last_event_id
+PASS event_source_close_cancels_stream
+PASS event_source_closed_gets_nothing
+PASS event_source_wrong_type_fails
+PASS event_source_empty_wrong_type_fails
+PASS event_source_empty_stream_opens_then_reconnects
+PASS event_source_cr_only_event_dispatched
+PASS event_source_crlf_split_across_pieces_is_one_line_end
+PASS event_source_bom_skipped
+PASS element_load_event_does_not_reach_window
+PASS label_control_and_form
+PASS aria_reflection
+PASS template_deep_clone_copies_contents
+PASS style_put_forwards_css_text
+PASS custom_prototype_takes_reflected_names
+PASS div_has_no_per_interface_attributes
+PASS reflected_on_their_interfaces
+PASS per_interface_reflection_works
+PASS structured_clone_values_and_cycles
+PASS structured_clone_data_clone_errors
+PASS structured_clone_identity_survives_getter_frees
+PASS structured_clone_class_instance_as_plain
+PASS structured_clone_prelude_interfaces_refused
+PASS structured_clone_object_create_as_plain
+PASS structured_clone_boxed_number
+PASS structured_clone_boxed_string
+PASS structured_clone_array_length
+PASS structured_clone_detached_buffer
+PASS structured_clone_map_ignores_page_array_from
+PASS structured_clone_date_ignores_value_of
+PASS structured_clone_map_ignores_page_map_global
+PASS structured_clone_error_ignores_page_constructor
+PASS navigation_timing_from_shell
+PASS intl_minimal
+PASS speedometer_globals
+PASS on_handler_properties
+PASS dom_parser
+PASS xml_serializer
+PASS event_constructors
+PASS element_click
+PASS performance_now_sub_millisecond
+PASS element_style_properties
+PASS element_style_remove
+PASS element_from_point
+PASS message_channel_globals
+PASS messages_not_synchronous
+PASS messages_delivered_as_tasks_in_order
+PASS add_event_listener_needs_start
+PASS closed_port_drops_messages
+PASS internal_tasks_page_timers_replaced
+PASS message_port_without_page_timers
+PASS window_post_message_without_page_timers
+PASS inserted_script_error_without_page_timers
+PASS hashchange_without_page_timers
+PASS performance_observer_without_page_timers
+PASS select_event_without_page_timers
+PASS dialog_close_without_page_timers
+PASS selectionchange_without_page_timers
+PASS worker_error_without_page_timers
+PASS abort_signal_timeout_without_page_timers
+PASS page_set_timeout_never_called_by_the_prelude
+PASS scheduler_on_message_channel_set_up
+PASS scheduler_deadlock_fixture_runs
+PASS comment_created_and_parsed
+PASS comment_in_tree_serialized_skipped_by_text_content
+PASS comment_removed
+PASS create_element_ns_svg
+PASS create_element_ns_html
+PASS svg_attributes_and_tree
+PASS svg_remove_attribute_ns_and_bbox
+PASS dom_objects_tagged
+PASS element_scroll_methods
+PASS is_equal_node
+PASS canvas_context
+PASS canvas_state_stack
+PASS canvas_measure_text
+PASS canvas_drawing_calls_accepted
+PASS resize_observer_async
+PASS resize_observer_initial_size
+PASS resize_observer_no_change_no_entry
+PASS resize_observer_reports_change
+PASS computed_width_is_used_size
+PASS client_left_top
+PASS resize_observer_unobserve
+PASS template_content_parsed
+PASS template_import_node
+PASS tree_walker_lit_pattern
+PASS tree_walker_filters_and_node_iterator
+PASS event_target_constructible
+PASS constructable_style_sheet
+PASS attach_shadow
+PASS shadow_tree_scoped_queries
+PASS shadow_is_connected_follows_host
+PASS shadow_event_path_composed_and_retargeted
+PASS host_renders_shadow_tree_not_light_children
+PASS define_upgrades_parsed_elements
+PASS create_element_and_new_construct
+PASS connected_disconnected_and_attributes
+PASS cloned_template_content_upgraded
+PASS shadow_nested_custom_elements
+PASS define_errors
+PASS when_defined_resolves
+PASS many_definitions_upgrade
+PASS blob_and_object_url
+PASS blob_text
+PASS element_attributes
+PASS replace_child
+PASS has_attributes
+PASS range_basics
+PASS range_clone_compare
+PASS compare_document_position
+PASS selection_object
+PASS selection_changes
+PASS selectionchange_coalesced_async
+PASS element_client_rects
+PASS attribute_nodes
+PASS document_has_focus
+PASS document_exec_command_answers_false
+PASS svg_animated_string_interface
+PASS range_geometry
+PASS range_insert_and_delete
+PASS shadow_sheets_scoped
+PASS host_selector_and_replace
+PASS document_adopted_sheets
+PASS shadow_style_element_scoped
+PASS shadow_style_element_changes
+PASS shadow_style_element_after_first_style
+PASS element_outer_html
+PASS box_cache_setup
+PASS box_cache_same_answers
+PASS box_cache_sees_changes
+PASS box_cache_one_pass_per_change
+PASS progress_indeterminate_defaults
+PASS progress_value_max_reflect
+PASS progress_value_clamped_to_max
+PASS download_link_click_reaches_listeners
+PASS blob_download_handed_to_shell
+PASS prevented_download_click
+PASS prevented_download_not_saved
+PASS insert_adjacent_text_positions
+PASS insert_adjacent_element_returns_it
+PASS insert_adjacent_html
+PASS insert_adjacent_bad_position_throws
+PASS insert_adjacent_no_parent_null
+PASS anchor_url_parts
+PASS area_url_parts_and_stringifier
+PASS anchor_setters_rewrite_href
+PASS anchor_without_href
+PASS body_onload_attribute_on_window
+PASS onclick_attribute_scope_and_this
+PASS set_attribute_handler_return_false_prevents
+PASS remove_attribute_clears_handler
+PASS innerhtml_markup_handlers
+PASS text_and_comment_constructors
+PASS text_constructor_needs_new
+PASS character_data_methods
+PASS character_data_offset_checked
+PASS move_before_reorders
+PASS move_before_detached_into_connected_throws
+PASS get_elements_by_name
+PASS doctype_and_loading
+PASS ready_state_listener
+PASS ready_state_changes_with_load_events
+PASS parsed_customized_builtin_upgraded
+PASS create_element_with_is
+PASS new_customized_builtin
+PASS extends_must_be_builtin
+PASS interface_constructor_still_illegal
+PASS custom_element_registry_interface
+PASS create_html_document_is_real
+PASS adopted_node_keeps_wrapper_and_moves
+PASS adopted_node_keeps_listeners
+PASS new_document_is_empty
+PASS create_document_with_doctype
+PASS clone_document_deep
+PASS other_document_not_contained
+PASS form_data_from_form
+PASS form_data_methods
+PASS progress_event
+PASS set_html_unsafe
+PASS sync_xhr_without_network_is_network_error
+PASS sync_xhr_answers_before_send_returns
+PASS document_write_places_after_script_and_runs_scripts
+PASS current_script_after_written_script
+PASS document_write_after_load_dropped
+PASS dom_exception_constructor
+PASS native_dom_error_is_dom_exception
+PASS module_dom_error_is_dom_exception
+PASS create_element_name_rules
+PASS angular_jq_probe_escaped_selector
+PASS navigator_takes_expandos
+PASS navigator_attributes_on_prototype
+PASS navigator_attributes_read_only
+PASS screen_takes_expandos_attributes_on_prototype
+PASS document_referrer_is_a_string
+PASS matches_and_closest_keep_selector_text
+PASS supported_entry_types_sorted
+PASS mark_returns_entry
+PASS mark_constructor_clones_detail_not_buffered
+PASS mark_errors
+PASS measure_forms
+PASS measure_errors
+PASS timeline_queries_sorted
+PASS clear_marks_and_measures
+PASS observer_mark_measure_is_a_task
+PASS observer_gets_mark_and_measure
+PASS observer_buffered_mark_is_a_task
+PASS observer_buffered_mark_replay
+PASS no_unsupported_mark_warning
+PASS define_upgrades_in_shadow_including_order
+PASS define_reads_in_standard_order
+PASS when_defined_same_promise
+PASS nested_construction_during_upgrade
+PASS define_many_into_a_big_document
+PASS processing_instruction_and_cdata
+PASS processing_instruction_and_cdata_errors
+PASS image_pending_not_complete
+PASS image_requests_two
+PASS image_load_and_error_events
+PASS detached_image_pending
+PASS detached_image_requested
+PASS detached_image_loads
+PASS image_src_change_restarts
+PASS image_src_change_requested_again
+PASS image_src_change_loads_again
+PASS image_decode_started
+PASS image_decode_settles
+PASS inserted_inline_script_runs_once
+PASS inner_html_detached_and_data_scripts_do_not_run
+PASS inserted_subtree_script_runs
+PASS script_removed_by_earlier_script_does_not_run
+PASS data_url_fetch_and_script_queued
+PASS data_url_fetch_and_script
+PASS window_named_access
+PASS window_named_access_assignable
+PASS external_scripts_queued
+PASS external_scripts_requested
+PASS external_scripts_run_cross_origin_and_fail
+PASS validity_flags
+PASS check_validity_and_custom
+PASS text_selection
+PASS dialog_methods
+PASS dialog_close_event
+PASS option_constructor
+PASS attr_nodes
+PASS collections_tokens_namespaces
+PASS inner_text_rendered
+PASS script_style_elements_live
+PASS inserted_link_queued
+PASS inserted_link_stylesheet_applies_and_loads
+PASS inner_text_setter_and_translate
+PASS named_slot_assignment
+PASS composed_path
+PASS dataset_is_dom_string_map
+PASS dom_string_map_not_constructible
+PASS interfaces_exposed
+PASS window_interface
+PASS element_interfaces
+PASS object_interfaces
+PASS event_interfaces
+PASS hashchange_queued
+PASS hashchange_is_hash_change_event
+PASS style_sheet_insert_rule_applies
+PASS style_sheet_follows_text
+PASS send_beacon_returns_true
+PASS send_beacon_posts_with_cookies
+PASS send_beacon_answer_ignored
+PASS send_beacon_blob
+PASS send_beacon_blob_body_and_type
+PASS send_beacon_params
+PASS send_beacon_params_body
+PASS send_beacon_quota
+PASS send_beacon_quota_only_first_queued
+PASS send_beacon_quota_released
+PASS send_beacon_bad_arguments
+PASS performance_observer_observes
+PASS performance_observer_gets_navigation_after_load
+PASS performance_observer_buffered_is_a_task
+PASS performance_observer_buffered_replay
+PASS performance_observer_errors
+PASS toggle_attribute
+PASS custom_element_assigns_form_control_names
+PASS form_control_keeps_its_getter
+PASS exec_command_copy_fires_copy_event
+PASS exec_command_copy_writes_the_selection
+PASS copy_event_set_data_and_prevent_default
+PASS copy_event_data_is_what_is_copied
+PASS exec_command_copy_in_a_field
+PASS field_selection_is_copied
+PASS nothing_selected_copies_nothing
+PASS nothing_selected_no_request
+PASS navigator_clipboard_present
+PASS clipboard_write_resolves_read_is_refused
+PASS clipboard_write_text_is_copied
+suite web_globals: passed 461 failed 0 skipped 0
+== suite error_log
+PASS empty_ring
+PASS wraps_to_256
+PASS oldest_overwritten_order_kept
+PASS line_format
+PASS truncated_at_character_boundary
+PASS fields_capped
+PASS empty_fields_dash
+PASS concurrent_total_and_full_ring
+PASS concurrent_no_torn_entries_seen
+PASS crash_reraised_same_signal
+PASS crash_file_written
+PASS java_crash_file_written
+PASS js_uncaught_logged_with_source
+PASS console_error_logged_log_not
+PASS missing_api_logged
+PASS console_format_specifiers
+PASS uncaught_keeps_line_column_and_names_method
+PASS uncaught_names_dom_method
+PASS inserted_external_script_errors_name_its_url
+PASS inserted_inline_script_errors_name_the_document
+suite error_log: passed 20 failed 0 skipped 0
+== suite script_cache
+PASS cache_opens
+PASS first_visit_compiles_and_writes
+PASS second_visit_reads_bytecode
+PASS cached_script_behaves_the_same
+PASS changed_script_replaces_its_entry
+PASS flipped_byte_rejected_before_reading
+PASS truncated_file_rejected
+PASS other_engine_build_rejected
+PASS inline_named_and_small_scripts_not_cached
+PASS module_and_import_cached
+PASS cached_module_graph_runs_the_same
+PASS cached_module_with_failing_import_fails_cleanly
+PASS directory_stays_under_cap
+PASS recently_read_entry_survives_eviction
+PASS miss_queues_the_write_and_returns
+PASS pending_key_not_queued_twice
+PASS writer_thread_writes_it
+PASS written_file_is_read_back
+PASS full_queue_drops_writes
+PASS queued_writes_land_after_resume
+PASS close_finishes_queued_writes
+PASS leftover_temporary_file_removed
+PASS concurrent_write_and_read_never_torn
+  (pages ok 150/150; writer: writes 66 corrupt 0; reader: hits 96 misses 54 writes 35 corrupt 0)
+PASS every_function_source_survives_a_cached_visit
+PASS cache_file_holds_no_function_text
+PASS cache_recovers_after_directory_removed
+PASS flush_returns_when_paused_mid_job
+suite script_cache: passed 27 failed 0 skipped 0
+== suite browser
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_finds_settings
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS sahibinden_login_loads
+PASS sahibinden_login_no_owner_errors
+PASS sahibinden_login_angular_ran
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS resize_burst_lays_out_once
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS frame_renavigated_before_answer_newest_wins
+PASS frame_renavigated_before_answer_no_stale_load
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_log_export_user_agent_in_effect
+PASS command_log_export_user_agent_overrides
+PASS command_unknown_is_reported
+PASS page_clipboard_text_reaches_the_skin
+PASS window_open_without_activation_is_blocked
+PASS window_open_from_a_tap_opens_a_tab
+PASS window_open_consumes_the_activation
+PASS window_open_leaves_the_opener
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 0 of 24 fetches and 0 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:36933/landing, title "", loading 1; chrome url http://127.0.0.1:36933/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+PASS download_page_loads
+PASS attachment_saved_under_its_name
+PASS download_keeps_the_page_and_url
+PASS second_download_gets_number_1
+PASS large_download_streams_past_the_page_cap
+PASS download_attribute_saves_html
+PASS about_downloads_lists_them
+PASS show_in_folder_reveals_once
+PASS about_index_has_build_and_downloads
+suite browser: passed 202 failed 0 skipped 0
+== suite media_element
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS offscreen_muted_autoplay_pauses
+PASS offscreen_pause_frees_its_decoders
+PASS offscreen_paused_position_holds
+PASS scrolled_into_view_resumes
+PASS first_video_now_off_screen_pauses
+PASS resumed_video_decodes_again
+PASS page_pause_not_undone
+PASS setting_off_leaves_it_playing
+PASS setting_off_still_playing
+PASS setting_off_keeps_decoders
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1000 ms: inline (before #108) 0 pictures, longest gap 800 ms; media thread 20 pictures, longest gap 42 ms, worst A/V 1 ms over 20; inline stall 1000 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 50 pictures, pts 208..2583 ms, longest gap 376 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 50 pictures, pts 208..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 84 ms (append task to updateend); pictures in that span 1, longest gap 84 ms; core holds of the media lock: append 6, longest 11.2 ms, p99 11.2 ms; other longest 0.3 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 83 ms (append task to updateend); pictures in that span 2, longest gap 42 ms; core holds of the media lock: append 6, longest 9.3 ms, p99 9.3 ms; other longest 0.1 ms)
+PASS threaded_huge_append_keeps_pictures
+suite media_element: passed 71 failed 0 skipped 0
+== suite about
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+PASS settings_command_opens_config
+PASS config_heading
+PASS config_lists_every_key_with_description
+PASS config_value_and_where_it_came_from
+PASS config_names_the_site_entry
+PASS config_overrides_grouped_by_site
+PASS config_template_never_shown
+PASS config_names_the_file
+PASS config_page_has_no_javascript
+PASS config_fits_412
+PASS config_shows_parse_errors
+PASS config_edit_set
+PASS config_edit_redraws_in_place
+PASS config_edit_set_shown
+PASS config_edit_reset
+PASS config_edit_add_site
+PASS config_edit_set_site
+PASS config_edit_remove_site
+PASS config_edit_invalid_refused_with_reason
+PASS config_edit_bad_host_refused_escaped
+PASS config_edit_text_key_kept_secret
+PASS config_filter
+PASS attack_page_loads
+PASS attack_link_refused
+PASS attack_nearby_link_refused
+PASS attack_form_post_refused
+PASS attack_form_get_refused
+PASS attack_same_fields_from_web_page_ignored
+PASS attack_script_form_submit_refused
+PASS attack_location_refused
+PASS attack_window_open_refused
+PASS attack_push_state_refused
+PASS attack_cannot_read_config
+PASS attack_cannot_frame_config
+PASS attack_scripts_changed_nothing
+PASS attack_redirect_refused
+PASS config_url_cannot_edit
+PASS attacks_wrote_nothing
+PASS attack_console_in_config_tab_runs_nothing
+PASS attack_after_config_in_same_tab_ignored
+PASS config_back_to_page
+PASS config_control_user_edit_works
+suite about: passed 113 failed 0 skipped 0
+PASS rows_tab.dom
+PASS rows_tab.layout
+PASS rows_tab.displaylist
+PASS rows_tab.media
+PASS rows_tab.timing
+PASS rows_tab.log
+PASS rows_config
+PASS rows_browser.tabs
+PASS rows_browser.memory
+PASS rows_browser.fetch
+PASS rows_browser.scriptcache
+PASS rows_browser.workers
+PASS rows_browser.downloads
+PASS rows_sources
+PASS dom_counts_match_the_page
+PASS dom_body_row
+PASS log_row_for_the_probe_is_mine
+PASS media_none_said
+PASS sources_lists_every_source
+PASS config_key_row
+PASS config_edit_rows_carry_slots
+PASS config_leaves_layout_to_panels
+PASS gone_tab_one_row
+PASS nil_source_one_row
+PASS browser_source_needs_no_tab
+PASS window_rows_match_the_whole_walk
+PASS window_formats_only_its_rows
+PASS collapsed_children_not_walked
+PASS toggle_opens_by_key
+PASS toggle_twice_forgets
+PASS layout_lines_parse
+PASS page_rect_from_fractions
+PASS views_split_the_column
+PASS layout_lines_written_back
+PASS missing_parent_left_out
+PASS unknown_source_is_nil_not_dropped
+PASS child_of_a_leaf_left_out
+PASS fractions_fill_after_nil
+PASS no_page_falls_back_to_default
+PASS no_layout_is_default
+PASS bad_layout_line_0_refused
+PASS bad_layout_line_1_refused
+PASS bad_layout_line_2_refused
+PASS bad_layout_line_3_refused
+PASS bad_layout_line_4_refused
+PASS bad_layout_line_5_refused
+PASS bad_layout_line_6_refused
+PASS bad_layout_line_7_refused
+PASS default_view_sends_nothing
+PASS panel_add_beside_page
+PASS panel_shows_the_source_rows
+PASS second_panel_splits_column
+PASS layout_written_to_config_txt
+PASS refresh_never_relayouts_the_page
+PASS unchanged_panels_not_resent
+PASS click_opens_a_row
+PASS wheel_scrolls_rows
+PASS closed_tab_shows_gone_row
+PASS close_mark_closes
+PASS panel_close_newest
+PASS last_close_restores_default
+PASS no_layout_lines_left
+PASS default_again_sends_nothing
+PASS panel_mistakes_said
+PASS layout_restored_from_config
+suite panels: passed 65 failed 0 skipped 0
+(java: openjdk version "21.0.12.1" 2026-08-18 LTS)
+Note: /home/meliksah/projects/browser-wt/c113-frozen/src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== suite ShellTest
+PASS chrome_shaped_user_agent
+PASS user_agent_model_cannot_break_parentheses
+PASS accept_language_from_locales
+PASS accept_language_en_us
+PASS accept_language_empty_list_default
+PASS no_unknown_browser_token
+PASS search_template_validated
+PASS export_redacts_custom_search
+PASS export_without_template_unchanged
+PASS error_report_format
+PASS error_report_empty
+PASS display_list_video_items
+PASS video_picture_letterboxed
+PASS video_picture_unknown_size_fills_the_box
+passed 14 failed 0 skipped 0
+Note: /home/meliksah/projects/browser-wt/c113-frozen/src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== suite DomTest
+PASS title_utf8_across_jni
+PASS console_utf8_across_jni
+PASS scripts_through_core
+PASS layout_text_runs
+PASS layout_link_box
+PASS link_hit_inside
+PASS link_miss_outside
+PASS link_hit_within_slop
+PASS link_miss_beyond_slop
+PASS layout_content_height
+PASS tap_resolves_against_base
+PASS meta_viewport_width_through_core
+PASS link_sheet_applied
+PASS example_com_fixture_through_core
+PASS hostile_fixture_through_core
+PASS display_list_bad_magic_rejected
+PASS display_list_null_rejected
+passed 17 failed 0 skipped 0
+== suite BrowserTest
+PASS loads_through_java_platform
+PASS redirect_followed_by_core
+PASS present_reaches_skin
+PASS chrome_reaches_skin
+PASS script_and_sheet_ran
+PASS cookie_from_302_sent_by_fetch
+PASS console_text
+  (JNI transitions for this load incl. the test's own queries: 101)
+PASS console_panel_receives_text
+PASS worker_through_java_platform
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 36 after round one, 36 after round two; the server saw 6 of 24 fetches and 2 of 24 EventSources cancelled in their own turn)
+PASS typed_text_searches
+PASS skin_commands_through_java_platform
+PASS palette_through_jni
+PASS palette_argument_through_jni
+PASS palette_pages_through_jni
+PASS session_written_on_close
+passed 17 failed 0 skipped 0
+== suite wpt_fast
+suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 16)
+== suite kagi_stream
+SiteProbe (Java platform): PASS (7 events, first message 1252 ms before close, abort -> AbortError)
+site_probe (host C platform): PASS (7 events, first message 1253 ms before close, abort -> AbortError)
+suite kagi_stream: passed 2 failed 0 skipped 0
+== suite raster_diff
+suite raster_diff: passed 6 failed 0 skipped 0
+== suite linux_smoke
+(binary: /home/meliksah/projects/browser-wt/c113-frozen/out/browser-dev-linux, 3037624 bytes; display a free one from :100; OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026))
+http_page: PASS (title 'Linux smoke ok 3000': script and 3000-byte streamed body)
+http_render: PASS (red 20000 px, blue 1600 px)
+http_keepalive: PASS (5 requests on 2 connections, 4 gzip, 3 chunked)
+https_page: PASS (5 requests on 2 TLS connections)
+https_untrusted: PASS (SSLHandshakeException: certificate verify failed: unable to get local issuer certificate)
+example_live: PASS (title Example Domain, 12648 text pixels)
+text_widths: PASS (ink runs per line: 10 10 10 10 10 (ш ж ω Մ, bold ш))
+tabs_restore: PASS (tabs=2 active=1 after SIGTERM and restart)
+media: PASS (title=Media smoke playing probably,probably,probably,probably,probably; 76777 of 76800 box pixels not black)
+media_vp9: PASS (vp9-opus.webm: video surface=1 160x120, 76798 of 76800 box pixels not black)
+media_av1: PASS (av1.webm: video surface=1 160x120, 76800 of 76800 box pixels not black)
+audio_alsa: PASS (audio sink 1: ALSA default 48000 Hz 1 channels, pauses)
+redirect: PASS (302 from the platform, the core followed it to /second.html)
+webp: PASS (green 19800 px, half-alpha red over white 19600 px)
+no_shm: PASS (XPutImage path, red 20000 px)
+input_field: PASS (click on the <input>, typed abc, the page's input event set the title)
+input_caret_one: PASS (carets 1 at 80-80/258-273 ink_right 79)
+input_caret_place: PASS (top 258 (box 244), left 80 after ink at 79)
+input_caret_url_blur: PASS (blurred, carets 0 at - ink_right 79)
+input_wheel: PASS (2 notches down to 288 px, back to 0)
+input_link: PASS (a click on the link navigated)
+input_back: PASS (Alt+Left)
+input_url: PASS (Ctrl+L, typed the address, Enter)
+input_select_all_copy: PASS (Ctrl+A, Ctrl+C on the page: 'Second page
+input_select_word: PASS (a double click on 'The' copied it)
+input_copy: PASS (another client read CLIPBOARD: http://127.0.0.1:40959/second.html)
+input_paste: PASS (Ctrl+V took another client's CLIPBOARD, Enter loaded it)
+input_tab_new: PASS (Ctrl+T: a second tab, the URL field asked for)
+input_palette: PASS (Ctrl+Shift+P, typed tab.close, Enter)
+input_close: PASS (WM_DELETE_WINDOW: http stop requests=9 opened=2 reused=7 retries=0 tls=0 inflated=8)
+suite linux_smoke: passed 30 failed 0 skipped 0
+suites failed 0

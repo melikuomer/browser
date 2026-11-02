@@ -2998,6 +2998,79 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
 
+## #113: owner's m51 error log, web compat (2026-10-29)
+
+- **QuotaExceededError on AdSense pages is real exhaustion of the string pool**, not a mis-mapped status. On
+  w3schoolsua's YouTube page (Linux, honest UA) the pool hit DOM_MAXIMUM_STRING_BYTES (128 MB) with 2679 nodes: 27132
+  style-attribute writes, 134128265 bytes (avg 4943 B, largest 9969 B), everything else ~0.55 MB. AdSense resets ~200
+  properties one setProperty at a time with !important; each call rebuilds the whole attribute (js_dom.c
+  set_style_value) and document_set_attribute stores a new string (dom.c) while the old one stays until the page dies.
+  The cost is quadratic in a normal CSSOM pattern. Not fixed: it needs a lifetime decision (reclaiming pool strings,
+  or a declaration block that serializes the attribute lazily); a bigger cap only moves the wall.
+- **XMLSerializer**: DOM Parsing's XML serialization, well-formedness not required: xmlns where an element's namespace
+  differs from its parent's, " /" for void HTML elements, "/" for empty foreign ones, text and attribute escaping,
+  template contents. No prefix generation: names are written as they are.
+- **Console format specifiers**: the Console Standard's Formatter over log/info/warn/error/debug in the prelude, so the
+  console and the error log (which keeps the first argument) both see the formatted message. %c's CSS is consumed and
+  not drawn. %% is left as written (the standard does not define it).
+- **Inline style as a declaration block (owner's choice (b), 2026-10-29; design written before code).**
+  - *What exists.* element.style reads and writes the style attribute text: every setProperty parses the whole text,
+    rebuilds it with one declaration changed and stores the result as a new pool string (append-only, page
+    lifetime). AdSense's ~200 setProperty calls per element made that quadratic (above).
+  - *Data* (dom.h, Document, page lifetime, page arena, nothing allocated until a script writes a style):
+    `InlineDeclaration { name_offset, name_length, value_offset, value_length, value_capacity, important }`, names and
+    values in the string pool; `InlineStyle { node, first, count, capacity }`, a run of declarations in one
+    document-wide array (Document.inline_declarations); `node_inline_styles` maps node -> index + 1, grown to cover
+    the nodes asked about, as node_controls does. A run that must grow and is not at the array's end is copied to the
+    end with twice the room; the old run is garbage until the page dies (the attribute array's rule).
+  - *Who owns the text.* An element is in one of two states. Text-owned (the default, and every element the parser
+    made): the style attribute is the truth, there may be no block. Block-owned: the block is the truth and
+    NODE_FLAG_STYLE_STALE (the free bit 128) says the attribute's text is behind it. Only CSSOM writes move an
+    element to block-owned; any write of the attribute itself (setAttribute('style'), removeAttribute, the cssText
+    setter, the parser, cloning into the element) drops the block and goes back to text-owned.
+  - *The CSSOM calls.* setProperty / style.x = v / removeProperty: on the first one the block is made by splitting
+    the current text into declarations (the splitter js_dom.c already has, moved to dom.c); then the declaration is
+    replaced, appended or removed in the block, the element is flagged stale, its style invalidated, observers told.
+    A new value overwrites the old one in place when it fits its slot (value_capacity), else takes a new slot of
+    twice the size; the name is stored once per declaration. getPropertyValue / style.x read the block when there is
+    one, without serializing. cssText's getter serializes this element; its setter is a text write (above).
+  - *Serialization: only when text is read.* document_style_flush(document, node) turns a stale block into
+    "name: value[ !important]; ..." (the format set_style_value writes today), stores it once in the pool and points
+    the attribute at it (adding it if the element had none, removing it if the block is empty, as today), and clears
+    the flag. Readers that may see a stale element flush first: getAttribute('style') and the cssText getter (this
+    element); style_compute (every stale element, once per style pass, before any selector or cascade reads text);
+    innerHTML/outerHTML, cloneNode, importNode, querySelector/matches/closest (every stale element of that document,
+    a no-op when the stale count is 0); a MutationObserver's old value (this element, only when observers exist).
+    Layout, about: pages and the cascade read text as before, always after style_compute's flush.
+  - *The pool.* Per CSSOM write it grows by the value's size when the value does not fit its slot (0 when it does),
+    plus the name once per new declaration, instead of the whole attribute; per text read of a stale element, one
+    serialization. A script that reads the attribute text after every write (getAttribute or a selector query in its
+    loop) still pays one serialization per write: that case is not made cheaper. Unreferenced pool strings are not
+    freed (out of scope, owner).
+  - *Measured* (w-d6b255): tests/test_js_dom.c test_inline_style_block, AdSense's reset (40 real + 160 custom
+    properties, !important, 200 rounds = 40 000 setProperty on one element): before, QuotaExceededError (the 128 MB
+    pool exhausted, as on the owner's page); after, the pool grows 9 591 bytes and nodes 39 -> 40. Layout A/B
+    (clang -O2, 15 rounds x 21 first frames, rotating A/B/A2, host under load from one other lane;
+    logs/*-113-inline-style-layout-ab.log): hackernews, wikipedia, kagi style, layout and total all within noise
+    (largest effect +0.8 % against a +-1.9 % floor). Kept. Side effect, wanted: getPropertyValue no longer returns
+    "!important" as part of the value (CSSOM). Not measured: setProperty's own cost on small styles, the phone.
+- **missing-web-api** is now only for names browsers' windows have: src/c/web_api_names.h, 1322 names generated by
+  scripts/gen-web-api-names.py from WPT's interfaces/*.idl (Window-exposed interfaces and namespaces, legacy aliases
+  and factory functions, members of Window and its mixins). Regex-level IDL reading, good for names only. An
+  undefined page function (getCookie) is still logged, as the js-uncaught it is. ECMAScript globals (Intl, JSON) are
+  not in the list: QuickJS defines them, and the prelude's Intl is never missing.
+- **The error log's header** names the User-Agent in effect for the global ua key and every site/tab override with
+  the string it sends; it used to print browser->user_agent, the Chrome string, whatever ua said.
+- **reCAPTCHA (3), not fixed:** recaptcha__en.js (release NhfdZHzre166o-vFZrWsq3yu, 1693:272) does
+  `postMessage(PC, [L2.port2])` with a new MessageChannel's port, most likely from a worker (inference: in a window,
+  Web IDL overload resolution as I read it takes an array second argument as the options dictionary, and our
+  window.postMessage already reads it that way). Our worker and window
+  postMessage accept only ArrayBuffers in a transfer list (DataCloneError "Only ArrayBuffers can be transferred
+  here", logs/*-113-recaptcha-transfer-probe.log); MessagePort is a same-realm JS object (src/js/messaging.js). A
+  transferable port needs ports entangled across realms and threads: a design (owner), not a local fix. The
+  "TypeError: toPrimitive" at 1283:73 is `g[1] + W` on a caught value that is not an Error; which value fails
+  ToPrimitive was not found (a DOMException, ours, converts fine in both page and worker); reproducing it needs the
+  anchor frame running, which the owner opens by hand.
 ## #109 heap corruption on YouTube (Linux): libswscale writes past a tight BGRA block
 
 - **Cause found.** src/linux/linux_media.c gave sws_scale a destination of exactly width * height * 4 bytes with a
@@ -3283,3 +3356,95 @@ sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/
   overrunBegin, sends its fo and eb POSTs and then waits on a streamed GET to brunhild.challenges.cloudflare.com/.../i/
   (404 offline; live, nothing followed it within 60 s and the page stayed on "Performing security verification").
   Whether that request answered live is not known: the probe records only whole answers.
+
+## #122: script_cache's flush_returns_when_paused_mid_job under ASan was the test's timing
+
+- **What failed.** "flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)",
+  under ASan only, some runs and not others (#118 3 of 3, #116 none, #117 2 of 4, this item 1 of 14).
+- **Why.** The test queued three 2 MB scripts with run_page on the JS thread while the writer was already compiling
+  the first, then paused the writer 10 ms after starting a flush and gave the flush 2 s. When the writer had finished
+  job 1 before that pause, the pause landed on job 2 and flush rightly waited for it; job 2 at nice 10 under ASan
+  takes more than 2 s. The one caught failure showed exactly that: queued 1 and writes 1 at the pause, the writer
+  running, the flush thread waiting on `idle` (logs/*-122-asan-diag-fail.log). The 13 clean runs all had job 1 in
+  hand at the pause. flush and pause are correct; TSan finds nothing in the suite.
+- **The test now drives the writer's states** instead of guessing durations: paused while queuing, unpaused until
+  the queue shows job 1 taken, paused again, the precondition checked (job 1 in hand, nothing written), then flush
+  must return with one write and two jobs still queued. Its only clock is a 60 s bound for a failing run. With the
+  F12 fix reverted it fails ("flush still waiting after 60 s"), so it still guards what it was written for. One
+  residual window, reported rather than hidden: if job 1 finished in the microseconds between seeing it taken and
+  the pause, the precondition check fails with that said.
+
+## #105: panels, phase 2 of 4: the desktop chrome into the core
+
+The brief: the Win32 and Linux chrome (tab list, URL bar with the palette, toolbar buttons, console, find bar) become
+core visualizers over sources; skins shrink to the window, input events, present, clipboard and IME; the default layout
+is shipped config that reproduces today's chrome pixel for pixel. Done in two steps so the second one starts from a
+single copy of the chrome instead of two.
+
+**Step A: one chrome, in the core (src/c/chrome.{h,c}).** Before it, win32_main.c:72-1201 and linux_main.c:137-917
+were the same code twice (diffed: only the hit enum's prefix and the key codes differed). Now:
+- ChromeView (UI thread, window lifetime): focus, the URL / console / field editors, the palette's highlighted row, the
+  list (one buffer grown by doubling, chrome_view_free) and the hit table. No threads, no locks: the skin still copies
+  what the core shows (ChromeShown, ChromeSelect, the console text) under its own lock and hands chrome_build pointers
+  to the copies while it holds it, exactly as paint() read them before.
+- Editing keys are ChromeEditKey; each skin maps its own codes (linux_main.c edit_key: keysyms incl. the keypad;
+  win32_main.c edit_key: VKs). The editor code is the old one, byte for byte.
+- The URL field's Enter (address -> "navigate", a palette row -> its command) and the palette's Up/Down are
+  chrome_url_enter / chrome_palette_move; the skin only posts what comes back.
+- Hit kinds are CHROME_HIT_*; linux_bindings.h and win32_bindings.h keep their button tables (command names per hit)
+  and include chrome.h, so test_browser's table check still covers both.
+- Not moved, on purpose: scrolling (SCROLL_LINE and page keys), the page/panel rects (#104's page_rect), link hit
+  testing on the page, text selection, clipboard and IME. Those are window or page concerns, not chrome.
+- Proof that nothing moved on screen: tests/chrome-screens.sh (5 states x 4 sizes on a private Xvfb, fixed port so the
+  URL text is the same) on the base binary twice is 20/20 byte-identical (the A/A), and base vs step A is 20/20
+  byte-identical. Windows: compiles and passes check-windows.sh; not run (no Windows, no Wine here).
+
+**Step B: the chrome as panels.** The tab strip, the toolbar (back/forward/reload, the URL field with its palette,
+the console button) and the console are panel kinds; the default layout is shipped config; the skins post the whole
+window as the panel area and draw each piece where the core put it.
+- Layout lines gain three kinds, `tabs`, `toolbar`, `console`, and two size forms besides the share: `40px` (fixed)
+  and `0.4,140px` (a share with a floor). config.c config_panel_parse; config.h has the grammar.
+- The question the step A notes left, fixed bars vs fractions: px sizes in the same tree, not a fixed header the tree
+  never sees. A header outside the tree would make "the URL bar placeable anywhere" (the owner's words) a second
+  mechanism; a share ("0.057") would make the toolbar grow with the window. place() (panels.c) gives fixed children
+  their px first, the shares divide what is left, a share under its floor is pinned to it, and the largest share
+  takes the remainder as a subtraction so the last edge lands exactly on the split's edge.
+- The shipped layout (config_shipped.c, ids 1-6): a column (tab strip 34px, toolbar 40px, page) above the console
+  (0.4,140px). A closed console takes no room. chrome.c chrome_default_layout is the same arithmetic for the skin's
+  first paint before the core answers (or a core with no config); test_chrome default_layout_is_the_shipped_layout
+  holds the two equal as floats at 9 sizes x console open/closed.
+- Layers: a user line with a shipped line's id replaces it in that line's place among its siblings (a taller tab strip
+  stays on top). A tree that places no page or no toolbar is replaced by the shipped one (PanelTree.fallback), so a
+  bad hand edit can hide neither the page nor the URL field. A second page or piece of a kind takes no room
+  (claim(): the first met from the root wins). Removing a shipped line is not possible (config_tree_edit only
+  removes the user's); a piece is left out by re-parenting it to an id that does not exist (`panel 3 layout 99 tabs
+  34px`).
+- Console room is its own flag on the area post: browser_post_panel_area(browser, width, height, console_shown).
+  Not browser_post_console_open, which means "send me the console text" and which the Linux skin turns on for
+  --console-file with the console closed: using it laid the page out 0 px tall at 333x211 in the first try.
+- What the core sends: PlatformPanels.tabs/toolbar/console rects beside the page's, and laid_out (0: use the
+  default). The rects are sent when they change; with no view open the panel refresh runs only on an area, console
+  or config change (Browser.panels_layout_dirty), so a load's chrome changes cost one compare, as before #105.
+- The pieces are drawn by the skin (chrome_build over ChromeFrame.layout), not as core display lists: what they show
+  (the URL being edited, its caret, the IME's text) is the UI thread's and changes per keystroke.
+- panel.add's first view turns the page's line into a split-x with the page's id, parent and size (the page and the
+  column inside it); closing the last view puts the page line back, and when that equals the shipped line the user's
+  line is removed instead (panels_close), so add + close leaves config.txt as it was.
+- The palette opens upward when the toolbar is at the window's bottom and there is room above.
+- Pixels: tests/chrome-screens.sh at 1280x800 1024x700 640x480 412x800 1200x657 333x211, base (f20ad54) vs step B:
+  27 of 30 identical; B run twice: 30 of 30 identical. The three differences are 333x211 with the console open: below
+  214 px of window the console used to start at 74 and run past the bottom; now it is flush with the bottom and
+  covers the toolbar's last 3 px. tests/chrome-layouts.sh shows the moved pieces.
+- Known: #104-era user layout lines with ids 1-6 now replace shipped lines (ids collide); such a file usually loses
+  its toolbar and falls back to the shipped tree, hiding those views until panel.add rewrites the file (it removes
+  the user's lines when the tree fell back). Android is unchanged (it posts no area). The find bar: none is drawn
+  today (`find` is a command), so there was nothing to move.
+- Cost, measured (tests/measure/chrome_ab.sh, clang 22.1.8 -O2, 15 rounds x A/B/A2, 41 x 20 000 chrome_build per
+  process, 1280x800, 3 tabs, console alternating; host under load from other lanes, loadavg ~2): B = step B vs A =
+  1a5a133 (step A). Layout recomputed per paint: B/A median 1.036, min 1.030, floor A2/A median 1.003, min 0.994
+  [logs/002808-105-chrome-ab.log, .verdict.txt]: slower by 3.6 % (721 -> 747 ns per chrome_build). Layout held, as a
+  skin does once the core answers: B/A median 1.038, min 1.038, floor 1.005 / 1.000 [logs/002910-105-chrome-ab-sent.log]:
+  slower by 3.8 % (723 -> 750 ns). So the 27 ns is in chrome_build's rect arithmetic, not chrome_default_layout.
+  Accepted: it is chrome, once per paint, and the page's load, layout and raster code is unchanged by step B (the
+  layout.c/raster.c/browser_load paths are not in the diff; the page-load bench posts no panel area, so panels_run
+  returns before any of the new code). The cost of a whole paint was not measured here.

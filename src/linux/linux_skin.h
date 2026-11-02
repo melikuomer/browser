@@ -20,6 +20,7 @@
 
 #include "arena.h"
 #include "browser.h"
+#include "chrome.h"
 #include "layout.h"
 #include "media_fake.h"
 #include "raster.h"
@@ -36,7 +37,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#define SKIN_TABS 64
+#define SKIN_TABS CHROME_TABS
 #define SKIN_VIDEOS 16
 #define SKIN_PANELS 8
 
@@ -69,20 +70,6 @@ typedef struct ShownTab {
     uint32_t image_count;
 } ShownTab;
 
-typedef struct ShownChrome {
-    uint32_t tab_ids[SKIN_TABS];
-    char tab_labels[SKIN_TABS][80];
-    uint32_t tab_count;
-    uint32_t active;       // index into tab_ids
-    char url[4096];
-    char title[512];
-    char status[256];
-    float progress;
-    int loading;
-    int can_go_back;
-    int can_go_forward;
-} ShownChrome;
-
 // The focused form field, mirrored for typing (platform.h PlatformField).
 typedef struct ShownField {
     int active;
@@ -98,15 +85,6 @@ typedef struct ShownField {
     float box[4];
     uint32_t serial;       // bumped per field() call, so the UI thread reloads its editor
 } ShownField;
-
-typedef struct ShownSelect {
-    int active;
-    uint32_t select;
-    char **labels;
-    uint8_t *disabled;
-    uint32_t count;
-    int32_t selected;
-} ShownSelect;
 
 // The newest frame of one <video>'s surface (platform.h video_frame): opaque BGRA, rows packed.
 // Surface lifetime: freed when the core says the surface is gone.
@@ -125,22 +103,6 @@ typedef struct ShownVideo {
     uint32_t width;
     uint32_t height;
 } ShownVideo;
-
-typedef enum UiFocus {
-    FOCUS_PAGE = 0,
-    FOCUS_URL = 1,
-    FOCUS_FIELD = 2,
-    FOCUS_CONSOLE = 3,
-} UiFocus;
-
-// A one-line text editor (URL bar, console input, the mirror of a page's field): UTF-8 text
-// and a byte caret. select_all: the whole text is selected (the next keystroke replaces it).
-typedef struct LineEditor {
-    char text[8192];
-    size_t length;
-    size_t caret;
-    int select_all;
-} LineEditor;
 
 // ---- glyphs (linux_text.c, UI thread) ---------------------------------------------------------------
 
@@ -341,15 +303,16 @@ typedef struct App {
     pthread_rwlock_t lock;
     ShownTab tabs[SKIN_TABS];
     uint32_t tab_count;
-    ShownChrome chrome;
+    ChromeShown chrome;
     char *console;
     size_t console_length;
     ShownField field;
-    ShownSelect select;
+    ChromeSelect select;
     ShownVideo videos[SKIN_VIDEOS];
-    // #104: where the core put the page in the panel area (width 0: the whole area, as before
-    // any panel) and the panels beside it.
-    float shown_page[4];
+    // #104/#105: where the core put the page and the chrome's pieces in the window (laid_out 0:
+    // no answer yet, chrome_default_layout stands in) and the panels beside them.
+    uint8_t shown_laid_out;
+    ChromeLayout shown_layout;
     uint32_t shown_panel_count;
     ShownPanel shown_panels[SKIN_PANELS];
     uint32_t video_count;
@@ -384,23 +347,14 @@ typedef struct App {
     int32_t height;
     int32_t stride;
     Arena *frame;               // raster scratch, reset per paint
-    char *chrome_list;          // the chrome's own display list, rebuilt per paint
-    size_t chrome_list_length;
-    size_t chrome_list_capacity;
     GlyphCache glyphs;
-    UiFocus focus;
-    LineEditor url_editor;
-    LineEditor console_editor;
-    LineEditor field_editor;
+    ChromeView view;            // #105: focus, the line editors, the chrome's list and hits (src/c/chrome.h)
     uint32_t field_serial;      // ShownField.serial the editor was loaded from
-    int console_open;
-    uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
-    float url_x;                // the URL field as last drawn, CSS px: the palette hangs under it
-    float url_width;
-    // #104, UI thread: the page's rect in the panel area as last read from shown_page (on_show), and
-    // the area last posted. Every page coordinate goes through it.
-    float page_rect[4];
-    float posted_area[2];
+    // #104/#105, UI thread: the layout as last read from shown_layout (on_show), and the area last
+    // posted. Every page and chrome coordinate goes through it (layout_of).
+    uint8_t laid_out;
+    ChromeLayout layout;
+    float posted_area[3];     // width, height, console shown
     float scroll_x;             // CSS px of the active tab's page at the view's top-left
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to
@@ -410,7 +364,7 @@ typedef struct App {
     char *clipboard;            // the text this window offers as CLIPBOARD (copy), malloc'd
     size_t clipboard_length;
     int paste_pending;          // a ConvertSelection is out; its text goes to paste_focus
-    UiFocus paste_focus;
+    ChromeFocus paste_focus;
     int paste_tried_string;     // UTF8_STRING was refused: asked again for STRING
     char window_title[600];
     uint64_t paints;

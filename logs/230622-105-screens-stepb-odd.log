@@ -1,0 +1,51 @@
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+ls: cannot access 'out/chrome-screens/base-odd/1366x657-*.png': No such file or directory
+1366x657: 0 screens
+333x211: 5 screens
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+ls: cannot access 'out/chrome-screens/stepb-odd/1366x657-*.png': No such file or directory
+1366x657: 0 screens
+333x211: 5 screens
+DIFF 333x211-console.png
+DIFF 333x211-palette.png
+DIFF 333x211-select.png
+DIFF 333x211-tabs.png
+DIFF 333x211-url-focus.png

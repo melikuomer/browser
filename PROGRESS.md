@@ -6303,6 +6303,50 @@
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
 
+## #113 (worker w-7a1c93): owner's m51 error log, web compat findings; worktree browser-wt/compat, branch compat
+- 19:23 started. Usage 57 % weekly (guard 85 %). Worktree re-created (gone): compat c9b7dcc fast-forwarded to main
+  3208dc5 (#100 is merged). INBOX read to 2026-10-28. Diagnostics in out/c113 only.
+- (1) js_dom.c:117 throw_status maps every status but HIERARCHY/NOT_FOUND/TOO_DEEP to QuotaExceededError; the
+  setProperty and createElement paths only return DOM_OUT_OF_MEMORY from dom.c caps (2M nodes, 128 MB strings,
+  attributes), and document->out_of_memory is sticky. Diagnostic build out/browser-c113-linux (patch
+  out/c113/diagnostic.patch) logs which cap trips and the sizes.
+- (1) w3schoolsua.github.io/html/html_youtube_en.html, Linux, honest UA, one load per diagnostic build (3 loads)
+  [logs/*-113-build-linux-c113*.log; trace in the scratchpad drive]: the cap that trips is the string pool,
+  dom.c:108 DOM_MAXIMUM_STRING_BYTES: "nodes=2679 with_parent=2596 attributes=2447/4096 strings=134208857/134217728".
+  Writes until then: style attribute 27132 writes, 134128265 bytes (avg 4943 B, largest 9969 B); all other strings
+  ~0.55 MB (#text 475443 B). The style values are AdSense resetting ~200 properties one setProperty at a time with
+  !important ("animation-delay: 0s !important; animation-direction: normal !important; ..."): each setProperty
+  rebuilds the whole 3-10 KB attribute (js_dom.c set_style_value) and document_set_attribute stores a new string
+  (dom.c:841); the old one is garbage until the page dies. So real exhaustion, not a mis-mapped status: the
+  append-only string pool makes a normal CSSOM pattern quadratic. Fix needs a lifetime decision (owner): stopped on
+  it per the brief, design question in the result. Not a bigger cap.
+- (2) XMLSerializer: red test xml_serializer (tests/test_web_globals.c, after dom_parser): "suite web_globals: passed
+  453 failed 1 skipped 0" [logs/*-113-xmlserializer-red.log]. Fix: prelude XMLSerializer (DOM Parsing XML
+  serialization, well-formed not required), lazy, beside DOMParser. Green 454/0/0 [logs/*-113-xmlserializer-green.log].
+  Not committed yet: gates run once over the finished set.
+- (4) console format specifiers: red test console_format_specifiers (tests/test_error_log.c): "suite error_log: passed 19
+  failed 1" [logs/*-113-console-format-red.log] (log line kept "%cHBDBRK%c %s=%d|%i|%f|%o %%"). After the red run the
+  '%%' part was dropped from the case: the Console Standard does not define %%, and I did not verify what browsers print.
+  Fix: prelude wraps console.log/info/warn/error/debug with the Formatter (%s %d %i %f %o %O %c; %c consumes its CSS).
+  Green "suite error_log: passed 20 failed 0 skipped 0" [logs/*-113-console-format-green.log].
+- Gate for (2)+(4) on the frozen tree: host suites then ASan+UBSan [logs/*-113-host-tests*.log].
+- 19:35-20:2x gate on the tree with (2)+(4): host suites "suites failed 0" [logs/193506-113-host-tests.log] (web_globals
+  454/0/0, error_log 20/0/0, browser 196/0/0, about 114/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions
+  0, improved 15)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8); ASan+UBSan gcc
+  14.2.0 "suites failed 0" [logs/195806-113-host-tests-asan.log] (its SEGV line is test_error_log.c:140's deliberate
+  crash child). Committed as two commits; the gate ran on the second (the first's tree alone was not gated).
+- 20:3x STOPPED by w-7a1c93 (blocked on (1)'s lifetime question; this worker's context was also near its end).
+  Landed: 29f7380 ((2) XMLSerializer, (4) console Formatter, (1) measured). Unstarted, for a resume:
+  (3) reCAPTCHA transfer list: js_web.c:1522 accepts only ArrayBuffers; MessagePort is JS-only and same-realm
+  (src/js/messaging.js header: data by reference, no cross-realm entanglement), so transferring a port into a frame's
+  realm needs a design for ports across realms first; 'toPrimitive' not looked at.
+  (5) missing-web-api kind: js_web.c:3422 js_web_note_missing_api tags every "X is not defined" ReferenceError; it
+  needs a list of real web API names to tell getCookie & co. apart (not written).
+  (6) log header: browser_commands.c:313 prints browser->user_agent (the chrome string); the UA in effect is
+  config_value(tree, CONFIG_UA, ...) -> honest_user_agent or user_agent (browser.c:1551), overrides are ConfigEntry rows
+  with key CONFIG_UA and scope site/tab (config.h:71). Not changed.
+  (7) doubleclick output=html run as script, (8) w3schools html5_video.asp on Linux: not started.
+  Commit 29f7380's tree is gated; nothing uncommitted.
 ## #109 heap corruption hunt (worker w-ba6e68, branch heap, worktree ~/projects/browser-wt/heap) — 2026-10-29
 - 16:15 start. claude-usage: weekly all-models 50 % (< 85 % guard). Worktree re-created (the old one was gone; branch heap had no
   commits of its own), fast-forwarded to main 3208dc5. INBOX: nothing newer than 2026-10-28 for this lane.
@@ -6626,4 +6670,230 @@
   show); UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child
   (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 603d74e; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #122 (worker w-d6b255, 2026-10-30): script_cache flush_returns_when_paused_mid_job under ASan
+
+- Claimed 00:5x. Usage 73 % weekly (guard 85 %). Inbox read to 2026-10-28. heap fast-forwarded to main 0264a08.
+  Seen once more by me during #117's gate (2 of 4 ASan runs of the unchanged suite failed, logs on branch cf).
+- Reading (src/c/script_cache.c writer_main/flush/pause, tests/test_script_cache.c:517): the test queues three 2 MB
+  scripts with run_page, one after another on the JS thread, while the writer already compiles the first. It then
+  polls until `queued <= 2` and pauses 10 ms after starting the flush. Nothing stops the writer from having finished
+  job 1 and taken job 2 before that pause: then the pause lands mid job 2, `writes` reads 1 at once, and flush must
+  wait for job 2, which under ASan at nice 10 can exceed the test's 2 s. "writes then 1, at the end 3" is exactly that
+  shape. Hypothesis until the diagnostic below shows which job was in hand at the pause.
+- Diagnostic copy of the test (out/c122/test_script_cache_diag.c: stats at the first poll's break and at the pause,
+  every thread's state and wait channel on failure). Clean runs [logs/003953-122-asan-diag.log,
+  logs/004433-122-asan-diag-loaded.log, logs/*-122-asan-runsh-binary-reruns.log]: 13 of 13 passed, each with "first
+  poll break: queued 2 writes 0" (job 1 in hand at the pause). The failure, caught once
+  [logs/*-122-asan-diag-fail.log]: "first poll break: queued 1 writes 1", "at pause: queued 1 writes 1": job 1 was
+  already written and job 2 in hand when the test paused; the writer thread was running (R, nice 10) and the flush
+  thread correctly waiting on `idle` (futex) for job 2, which took over the test's 2 s under ASan. So: the test's own
+  timing, not a race in flush or pause. It passes whenever run_page of scripts 2 and 3 on the JS thread outlasts the
+  writer's first job (which is why #116's 13:14 run and these 13 passed): inference from the two states seen.
+- Fix (tests only; script_cache.c unchanged): tests/test_script_cache.c test_flush_returns_when_paused_mid_job drives
+  the writer's states: paused while the three scripts are queued (queued 3, writes 0), unpaused until the queue shows
+  job 1 taken (sched_yield poll, no sleep), paused again, precondition checked (queued 2, writes 0), then flush must
+  return (pthread_timedjoin_np, 60 s bound for a failing run only) with writes 1 and queued 2. ASan 3 of 3 passed
+  [logs/005148-122-deterministic-asan.log]. Red against the bug it guards: with F12's fix reverted in script_cache.c
+  (idle broadcast only on an empty queue, no broadcast from pause) [logs/005640-122-red-with-f12-reverted.log]:
+  "flush still waiting after 60 s, then writes 1 queued 2", script_cache 26/1; file restored. TSan (gcc 14.2.0,
+  setarch -R) 2 runs [logs/010023-122-tsan-script-cache.log]: 27/0/0 each, no ThreadSanitizer warning.
+- Gate (frozen copy ~/projects/browser-wt/c122-frozen = heap 0264a08 + this test, byte-identical to the commit): host
+  suites [logs/010134-122-gate-host-tests.log] "suites failed 0" (script_cache 27/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8, JDK 21.0.12.1);
+  ASan+UBSan gcc 14.2.0 [logs/010134-122-gate-asan.log] "suites failed 0", script_cache 27/0/0 (the SEGV line is
+  test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under
+  SANITIZE). Done 2026-10-30.
+
+## #105 panels phase 2: the desktop chrome into the core (worker w-992f50, 2026-10-29)
+
+- 22:00 start. claude-usage weekly all-models 64 % (< 85 %). INBOX read up to the 2026-10-28 #131 entry (nothing newer).
+- Phase 0: main (0264a08) merged into viz as f20ad54; its tree equals main's (git diff main f20ad54: 0 lines), which was
+  gated by #138 (suites failed 0 [logs/210600-138-suites.log], ASan+UBSan suites failed 0 [logs/213130-138-asan.log]).
+- Baseline binary: scripts/build-linux.sh dev on f20ad54 -> out/chrome-base-linux [logs/*-105-build-linux-base.log].
+- New tests/chrome-screens.sh BINARY OUT [SIZES]: 5 chrome states (tabs, select open, console with lines, URL focused,
+  palette ">re") at 1280x800 1024x700 640x480 412x800 on a private Xvfb; fixture tests/fixtures/chrome-select.html.
+  A/A on the base binary: 20 of 20 PNGs byte-identical between two runs [logs/*-105-screens-base-aa.log], so cmp is a
+  usable before/after check. Base screens in out/chrome-screens/base (not committed: out/ is build output).
+- Step A (chrome code into the core): src/c/chrome.{h,c} new (181 + 527 lines): ChromeShown/ChromeSelect (were each
+  skin's ShownChrome/ShownSelect), ChromeFocus, ChromeLineEditor + chrome_editor_key over ChromeEditKey (skins map
+  keysyms / VKs: linux_main.c edit_key, win32_main.c edit_key), CHROME_HIT_* (the bindings headers' button tables
+  use them), ChromeView (focus, editors, list, hits), chrome_build (strip, toolbar, status bubble, console, select,
+  palette), chrome_url_enter, chrome_palette_move. linux_main.c 2176 -> 1701 lines, win32_main.c 1715 -> 1251.
+- Linux dev build [logs/*-105-build-linux-chrome.log]; screens after vs base [logs/*-105-screens-after.log]: 20 of 20
+  PNGs byte-identical (cmp). Windows dev exe [logs/*-105-build-windows-dev.log] compiles; check-windows.sh on it
+  "checks passed 8 failed 0" [logs/*-105-check-windows-dev.log]; not run (no Windows here, Wine not installed per
+  INBOX: nothing says it is).
+- tests/test_chrome.c (new suite chrome, in tests/run.sh): "suite chrome: passed 36 failed 0 skipped 0" (single run).
+- Host suites on step A (clang 22.1.8, openjdk 21.0.12.1) [logs/221827-105-suites-stepa.log]: "suites failed 0", exit 0;
+  chrome 36/0/0 (new), browser 200/0/0, about 113/0/0, panels 65/0/0, windows_compile 50/0/0 and macos_compile 46/0/0
+  (one more each than #138: chrome.c compiles for both), linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan started
+  [logs/222813-105-asan-stepa.log].
+- Stopped here (worker w-992f50 handed back mid-item; item released to the queue). State for a successor:
+  step A is in the viz worktree UNCOMMITTED (src/c/chrome.{h,c}, tests/test_chrome.c, tests/chrome-screens.sh,
+  tests/fixtures/chrome-select.html, the two skins, bindings headers, build lists, NOTES "#105"). Host suites green;
+  the ASan+UBSan run [logs/222813-105-asan-stepa.log] was still running. Next: read its result; if "suites failed 0",
+  run Speedometer, then commit step A. Then step B (NOTES "#105" Step B).
+- (worker w-159551, resumed 22:29; usage 66 % weekly all-models.) ASan+UBSan on step A (gcc 14.2.0)
+  [logs/222813-105-asan-stepa.log]: "suites failed 0", exit 0; chrome 36/0/0, browser 200/0/0, about 113/0/0, panels
+  65/0/0, web_globals 459/0/0, media_element 70/0/0, windows_compile 50/0/0, macos_compile 46/0/0; UBSan "runtime
+  error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate). Skipped under
+  SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff. No TSan: step A adds no thread.
+- Speedometer on step A [logs/230133-105-speedometer-stepa.log]: 20 of 20 workloads "done true", 20 "no error" (main's
+  tests/fixtures/speedometer symlinked in for the run and removed after; the log's "exit 1" is the script's final grep,
+  as at #97). Step A committed next.
+- Step A committed as 1a5a133.
+- Step B (the chrome as panels) written: layout kinds tabs/toolbar/console and sizes "40px" / "0.4,140px"
+  (config.c config_panel_parse), the shipped layout lines (config_shipped.c, ids 1-6), panels.c place() (px first,
+  shares with floors, the largest share takes the remainder), build_tree/claim (user line replaces the shipped line
+  with its id in place; no page or no toolbar -> the shipped tree; a second piece of a kind takes no room),
+  PlatformPanels.tabs/toolbar/console + laid_out (platform.h), chrome_default_layout (chrome.c) for the skin before
+  the core answers, chrome_build drawing each piece in its rect, both skins posting the whole window as the area.
+- Quick suites (zig cc, not the full run) [logs/230251-105-stepb-quick1.log]: "suite chrome: passed 40 failed 0
+  skipped 0" (default_layout_is_the_shipped_layout: 18 of 18 size x console cases equal), "suite panels: passed 85
+  failed 0 skipped 0".
+- Linux dev build [logs/230423-105-build-linux-stepb.log] -> out/chrome-stepb-linux; screens vs base (f20ad54)
+  [logs/230518-105-screens-stepb.log]: 20 of 20 PNGs byte-identical (cmp).
+- 23:0x Finding on the first step B screens: at 333x211 the core laid the page out with the console open (page 0 px
+  tall) because the core's console_open is the console-text subscription, which the Linux skin turns on for
+  --console-file with the console closed (linux_main.c, "if (app->console_file)"). Fix: the console panel's room
+  follows a separate flag on the area post, browser_post_panel_area(browser, width, height, console_shown)
+  (browser.h; posted_area is now 3 floats in both skins); browser_post_console_open keeps meaning "send me the text".
+- Quick suites after it [logs/231012-105-stepb-quick2.log]: chrome 40/0/0, panels 85/0/0. Linux dev build
+  [logs/231031-105-build-linux-stepb2.log]. Screens [logs/231127-105-screens-stepb2.log], six sizes x 5 states, run
+  twice: B/B 30 of 30 identical; base vs B 27 of 30 identical (1280x800 1024x700 640x480 412x800 1200x657 all
+  identical; base A/A at 1200x657 and 333x211 identical [logs/230731-105-screens-stepb-odd2.log]). The 3 differences
+  are 333x211 with the console open (console, url-focus, palette states): rows 71..205. Why: the window is shorter
+  than 74 + 140 px. Before, the console started at 74 and ran 3 px past the window's bottom; now the layout puts it
+  flush with the bottom (y 71, the floor of 140 px) and the toolbar's last 3 px are under it. Only windows under
+  214 px tall with the console open differ; kept (the input line can no longer be cut off).
+- The palette opens upward when the toolbar is at the window's bottom (chrome.c build_palette; test
+  palette_opens_upward_over_a_bottom_toolbar). Quick chrome suite 41/0/0 [logs/*-105-stepb-quick3.log].
+- New tests/chrome-layouts.sh (a view beside the page, toolbar at the bottom, no tab strip, console + bottom toolbar,
+  palette upward) on the step B binary [logs/231542-105-layouts-stepb.log]; the trace's page rects:
+  0,74 696x626 / 0,34 696x626 / 0,0 696x660 / 0,0 696x396 / 0,0 696x660. PNGs in out/chrome-layouts (looked at).
+- Windows dev exe on step B [logs/231622-105-build-windows-stepb.log] compiles (zig 0.17.0); check-windows.sh
+  "checks passed 8 failed 0" [logs/231718-105-check-windows-stepb.log]. Not run: no Windows, Wine not installed (INBOX
+  says nothing about Wine).
+- Host suites on step B (clang 22.1.8, openjdk 21.0.12.1) [logs/231751-105-suites-stepb.log]: "suites failed 0", exit 0;
+  chrome 41/0/0, panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, windows_compile 50/0/0, macos_compile
+  46/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer
+  6976/0/60 (standing skips).
+- Then two single-use helpers inlined (panels.c: the same-id lookup in build_tree, the shipped-line check in
+  panels_close; code style) [logs/*-105-stepb-quick4.log: panels 85/0/0, chrome 41/0/0]; final host suites and
+  ASan+UBSan started on that tree [logs/*-105-suites-stepb-final.log, logs/*-105-asan-stepb.log]. NOTES "#105" Step B
+  written.
+- Final host suites on the step B tree [logs/232545-105-suites-stepb-final.log]: "suites failed 0", exit 0; chrome
+  41/0/0, panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, windows_compile 50/0/0, macos_compile 46/0/0,
+  linux_smoke 30/0/0, web_globals 459/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)",
+  html5lib_tokenizer 6976/0/60 (standing skips). clang 22.1.8. ASan+UBSan running next in the same chain.
+- New tests/measure/chrome_build_bench.c + chrome_ab.sh + chrome_ab.py: chrome_build per paint, A = 1a5a133's
+  chrome.c vs B = this tree's, A2 = A; smoke run of 1 round OK (same list bytes and hits on both sides). The A/B runs
+  after ASan (2 vCPUs: not beside it).
+- ASan+UBSan first try on step B [logs/233157-105-asan-stepb.log]: exit 1 before any suite: gcc -Werror
+  format-truncation in test_chrome.c:321 (a detail string; clang does not warn). Fixed with "%.240s"; the changed
+  files compiled with gcc -O1 -fsanitize -Werror before rerunning.
+- ASan+UBSan on step B (gcc 14.2.0) [logs/235557-105-asan-stepb.log]: "suites failed 0", exit 0; chrome 41/0/0,
+  panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, media_element 70/0/0, web_globals 459/0/0,
+  windows_compile 50/0/0, macos_compile 46/0/0; UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is
+  test_error_log.c:140 test_crash_child (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest,
+  BrowserTest, raster_diff. No TSan: no thread added. Speedometer and the chrome A/B run next.
+- Speedometer on step B [logs/002746-105-speedometer-stepb.log]: 20 of 20 "done true", 20 "no error" (fixtures
+  symlinked from main for the run, removed after; the "exit 1" is the script's final grep).
+- chrome_build A/B, step B vs 1a5a133 (clang -O2, 15 rounds A/B/A2) [logs/002808-105-chrome-ab.log + .verdict.txt]:
+  B/A median 1.036, min 1.030; floor A2/A 1.003 / 0.994: slower by 3.6 % (721 -> 747 ns). Held-layout variant
+  [logs/002910-105-chrome-ab-sent.log + .verdict.txt]: 1.038 / 1.038, floor 1.005 / 1.000: slower by 3.8 %. Accepted,
+  reasons in NOTES "#105". Page-load A/B not run: the page-load bench posts no panel area and the page's load,
+  layout and raster files are not in the diff (named in NOTES).
+- 00:3x Step B committed as 0288cd0. INBOX read again: nothing newer than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched. Item #105 done.
+
+## #113 resumed (worker w-d6b255, 2026-10-29): (1) inline style as a declaration block, owner's choice (b)
+
+- Claimed 22:1x. Usage 65 % weekly (guard 85 %). Inbox read to 2026-10-28. compat merged main 052ab6d (d881c53;
+  NOTES/PROGRESS append conflicts kept both sides). Design written first: NOTES.md "#113" (5ca54a5).
+- Red [logs/222446-113-inline-style-red.log]: tests/test_js_dom.c test_inline_style_block (AdSense's reset pattern: 40
+  real + 160 custom properties, setProperty(..., 'important'), 200 rounds = 40 000 writes on one element) ->
+  "QuotaExceededError: the page's DOM is out of memory", the owner's error; "suite js_dom: passed 102 failed 3"
+  (adsense_reset_loop_no_quota_error, adsense_reset_loop_pool_linear, and style_block_replace_moves_last: the old code
+  returned getPropertyValue('margin-top') as "3px !important"; CSSOM's value has no priority). The
+  test_inline_style_views guards (serialization format, order, outerHTML, selectors, clone, setAttribute/removeAttribute
+  winning, emptied block, display flag) passed on the old code.
+- Fix: src/c/dom.h/.c InlineStyle/InlineDeclaration blocks, document_style_set/get/flush/flush_all, NODE_FLAG_STYLE_STALE;
+  document_set_attribute/remove_attribute('style') drop the block; style_compute flushes stale blocks first; js_dom.c
+  set_style_value/style_value on the block, flush before getAttribute, cssText, innerHTML/outerHTML, querySelector*,
+  matches/closest, adoption, observers' old value. Green [logs/222839-113-inline-style-green.log]: "suite js_dom:
+  passed 105 failed 0 skipped 0"; AdSense pattern "pool +9591 bytes, nodes 39 -> 40" for the 40 000 writes (before:
+  the 128 MB pool exhausted). web_globals 460/0/0, js_events 45/0/0, js_lifetime 22/0/0
+  [logs/*-113-inline-style-js-suites.log].
+- Layout A/B (tests/measure/layout_ab.sh, clang 22.1.8 -O2, base 5ca54a5 = c113-base worktree vs the block, 15 rounds x
+  21 first frames, rotating A/B/A2, host under load from one other lane) [logs/*-113-inline-style-layout-ab.log +
+  .verdict.txt]: every site and metric within noise: hackernews layout +0.1 % (floor +-1.9 %), style +0.8 % (+-1.9 %),
+  total -0.1 % (+-1.3 %); wikipedia total +0.1 % (+-2.4 %); kagi total +0.1 % (+-2.0 %). Gate hackernews layout PASS.
+  The per-write cost of setProperty on small styles was not measured (the AdSense case went from failing to +9.6 KB).
+- (5) missing-web-api only for real names: scripts/gen-web-api-names.py writes src/c/web_api_names.h (1322 names from
+  WPT interfaces/*.idl at 819e9fa2: Window-exposed interfaces and namespaces, legacy aliases and factory functions,
+  Window's and its mixins' members); js_web.c is_web_api_name (binary search) gates js_web_note_missing_api. Red
+  (old js_web.c) [logs/223633-113-missing-api-red.log]: web_globals "passed 460 failed 1" (page_function_not_called_
+  missing_api: "missing web API: getCookie"); green [logs/223655-113-missing-api-green.log] 461/0/0.
+- (6) log header UA: browser_commands.c run_log_export prints the UA in effect for the global ua key (honest by
+  default) and one "user agent override: site|tab ...: <word> (<string>)" line per override. Red (old file)
+  [logs/223723-113-log-header-ua-red.log]: browser "passed 200 failed 2" (command_log_export_user_agent_in_effect,
+  _overrides); green [logs/223911-113-log-header-ua-green.log] 202/0/0.
+- Gate 1 (tree 5ca54a5 + (1) only, frozen copy ~/projects/browser-wt/c113-frozen) host suites
+  [logs/223356-113-gate-host-tests.log]: "suites failed 0"; js_dom 105/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)".
+- Gate 2 (tree + (1)(5)(6)) host suites [logs/230131-113-gate2-host-tests.log]: "suites failed 0" (js_dom 105, web_globals
+  461, browser 202). ASan+UBSan [logs/230131-113-gate2-asan.log]: "suites failed 1": js_dom adsense_reset_loop_no_quota_error
+  "InternalError: out of memory". Cause, mine: document_style_flush sized its text at name + value + 14 per declaration,
+  and an !important one needs 15 (' ' + name + ': ' + value + ' !important' + ';'): one byte past the arena block per
+  important declaration, into the page arena that QuickJS shares; ASan (with the probes split out) then reported
+  use-after-poison reading the "true" atom string [logs/*-113-asan-js-dom-heap.log]. Fixed (dom.c, +15); js_dom under
+  ASan 105/0/0 [logs/235727-113-asan-js-dom-after-fix.log], clang 105/0/0. The arena does not poison the slack inside
+  live blocks, which is why ASan saw the corruption only when something read a block the overflow had clobbered.
+- Gate 3 (tree + (1)(5)(6) + the flush fix; the frozen copy is byte-identical to what is committed) host suites
+  [logs/235902-113-gate3-host-tests.log]: "suites failed 0"; js_dom 105/0/0, web_globals 461/0/0, browser 202/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing
+  skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
+  SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
+  by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.
+
+## #141 merge heap 999dd0a, viz 8ace9de, compat 67fb6d0 into main (worker w-b37877, 2026-10-30)
+
+- start: claude-usage weekly all-models 80 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/merge141 (on disk), detached at main 1d270a7.
+- Merges, in order, one gate on the final tree: 2d476d5 = 1d270a7 + heap 999dd0a (#122); b423639 = 2d476d5 + viz
+  8ace9de (#105); 8fa1be9 = b423639 + compat 67fb6d0 (#113 partial). Conflicts only in NOTES.md/PROGRESS.md
+  (append-only; both kept, main first; 0 lines removed vs either parent at each merge). No code conflicts.
+  tests/fixtures/speedometer symlinked from the main tree (gitignored). main not moved yet.
+- Host suites on 8fa1be9 (clang 22.1.8) [logs/020346-141-suites.log]: killed by my own `timeout 3000` (exit 124) at
+  kagi_stream, under loadavg 6-7 on 2 vCPUs (daily-learn Gradle unit tests + the #110 lane's suites running at the same
+  time); kagi_stream, raster_diff, linux_smoke not reached, to be run alone. Every suite that ran: failed 0 (web_globals
+  466/0/0, browser 202/0/0, panels 85/0/0, js_dom 105/0/0, script_cache 27/0/0, html5lib_tokenizer 6976/0/60 standing
+  skips, html5lib_tree 1792/0/0), except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html subtests_passed 249 -> 0, outcome HANG.
+- /url/failure.html alone (a META timeout=long test, limit 3 x 4000 ms): final tree HANG
+  [logs/025430-141-wpt-url-failure-final.log]; main 1d270a7's build (merge140 worktree, same source) also HANG/0
+  [logs/025827-141-wpt-url-failure-main.log]. With --timeout 20000: final 312 subtests passed in 68 s
+  [logs/025649-141-wpt-url-failure-final-t20s.log], main 312 in 70 s [logs/030050-141-wpt-url-failure-main-t20s.log].
+  Same result on main and on the merged tree: the hang is the machine load against the 12 s limit, not a merge.
+- ASan+UBSan gcc 14.2.0 on 8fa1be9 [logs/025346-141-asan.log]: "suites failed 0", exit 0; web_globals 466/0/0, browser
+  202/0/0, about 113/0/0, panels 85/0/0, chrome 41/0/0, media_element 70/0/0, script_cache 27/0/0, error_log 20/0/0;
+  UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate).
+  Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Speedometer on 8fa1be9 [logs/034558-141-speedometer.log]: 20/20 "done true", 20 "no error" (exit 1 is the script's
+  last error grep finding nothing).
+- Suites the timeout cut, plus wpt_fast again, alone on 8fa1be9 (loadavg 4.4-5.5) [logs/034641-141-suites-tail.log]:
+  kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)" (/url/failure.html back within its limit). DomTest 17/0/0 and BrowserTest passed in the first run.
+  clang 22.1.8, gcc 14.2.0, openjdk 21.0.12.1.
+- Merge heap 999dd0a (#122) -> 2d476d5: gated on the final tree 8fa1be9 [logs/020346-141-suites.log,
+  logs/034641-141-suites-tail.log, logs/025346-141-asan.log, logs/034558-141-speedometer.log]; script_cache 27/0/0 in
+  both builds.
+- Merge viz 8ace9de (#105, panels phase 2) -> b423639: gated on 8fa1be9 [same logs]; panels 85/0/0, chrome 41/0/0,
+  browser 202/0/0, linux_smoke 30/0/0.
+- Merge compat 67fb6d0 (#113 partial; #113 stays needs-input on the MessagePort design) -> 8fa1be9: gated [same logs];
+  web_globals 466/0/0, js_dom 105/0/0, error_log 20/0/0.
+- Gates green on 8fa1be9; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
