@@ -6902,3 +6902,29 @@
 
 - 03:52 not started: claude-usage weekly all-models 86 % (guard 85 %, JOB-RULES.md / INBOX 2026-10-23 21:40). Item blocked
   until the weekly reset (in ~3d 18h). Nothing changed in this tree.
+
+## #113 (7) and (8) (worker w-c5d621, 2026-11-03)
+
+- 00:17 start: claude-usage weekly all-models 0 %. INBOX read: nothing newer than the 2026-10-28 #131 entry. (3) stays
+  deferred (owner 2026-11-02). Merged main 5cede0b -> 3cff24c (PROGRESS.md append conflict, both kept).
+- (7) repro on Linux (out/browser-dev-linux [logs/001746-113-build-dev.log], a scratch local server): a script-inserted
+  `<script src>` answered text/html, and document.write of a `<script type="text/html">` template, both log
+  "<page> native | SyntaxError: unexpected token in expression: '<'", m51's shape. The live w3schoolsua page did not
+  throw it today; the one ad answer fetched (text/html + nosniff) runs clean in probe_page. NOTES "#113 (7) and (8)".
+  Red [logs/002812-113-7-red.log]: "suite browser: passed 202 failed 5 skipped 0"; green [logs/002936-113-7-green.log]:
+  "passed 207 failed 0 skipped 0" (script_mime_cases: parser and inserted HTML-under-nosniff and image/png scripts get
+  error, text/plain and text/javascript+nosniff still run, no SyntaxError).
+- (8) repro on Linux: the video plays to its end on a click; the page under the subject bar was the footer's dark
+  background, because w3.css's clearfix ::after (content "", display table, clear both) was dropped and the float rows
+  were 0 px tall. Red [logs/003343-113-8-red.log]: "suite layout: passed 286 failed 1 skipped 0"
+  (clearfix_after_contains_floats: row 0+0, footer at 0); green [logs/003433-113-8-green.log]: 287/0/0. Live after the
+  fix [logs/*-113-build-dev3.log]: the page renders, the video shows and plays on a click.
+- Gates on the tree with both fixes: host suites clang 22.1.8, openjdk 21.0.12.1 [logs/003717-113-78-suites.log]:
+  "suites failed 0"; browser 207/0/0, layout 287/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing CDATA-state/xmlViolation skips).
+  ASan+UBSan gcc 14.2.0 [logs/005723-113-78-asan.log]: "suites failed 0", 41 suite lines, UBSan "runtime error" 0, the
+  one SEGV is test_error_log.c:140 test_crash_child (deliberate); linux_smoke, DomTest, BrowserTest, raster_diff
+  skipped under SANITIZE by design. TSan not run: no thread code changed.
+- Not measured: the cost of the new branch in layout_pseudo (it runs only for elements with a ::before/::after) and of
+  the header checks per script answer. No speed claim is made.
+- Committed as two commits, (7) then (8); only the final tree ran the gates. No build handed over, nothing published.

@@ -2804,7 +2804,26 @@ static void layout_pseudo(Layout *layout, uint32_t node, TagId tag, const Style 
     const char *content;
     size_t length;
     const ComputedStyle *computed = style_pseudo(layout->document, node, after, &content, &length);
-    if (!computed || length == 0 || computed->display == STYLE_DISPLAY_NONE)
+    if (!computed || computed->display == STYLE_DISPLAY_NONE)
+        return;
+    // A block-level pseudo with clear is the clearfix idiom (content: ""; display: table;
+    // clear: both): its box goes below the floats, so the element grows to hold them (#113 (8):
+    // w3schools' rows, without it the footer after them painted over the page). The pseudo
+    // is not given a box of its own beyond that; its content, if any, still flows as text.
+    uint8_t display = computed->display;
+    int inline_level = display == STYLE_DISPLAY_INLINE || display == STYLE_DISPLAY_INLINE_BLOCK || display == STYLE_DISPLAY_INLINE_FLEX ||
+                       display == STYLE_DISPLAY_INLINE_TABLE;
+    if (!inline_level && computed->clear_side && layout->float_count > layout->float_base) {
+        finish_line(layout);
+        float hypothetical = layout->cursor_y + layout->pending_margin;
+        float bottom = float_bottom_after(layout, hypothetical, computed->clear_side);
+        if (bottom > hypothetical) {
+            layout->cursor_y = bottom;
+            layout->pending_margin = 0;
+            layout->pending_negative = 0;
+        }
+    }
+    if (length == 0)
         return;
     if (memchr(content, 0x01, length)) {
         const GeneratedText *generated = generated_text(layout, node, after);

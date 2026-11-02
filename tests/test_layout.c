@@ -473,6 +473,19 @@ static void test_floats(void)
     const Item *container = nth(&parsed, DISPLAY_RECT, 0);
     check(container && near(container->height, 40), "context_contains_floats", NULL);
     free(parsed.items);
+    // #113 (8): the clearfix idiom (w3.css .w3-row:after{content:"";display:table;clear:both}).
+    // The empty block-level ::after clears the float, so the row holds it and the dark footer
+    // after the row starts below it; before, the footer started at the top and its background
+    // covered w3schools' whole page, video included.
+    parsed = layout_html("<body style='margin:0'><style>.row:after,.row:before{content:'';display:table;clear:both}</style>"
+                         "<div class=row style='background:#f00'><div style='float:left;width:100%;height:100px'>video</div></div>"
+                         "<div style='height:10px;background:#00f'></div></body>", 400);
+    const Item *row = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *footer = nth(&parsed, DISPLAY_RECT, 1);
+    char detail[128];
+    snprintf(detail, sizeof detail, "row %.1f+%.1f, footer at %.1f", row ? row->y : -1, row ? row->height : -1, footer ? footer->y : -1);
+    check(row && footer && row->color == 0xFFFF0000u && near(row->height, 100) && near(footer->y, 100), "clearfix_after_contains_floats", detail);
+    free(parsed.items);
 }
 
 static void test_painting_m11(void)
