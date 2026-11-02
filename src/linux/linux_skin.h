@@ -68,6 +68,8 @@ typedef struct ShownTab {
     int scroll_pending;    // a scroll instruction the UI thread has not applied yet
     ShownImage *images;    // by Document.images index
     uint32_t image_count;
+    float kept_scroll_x;   // #106: where it was scrolled when it stopped being live (a second page draws it there)
+    float kept_scroll_y;
 } ShownTab;
 
 // The focused form field, mirrored for typing (platform.h PlatformField).
@@ -333,7 +335,8 @@ typedef struct App {
     XIC input_context;
     Cursor arrow_cursor;
     Cursor hand_cursor;
-    int hand_shown;
+    Cursor resize_cursors[2];   // #106: over a seam: [0] dragged up/down, [1] sideways
+    int hand_shown;             // the cursor shown: 0 arrow, 1 hand, 2 and 3 the resize cursors
     Atom atom_protocols;
     Atom atom_delete_window;
     Atom atom_clipboard;
@@ -358,6 +361,10 @@ typedef struct App {
     float scroll_x;             // CSS px of the active tab's page at the view's top-left
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to
+    // #106: a seam being dragged (button 1 went down on one): every motion posts the pointer.
+    int dragging;
+    uint32_t drag_split;
+    uint32_t drag_before;
     int hovering_link;
     int dirty;                  // repaint before the next wait
     int quit;

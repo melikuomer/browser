@@ -128,6 +128,16 @@ typedef struct HostPlatform {
     float console_rect[4];
     uint32_t panel_count;
     HostPanel panels[HOST_PANEL_LIMIT];
+    // #106: the pieces' ids, the focused panel, the pages that are not live, the seams.
+    uint32_t page_id;
+    uint32_t toolbar_id;
+    uint32_t tabs_id;
+    uint32_t console_id;
+    uint32_t focus;
+    uint32_t other_count;
+    PlatformPage others[4];
+    uint32_t seam_count;
+    PlatformSeam seams[32];
     // Media (#89): the codec-free decoder and sink (media_fake.h) on this platform's clock, and
     // the last frame the core handed over (its surface, size and first pixel).
     MediaFake media;

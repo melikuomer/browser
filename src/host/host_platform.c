@@ -684,6 +684,17 @@ static void host_panels(void *context, const PlatformPanels *panels)
         rects[piece][2] = pieces[piece]->width;
         rects[piece][3] = pieces[piece]->height;
     }
+    host->page_id = panels->page_id;
+    host->toolbar_id = panels->toolbar_id;
+    host->tabs_id = panels->tabs_id;
+    host->console_id = panels->console_id;
+    host->focus = panels->focus;
+    host->other_count = panels->other_count < 4 ? panels->other_count : 4;
+    if (host->other_count)
+        memcpy(host->others, panels->others, host->other_count * sizeof host->others[0]);
+    host->seam_count = panels->seam_count < 32 ? panels->seam_count : 32;
+    if (host->seam_count)
+        memcpy(host->seams, panels->seams, host->seam_count * sizeof host->seams[0]);
     for (uint32_t index = 0; index < host->panel_count; index++) {
         free(host->panels[index].list);
         host->panels[index].list = NULL;

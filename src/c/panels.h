@@ -166,8 +166,11 @@ void table_write_html(const RowSink *sink, const HtmlOut *out);
 #define PANEL_FONT_SIZE 12.0f
 
 // The window's rows as a display list (layout.h's format) for a panel width x height CSS px,
-// with a header naming the panel. In arena; NULL when out of memory.
-const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *title, size_t *length);
+// with a header naming the panel: one title, or (#106) a stack's titles side by side in equal
+// cells with titles[shown] raised. focused: the header is tinted (the keyboard's panel). In
+// arena; NULL when out of memory.
+const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *const *titles, uint32_t title_count,
+                             uint32_t shown, int focused, size_t *length);
 
 // ---- panels ----------------------------------------------------------------------------------------
 
@@ -196,7 +199,19 @@ enum {
     PANEL_TABS = 5,
     PANEL_TOOLBAR = 6,
     PANEL_CONSOLE = 7,
+    // #106: views as stacked tabs, one shown (PanelNode.shown) in the whole rect.
+    PANEL_STACK = 8,
 };
+
+// #106: pages (each with the toolbar of its column) a layout may hold. One is live (the active
+// tab's); the others show their tab's last frame until they are focused.
+#define PANEL_PAGES 4
+// The smallest extent a drag or a split leaves a panel along the axis it changes.
+#define PANEL_MINIMUM_SIZE 48.0f
+// Seams sent to the skin (the edges between siblings that a drag can move).
+#define PANEL_SEAMS 32
+// Nodes a layout may hold; an edit refuses to grow past it.
+#define PANEL_LINES 64
 
 // One node of the tree derived from config (panel arena, rebuilt each refresh).
 typedef struct PanelNode {
@@ -205,34 +220,55 @@ typedef struct PanelNode {
     uint8_t kind;        // PANEL_*
     uint8_t placed;      // reached from the root: it has a rect (a closed console's is empty)
     uint8_t shipped;     // the line is the shipped default's, not the user's
-    uint8_t duplicate;   // a second page or chrome piece of a kind already placed: no room, not drawn
+    uint8_t duplicate;   // a second tab strip or console, or a page past PANEL_PAGES: no room, not drawn
+    uint8_t stacked;     // a child of a stack that is not the one shown: placed, no room
     float fraction;      // the share; 0: fixed px
     float pixels;        // fixed px when fraction is 0, else the share's floor (0: none)
     int32_t source;      // PANEL_VIEW: source_table index, -1: nil (unknown name)
-    uint32_t tab;        // PANEL_VIEW: 0 for the active tab, else a tab id
+    uint32_t tab;        // PANEL_VIEW: 0 for the active tab, else a tab id; PANEL_STACK: the shown child's id as written
     const char *source_name;
     float x, y, width, height;  // CSS px in the area (since #105 the whole window)
     int32_t first_child; // indices into the tree's nodes, -1: none
     int32_t next_sibling;
+    int32_t shown;       // PANEL_STACK: the child shown; PANEL_TOOLBAR: the page it belongs to (-1: none)
 } PanelNode;
+
+// #106: an edge between two siblings of a split, as a band the skin can grab.
+typedef struct PanelSeam {
+    uint32_t split;      // the split's id
+    uint32_t before;     // the child before the edge (its id); the next shown sibling is after it
+    uint8_t axis;        // PANEL_SPLIT_X: a vertical edge dragged sideways; PANEL_SPLIT_Y: across
+    float x, y, width, height;
+} PanelSeam;
 
 typedef struct PanelTree {
     PanelNode *nodes;
     uint32_t count;
     int32_t root;        // -1: no layout at all (no config): the skin's chrome_default_layout
-    int32_t page;        // the page leaf, -1 when none
+    int32_t page;        // the first page leaf, -1 when none
     int32_t tabs;        // the first placed piece of each kind, -1 when the layout has none
     int32_t toolbar;
     int32_t console;
+    int32_t pages[PANEL_PAGES];  // every page placed, tree order (pages[0] == page)
+    uint32_t page_count;
     uint32_t views;      // placed views
     uint8_t fallback;    // the user's lines made no usable tree: this is the shipped one
+    uint8_t user_only;   // #106: the user's lines alone made the tree (an edit command wrote them)
+    PanelSeam seams[PANEL_SEAMS];
+    uint32_t seam_count;
+    // #106: what the lines said that the tree could not use (a missing parent, a cycle, an
+    // unknown source...), one sentence per problem, for about:log. In the arena; "" for none.
+    const char *problems;
+    size_t problems_length;
 } PanelTree;
 
 // The tree for the layout lines of config (CONFIG_SCOPE_PANEL), laid out in width x height
-// with the console open or closed (closed: its extent goes to its siblings). A user line
-// replaces the shipped line with the same id. Never fails: what does not fit is left out, and
-// a tree that places no page or no toolbar is replaced by the shipped one, so a bad hand edit
-// can never hide the page or the URL field (the one way to fix the file from inside).
+// with the console open or closed (closed: its extent goes to its siblings). The user's lines
+// alone when they make a usable tree (what the edit commands write, #106); else a user line
+// replaces the shipped line with the same id, in its place. Never fails: what does not fit is
+// left out, and a tree that places no page or no toolbar is replaced by the shipped one, so a
+// bad hand edit can never hide the page or the URL field (the one way to fix the file from
+// inside).
 void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree);
 
 // A node's size as the config line writes it ("0.3", "40px", "0.4,140px"), for panel.add and

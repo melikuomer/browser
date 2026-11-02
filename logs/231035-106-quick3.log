@@ -1,0 +1,4 @@
+FAIL config_leaves_layout_to_panels: 
+FAIL console_to_the_right: console 741,0 259x700 page 200,0 541x660
+FAIL edited_layout_restored: 
+suite panels: passed 123 failed 3 skipped 0

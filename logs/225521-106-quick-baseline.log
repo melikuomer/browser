@@ -1,0 +1,5 @@
+suite panels: passed 85 failed 0 skipped 0
+suite chrome: passed 41 failed 0 skipped 0
+PASS closed_tab_entries_dropped
+PASS removing_the_users_entry_uncovers_the_shipped_one
+suite config: passed 36 failed 0 skipped 0

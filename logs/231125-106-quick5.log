@@ -1,0 +1,5 @@
+suite panels: passed 131 failed 0 skipped 0
+FAIL command_rows_complete: 
+FAIL palette_holds_every_command: 14 pages, 14 page rows, 0 mismatches
+FAIL palette_lists_every_command_in_table_order: 
+suite browser: passed 199 failed 3 skipped 0

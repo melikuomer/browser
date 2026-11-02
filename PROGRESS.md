@@ -6989,3 +6989,60 @@
   "runtime error" 0, the one SEGV is test_error_log.c:140 test_crash_child (deliberate); the first full ASan run on #110's final
   tree. Speedometer [logs/003612-142-speedometer.log]: 20 done true, 20 no error. Layout A/B not redone (no paint-path conflict:
   a fast-forward). No release build, nothing published.
+
+## #106: panels, phase 3 of 4: editing the layout (worker w-542317, 2026-11-02)
+
+- Start: claude-usage weekly all-models 0 % (guard 85 %). INBOX read (main and viz): nothing newer than the 2026-10-28
+  #131 entry; no panels entry. ~/scratch/raddbg-ref/READING.md read (read only).
+- Phase 0: `git merge --no-ff main` -> 330d998 (main 5cede0b already holds viz 8ace9de; the merge brings #113/#122/#140).
+- Design (written before code; NOTES.md "#106" gets the final form):
+  - Grammar: one new kind `stack` (`panel <id> layout <parent> stack <size> [<selected child id>]`): its children are
+    views shown as stacked tabs, one at a time; the header lists them, a click selects (the line is rewritten).
+  - Commands (core, config edits like panel.add): panel.split.right / panel.split.down [<source>|page],
+    panel.close [id] (now also a second page; refuses the last page and the chrome pieces, says why),
+    panel.move.left/-right/-up/-down [id] (to that side of the window), panel.move.into <target> [id] (stacked tab),
+    panel.focus.left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
+    panel.reset (drops every user layout line). Key bindings: Ctrl+Alt+arrows focus, Ctrl+Alt+Shift+arrows move.
+  - Resize: the core sends the seams between siblings (PlatformPanels.seams); a drag posts PANEL_INPUT_DRAG with the
+    window position; each motion is an unsaved config edit, the release saves config.txt once.
+  - Minimum size PANEL_MINIMUM_SIZE (48 px) for drags and splits.
+  - Two pages: a `page` line may appear more than once (up to 4), each with the toolbar that shares its column.
+    Which tab a page shows is runtime state (tab ids do not survive a restart): the page showing the active tab is
+    "main" (live); the others show their tab's last frame until focused (a click or panel.focus switches the active
+    tab). Live layout of two tabs at once needs per-tab viewports in the core (layout.c's viewport height is a
+    static) and is out of scope; recorded as a follow-up.
+  - Hand-edit errors: a tree that falls back, a missing parent, a cycle, a child of a leaf, an unknown source: one
+    about:log entry per config generation, the shipped tree used when unusable.
+- 23:1x Step A (core) written, not committed yet (one gate for A+B): config stack kind (config.c/h), panels.c tree
+  (stacks, pages up to 4 with a toolbar each, seams, problems text), edits (split/close/move/focus/reset/drag via a
+  flat Layout written as one config generation; no lines when it equals the shipped layout), refresh sends ids,
+  focus, other pages, seams (platform.h PlatformPage/PlatformSeam); browser_commands.c panel.split.right/.down,
+  panel.move.left/.right/.up/.down/.into, panel.focus[.left/.right/.up/.down], panel.reset; about:config "layout"
+  group (sources.c); BROWSER_PALETTE_LIMIT 48 -> 64 (56 commands). Diff saved: logs/231413-106-stepA.diff.
+  Quick suites [logs/*-106-quick6.log]: panels 131/0/0, browser 202/0/0, chrome 41/0/0. test_panels
+  config_leaves_layout_to_panels (#104) replaced by config_shows_the_layout_group: the brief asks for the layout in
+  about:config.
+- 23:2x Step B (skins) written: chrome.c/h (ChromeLayout ids/others/seams, chrome_layout_from_panels,
+  chrome_apply_focus, vertical tab list, other pages' toolbars and hits, seam hits), linux/win32 skins (other
+  pages drawn, seam drag + resize cursors, focus keys in a view, Ctrl+Alt bindings), PlatformTabLabel.url.
+  Quick suites [logs/232633-106-quick7.log]: chrome 54/0/0, panels 131/0/0. Linux dev build
+  [logs/231733-106-build-linux.log]; Windows dev exe [logs/231935-106-build-windows.log], check-windows.sh
+  "checks passed 8 failed 0" [logs/232102-106-check-windows.log] (not run: no Windows, no Wine).
+- Screens base 3a5443b vs new [logs/232411-106-screens.log]: 12/15 identical, the 3 palette screens list the new
+  panel.reset row. Layout screenshots [logs/232534-106-layouts.log], out/panels-layouts-106 (looked at).
+- chrome_build A/B [logs/2327..2331-106-chrome-ab*.log + verdicts]: held layout B/A 0.994 (floor 1.002), per-paint
+  recompute B/A 1.009 (floor 1.004) after dropping a 1.1 KB memset; first runs' 4-5 % was the bench copying the
+  grown ChromeLayout per build (bench now passes a pointer). NOTES.md "#106" written.
+- Gate started on a frozen copy (scratchpad/frozen = HEAD 1da8997 + the diff): host suites
+  [logs/233238-106-suites.log], then ASan+UBSan [logs/233238-106-asan.log].
+- Gate on the frozen tree (src identical to this commit): host suites [logs/233238-106-suites.log] "suites failed 0",
+  exit 0, clang 22.1.8: panels 131/0/0, chrome 54/0/0, browser 202/0/0, about 113/0/0, config 36/0/0,
+  windows_compile 50/0/0, macos_compile 46/0/0, linux_smoke 30/0/0, web_globals 466/0/0, wpt_fast "passed 273 failed
+  265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0
+  [logs/233238-106-asan.log]: "suites failed 0", exit 0; panels 131/0/0, chrome 54/0/0, browser 202/0/0, about
+  113/0/0; "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child
+  (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff. No TSan: no thread.
+- Speedometer [logs/003253-106-speedometer.log]: 20 "done true", 20 "no error" (fixtures symlinked from main for the
+  run, removed after; the "exit 1" is the script's final grep).
+- Final Linux dev build [logs/003413-106-build-linux-final.log]; layouts again [logs/003502-106-layouts-final.log],
+  out/panels-layouts-106 incl. 1024x700-all-three-config.txt. No release build, nothing published, redroid not touched.

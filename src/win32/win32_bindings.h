@@ -20,7 +20,11 @@ enum {
 enum {
     BINDING_KEY_TAB = 0x09,
     BINDING_KEY_LEFT = 0x25,
+    BINDING_KEY_UP = 0x26,
     BINDING_KEY_RIGHT = 0x27,
+    BINDING_KEY_DOWN = 0x28,
+    BINDING_KEY_BACKSLASH = 0xDC,  // VK_OEM_5 on a US layout
+    BINDING_KEY_MINUS = 0xBD,      // VK_OEM_MINUS
     BINDING_KEY_F5 = 0x74,
     BINDING_KEY_F6 = 0x75,
     BINDING_KEY_F12 = 0x7B,
@@ -49,6 +53,20 @@ static const KeyBinding key_bindings[] = {
     {BINDING_KEY_RIGHT, BINDING_ALT, "forward"},
     {'P', BINDING_CONTROL | BINDING_SHIFT, "palette.open"},
     {'F', BINDING_CONTROL, "find"},
+    // #106: panels, the same keys as Linux. Ctrl+Alt+arrows move the keyboard between panels;
+    // with Shift they move the focused panel to that side of the window. (Some Intel graphics
+    // drivers take Ctrl+Alt+arrows for screen rotation; the commands are in the palette too.)
+    {BINDING_KEY_LEFT, BINDING_CONTROL | BINDING_ALT, "panel.focus.left"},
+    {BINDING_KEY_RIGHT, BINDING_CONTROL | BINDING_ALT, "panel.focus.right"},
+    {BINDING_KEY_UP, BINDING_CONTROL | BINDING_ALT, "panel.focus.up"},
+    {BINDING_KEY_DOWN, BINDING_CONTROL | BINDING_ALT, "panel.focus.down"},
+    {BINDING_KEY_LEFT, BINDING_CONTROL | BINDING_ALT | BINDING_SHIFT, "panel.move.left"},
+    {BINDING_KEY_RIGHT, BINDING_CONTROL | BINDING_ALT | BINDING_SHIFT, "panel.move.right"},
+    {BINDING_KEY_UP, BINDING_CONTROL | BINDING_ALT | BINDING_SHIFT, "panel.move.up"},
+    {BINDING_KEY_DOWN, BINDING_CONTROL | BINDING_ALT | BINDING_SHIFT, "panel.move.down"},
+    {BINDING_KEY_BACKSLASH, BINDING_CONTROL | BINDING_ALT, "panel.split.right"},
+    {BINDING_KEY_MINUS, BINDING_CONTROL | BINDING_ALT, "panel.split.down"},
+    {'W', BINDING_CONTROL | BINDING_ALT, "panel.close"},
 };
 
 // The chrome's clickable regions (chrome.h CHROME_HIT_*, #105) that run a command. Its argument

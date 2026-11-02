@@ -67,6 +67,8 @@ typedef struct ShownTab {
     int scroll_pending;    // a scroll instruction the UI thread has not applied yet
     ShownImage *images;    // by Document.images index
     uint32_t image_count;
+    float kept_scroll_x;   // #106: where it was scrolled when it stopped being live (a second page draws it there)
+    float kept_scroll_y;
 } ShownTab;
 
 // The focused form field, mirrored for typing (platform.h PlatformField).
@@ -232,6 +234,11 @@ typedef struct App {
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to
     int hovering_link;
+    int hovering_seam;          // #106: 0 none, 1 a horizontal edge, 2 a vertical one
+    // #106: a seam being dragged (the left button went down on one): every move posts the pointer.
+    int dragging;
+    uint32_t drag_split;
+    uint32_t drag_before;
     int caret_visible;
     // Text selection on the page (#133, text_select.h): UI thread only, over the active tab's
     // shown list. Kept across new lists while its runs still hold the same text.

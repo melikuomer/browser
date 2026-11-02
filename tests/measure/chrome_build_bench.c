@@ -71,7 +71,10 @@ int main(void)
 #ifdef BENCH_LAYOUT
             // Recomputed per paint, as a skin does before the core's first answer; with
             // BENCH_LAYOUT_SENT the two layouts are made once, as a skin holds the core's answer.
+            // #106: by pointer, as the skins hand it over (ChromeLayout grew to ~1.1 KB with the
+            // other pages and the seams; a copy per build measured the copy, 30 ns, not the chrome).
             ChromeLayout layout;
+            const ChromeLayout *used = &layout;
 #ifdef BENCH_LAYOUT_SENT
             static ChromeLayout sent[2];
             static int made;
@@ -80,12 +83,12 @@ int main(void)
                 chrome_default_layout(width, height, 1, &sent[1]);
                 made = 1;
             }
-            layout = sent[view.console_open];
+            used = &sent[view.console_open];
 #else
             chrome_default_layout(width, height, view.console_open, &layout);
 #endif
             ChromeFrame frame = {.width = width, .height = height, .shown = &shown, .select = &select, .console = console,
-                                 .console_length = strlen(console), .layout = &layout};
+                                 .console_length = strlen(console), .layout = used};
 #else
             float console_height = chrome_console_height(&view, height);
             ChromeFrame frame = {.width = width, .height = height, .shown = &shown, .select = &select, .console = console,

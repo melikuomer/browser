@@ -16,6 +16,7 @@
 #define BROWSER_CHROME_H
 
 #include "layout.h"
+#include "platform.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -47,6 +48,9 @@ typedef struct ChromeShown {
     int loading;
     int can_go_back;
     int can_go_forward;
+    // #106: each tab's address, for a page that is not live (its toolbar shows it). Last: 16 KB
+    // the per-paint fields above should not be spread across.
+    char tab_urls[CHROME_TABS][256];
 } ChromeShown;
 
 // An open <select>'s options (Platform.select), as the skin copied them.
@@ -64,6 +68,7 @@ typedef enum ChromeFocus {
     CHROME_FOCUS_URL = 1,
     CHROME_FOCUS_FIELD = 2,
     CHROME_FOCUS_CONSOLE = 3,
+    CHROME_FOCUS_PANEL = 4,  // #106: a view (ChromeView.focused_panel): Up/Down/Page keys scroll it
 } ChromeFocus;
 
 // A one-line text editor (URL bar, console input, the mirror of a page's field): UTF-8 text
@@ -104,6 +109,8 @@ enum {
     CHROME_HIT_OPTION,
     CHROME_HIT_SELECT_BACKDROP,
     CHROME_HIT_PALETTE_ENTRY,
+    CHROME_HIT_OTHER_PAGE,  // #106: a page that is not live, or its toolbar (value: the page's id)
+    CHROME_HIT_SEAM,        // #106: an edge between panels to drag (value: index into ChromeLayout.seams)
 };
 
 typedef struct ChromeHit {
@@ -115,10 +122,14 @@ typedef struct ChromeHit {
     uint32_t value;  // tab id, option index, palette row
 } ChromeHit;
 
-#define CHROME_HITS (CHROME_TABS * 2 + 32 + CHROME_PALETTE_ROWS_SHOWN)
+#define CHROME_OTHER_PAGES 3
+#define CHROME_SEAMS 32
+#define CHROME_HITS (CHROME_TABS * 2 + 32 + CHROME_PALETTE_ROWS_SHOWN + CHROME_OTHER_PAGES * 2 + CHROME_SEAMS)
 
 typedef struct ChromeView {
     ChromeFocus focus;
+    uint32_t focused_panel;     // CHROME_FOCUS_PANEL: the view's id
+    uint32_t core_focus;        // the core's focus as last applied (chrome_apply_focus)
     ChromeLineEditor url_editor;
     ChromeLineEditor console_editor;
     ChromeLineEditor field_editor;
@@ -141,12 +152,46 @@ typedef struct ChromeRect {
     float x, y, width, height;
 } ChromeRect;
 
+// #106: a page that is not live (platform.h PlatformPage).
+typedef struct ChromeOtherPage {
+    ChromeRect page;
+    ChromeRect toolbar;
+    uint32_t page_id;
+    uint32_t tab;
+} ChromeOtherPage;
+
+// #106: an edge to drag (platform.h PlatformSeam).
+typedef struct ChromeSeam {
+    ChromeRect band;
+    uint32_t split;
+    uint32_t before;
+    int vertical;
+} ChromeSeam;
+
 typedef struct ChromeLayout {
     ChromeRect page;
     ChromeRect tabs;
     ChromeRect toolbar;
     ChromeRect console;
+    // #106: the pieces' ids for browser_post_panel_input's FOCUS, the core's focus, the pages
+    // that are not live and the seams. All 0 in chrome_default_layout's answer.
+    uint32_t page_id;
+    uint32_t toolbar_id;
+    uint32_t console_id;
+    uint32_t focus;
+    uint32_t other_count;
+    ChromeOtherPage others[CHROME_OTHER_PAGES];
+    uint32_t seam_count;
+    ChromeSeam seams[CHROME_SEAMS];
 } ChromeLayout;
+
+// What a Platform.panels call placed, as the skin keeps it (copied under the skin's lock).
+void chrome_layout_from_panels(ChromeLayout *layout, const PlatformPanels *panels);
+
+// The core moved the keyboard (panel.focus.*, a split, a click it was told of): the view's
+// focus follows when layout->focus differs from the last one applied. The URL field opens with
+// the live tab's address selected, as Ctrl+L opens it. Returns 1 when the focus changed.
+int chrome_apply_focus(ChromeView *view, const ChromeLayout *layout, const ChromeShown *shown);
 
 // What the shipped layout lines (config_shipped.c) place, computed here for a skin that has no
 // answer from the core yet (its first paint, or a core with no config at all). The two are the

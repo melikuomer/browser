@@ -182,6 +182,7 @@ static void platform_chrome(void *context, const PlatformChrome *chrome)
     for (uint32_t index = 0; index < shown->tab_count; index++) {
         shown->tab_ids[index] = chrome->tabs[index].id;
         copy_text(shown->tab_labels[index], sizeof shown->tab_labels[index], chrome->tabs[index].label);
+        copy_text(shown->tab_urls[index], sizeof shown->tab_urls[index], chrome->tabs[index].url);
     }
     shown->active = chrome->active;
     copy_text(shown->url, sizeof shown->url, chrome->url);
@@ -232,10 +233,7 @@ static void platform_panels(void *context, const PlatformPanels *panels)
     App *app = context;
     pthread_rwlock_wrlock(&app->lock);
     app->shown_laid_out = panels->laid_out;
-    app->shown_layout.page = (ChromeRect){panels->page_x, panels->page_y, panels->page_width, panels->page_height};
-    app->shown_layout.tabs = (ChromeRect){panels->tabs.x, panels->tabs.y, panels->tabs.width, panels->tabs.height};
-    app->shown_layout.toolbar = (ChromeRect){panels->toolbar.x, panels->toolbar.y, panels->toolbar.width, panels->toolbar.height};
-    app->shown_layout.console = (ChromeRect){panels->console.x, panels->console.y, panels->console.width, panels->console.height};
+    chrome_layout_from_panels(&app->shown_layout, panels);
     for (uint32_t index = 0; index < app->shown_panel_count; index++) {
         free(app->shown_panels[index].list);
         app->shown_panels[index].list = NULL;
