@@ -206,6 +206,14 @@ static void test_js_paths(const char *fixtures)
           "console_error_logged_log_not", text);
     check(strstr(text, "missing-web-api https://site.test/page - | SpeechSynthesisUtterance\n") != NULL, "missing_api_logged", text);
     free(text);
+    // #113 (4): the Console Standard's format specifiers apply in the console and the error log;
+    // %c takes its CSS argument and prints nothing (the owner's log showed '%cHBDBRK%c...').
+    error_log_clear();
+    const char *formats = "console.error('%cHBDBRK%c %s=%d|%i|%f|%o', 'color:red', '', 'n', '42.9px', 7.5, '2.5e1', 'o', 'rest');";
+    js_tab_run_script(tab, formats, strlen(formats), "inline");
+    text = formatted();
+    check(strstr(text, "| HBDBRK n=42|7|25|o\n") != NULL, "console_format_specifiers", text);
+    free(text);
     // m7.3 (#40 (1)): a long script URL must not cost the line:column (the owner's log cut
     // ".../lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq" before them), and a
     // missing method is named.

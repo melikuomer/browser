@@ -1,0 +1,2 @@
+REGRESSION /url/failure.html (expected {'pass': False, 'subtests_passed': 249}, got {'pass': False, 'subtests_passed': 0})
+suite wpt_fast: passed 0 failed 1 skipped 0 (regressions 1, improved 0)

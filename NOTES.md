@@ -2998,6 +2998,79 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
 
+## #113: owner's m51 error log, web compat (2026-10-29)
+
+- **QuotaExceededError on AdSense pages is real exhaustion of the string pool**, not a mis-mapped status. On
+  w3schoolsua's YouTube page (Linux, honest UA) the pool hit DOM_MAXIMUM_STRING_BYTES (128 MB) with 2679 nodes: 27132
+  style-attribute writes, 134128265 bytes (avg 4943 B, largest 9969 B), everything else ~0.55 MB. AdSense resets ~200
+  properties one setProperty at a time with !important; each call rebuilds the whole attribute (js_dom.c
+  set_style_value) and document_set_attribute stores a new string (dom.c) while the old one stays until the page dies.
+  The cost is quadratic in a normal CSSOM pattern. Not fixed: it needs a lifetime decision (reclaiming pool strings,
+  or a declaration block that serializes the attribute lazily); a bigger cap only moves the wall.
+- **XMLSerializer**: DOM Parsing's XML serialization, well-formedness not required: xmlns where an element's namespace
+  differs from its parent's, " /" for void HTML elements, "/" for empty foreign ones, text and attribute escaping,
+  template contents. No prefix generation: names are written as they are.
+- **Console format specifiers**: the Console Standard's Formatter over log/info/warn/error/debug in the prelude, so the
+  console and the error log (which keeps the first argument) both see the formatted message. %c's CSS is consumed and
+  not drawn. %% is left as written (the standard does not define it).
+- **Inline style as a declaration block (owner's choice (b), 2026-10-29; design written before code).**
+  - *What exists.* element.style reads and writes the style attribute text: every setProperty parses the whole text,
+    rebuilds it with one declaration changed and stores the result as a new pool string (append-only, page
+    lifetime). AdSense's ~200 setProperty calls per element made that quadratic (above).
+  - *Data* (dom.h, Document, page lifetime, page arena, nothing allocated until a script writes a style):
+    `InlineDeclaration { name_offset, name_length, value_offset, value_length, value_capacity, important }`, names and
+    values in the string pool; `InlineStyle { node, first, count, capacity }`, a run of declarations in one
+    document-wide array (Document.inline_declarations); `node_inline_styles` maps node -> index + 1, grown to cover
+    the nodes asked about, as node_controls does. A run that must grow and is not at the array's end is copied to the
+    end with twice the room; the old run is garbage until the page dies (the attribute array's rule).
+  - *Who owns the text.* An element is in one of two states. Text-owned (the default, and every element the parser
+    made): the style attribute is the truth, there may be no block. Block-owned: the block is the truth and
+    NODE_FLAG_STYLE_STALE (the free bit 128) says the attribute's text is behind it. Only CSSOM writes move an
+    element to block-owned; any write of the attribute itself (setAttribute('style'), removeAttribute, the cssText
+    setter, the parser, cloning into the element) drops the block and goes back to text-owned.
+  - *The CSSOM calls.* setProperty / style.x = v / removeProperty: on the first one the block is made by splitting
+    the current text into declarations (the splitter js_dom.c already has, moved to dom.c); then the declaration is
+    replaced, appended or removed in the block, the element is flagged stale, its style invalidated, observers told.
+    A new value overwrites the old one in place when it fits its slot (value_capacity), else takes a new slot of
+    twice the size; the name is stored once per declaration. getPropertyValue / style.x read the block when there is
+    one, without serializing. cssText's getter serializes this element; its setter is a text write (above).
+  - *Serialization: only when text is read.* document_style_flush(document, node) turns a stale block into
+    "name: value[ !important]; ..." (the format set_style_value writes today), stores it once in the pool and points
+    the attribute at it (adding it if the element had none, removing it if the block is empty, as today), and clears
+    the flag. Readers that may see a stale element flush first: getAttribute('style') and the cssText getter (this
+    element); style_compute (every stale element, once per style pass, before any selector or cascade reads text);
+    innerHTML/outerHTML, cloneNode, importNode, querySelector/matches/closest (every stale element of that document,
+    a no-op when the stale count is 0); a MutationObserver's old value (this element, only when observers exist).
+    Layout, about: pages and the cascade read text as before, always after style_compute's flush.
+  - *The pool.* Per CSSOM write it grows by the value's size when the value does not fit its slot (0 when it does),
+    plus the name once per new declaration, instead of the whole attribute; per text read of a stale element, one
+    serialization. A script that reads the attribute text after every write (getAttribute or a selector query in its
+    loop) still pays one serialization per write: that case is not made cheaper. Unreferenced pool strings are not
+    freed (out of scope, owner).
+  - *Measured* (w-d6b255): tests/test_js_dom.c test_inline_style_block, AdSense's reset (40 real + 160 custom
+    properties, !important, 200 rounds = 40 000 setProperty on one element): before, QuotaExceededError (the 128 MB
+    pool exhausted, as on the owner's page); after, the pool grows 9 591 bytes and nodes 39 -> 40. Layout A/B
+    (clang -O2, 15 rounds x 21 first frames, rotating A/B/A2, host under load from one other lane;
+    logs/*-113-inline-style-layout-ab.log): hackernews, wikipedia, kagi style, layout and total all within noise
+    (largest effect +0.8 % against a +-1.9 % floor). Kept. Side effect, wanted: getPropertyValue no longer returns
+    "!important" as part of the value (CSSOM). Not measured: setProperty's own cost on small styles, the phone.
+- **missing-web-api** is now only for names browsers' windows have: src/c/web_api_names.h, 1322 names generated by
+  scripts/gen-web-api-names.py from WPT's interfaces/*.idl (Window-exposed interfaces and namespaces, legacy aliases
+  and factory functions, members of Window and its mixins). Regex-level IDL reading, good for names only. An
+  undefined page function (getCookie) is still logged, as the js-uncaught it is. ECMAScript globals (Intl, JSON) are
+  not in the list: QuickJS defines them, and the prelude's Intl is never missing.
+- **The error log's header** names the User-Agent in effect for the global ua key and every site/tab override with
+  the string it sends; it used to print browser->user_agent, the Chrome string, whatever ua said.
+- **reCAPTCHA (3), not fixed:** recaptcha__en.js (release NhfdZHzre166o-vFZrWsq3yu, 1693:272) does
+  `postMessage(PC, [L2.port2])` with a new MessageChannel's port, most likely from a worker (inference: in a window,
+  Web IDL overload resolution as I read it takes an array second argument as the options dictionary, and our
+  window.postMessage already reads it that way). Our worker and window
+  postMessage accept only ArrayBuffers in a transfer list (DataCloneError "Only ArrayBuffers can be transferred
+  here", logs/*-113-recaptcha-transfer-probe.log); MessagePort is a same-realm JS object (src/js/messaging.js). A
+  transferable port needs ports entangled across realms and threads: a design (owner), not a local fix. The
+  "TypeError: toPrimitive" at 1283:73 is `g[1] + W` on a caught value that is not an Error; which value fails
+  ToPrimitive was not found (a DOMException, ours, converts fine in both page and worker); reproducing it needs the
+  anchor frame running, which the owner opens by hand.
 ## #109 heap corruption on YouTube (Linux): libswscale writes past a tight BGRA block
 
 - **Cause found.** src/linux/linux_media.c gave sws_scale a destination of exactly width * height * 4 bytes with a
@@ -3240,6 +3313,66 @@ m51, GenerateIT's request/answer shape with every token-like run replaced by its
 - **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
   js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
   about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.
+## #117: Turnstile's widget frame and its message-less "Uncaught TypeError" (2026-10-29)
+
+Rules kept (#76/#87's): standard APIs only, the honest User-Agent (checked on loopback: the header was
+`Mozilla/5.0 (Android 16; Mobile) Browser/0.117`), nothing aimed at the challenge's checks, three live loads of
+sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/c117 and never in the tree.
+
+- **Why the message is empty.** The widget's inline script throws `new TypeError` with no argument from its own type
+  assertions (9 sites in the copy fetched today: `typeof x !== "function"`, `"number"`, `"object"`, a
+  `[object Uint8Array]` brand check). Our console keeps a native error's message, a frame's included, and prints a
+  message-less error as "Uncaught TypeError" exactly as Chrome does (logs/205803-117-empty-message-probe.log). So the
+  owner's line is one of those assertions failing and escaping the widget's VM, not a message we dropped.
+- **Which ones fail here.** With a fetched session replayed offline and a diagnostic QuickJS that remembers the last
+  property reads that found nothing, every failed assertion came right after a read of a standard function we did
+  not have: Intl.DisplayNames, Intl.ListFormat, Intl.RelativeTimeFormat.prototype.resolvedOptions, console.dirxml,
+  and SVGTextContentElement.getExtentOfChar. Here the widget's VM catches them; on the owner's (older, Windows m51)
+  build one escaped. That the owner's uncaught one is one of these is inference: three live runs on this tree showed
+  no uncaught error at all.
+- **Fixed:** the Intl three (src/js/intl.js; ECMA-402's Intl.DisplayNames, Intl.ListFormat and Intl.RelativeTimeFormat chapters) and console.dirxml (Console Standard, "Logging functions"). Intl
+  here has English data only, and the new constructors say so: resolvedOptions().locale is "en" unless an English
+  tag was asked for, supportedLocalesOf keeps English tags only. DisplayNames has no names at all; ECMA-402 lets
+  of() answer with the canonical code (fallback "code") or undefined (fallback "none") when a name is missing, so
+  that is all it does, with the codes still validated. The older NumberFormat/DateTimeFormat/PluralRules/Collator
+  still echo whatever locale was asked for while formatting with English-ish rules: a known lie, unchanged.
+- **Not fixed, with reasons:**
+  - getExtentOfChar (SVG 2, interface SVGTextContentElement): <text> is an SVGGraphicsElement here, with no SVGTextContentElement /
+    SVGTextPositioningElement / SVGTextElement chain. getExtentOfChar answers with a glyph cell's box; without SVG
+    text layout there is no true answer, and an invented rectangle is the kind of fake the rules forbid.
+  - Console format specifiers (Console Standard, "Formatter": %s %d %i %f %o %O %c): the widget logs
+    `console.log("%c%o", "font-size:0;color:transparent", error)`, a common way to see whether developer tools are
+    reading logged objects; our console prints the specifiers raw and reads the error's stack eagerly. Implementing
+    the Formatter is standard, but how eagerly the console reads logged objects is exactly what that line measures,
+    so it is the owner's call, not a drive-by.
+  - Observed, not shown to matter to the widget (logs/212158-117-webidl-placement-probe.log): Navigator.prototype's
+    accessors appear only after `navigator` is first read (WebIDL, "Interface prototype object": it has them from
+    the start); Performance's operations are own properties of `performance` instead of Performance.prototype
+    members (WebIDL, "Operations"); Storage.prototype has no getItem/setItem/removeItem; Node.prototype.baseURI (DOM 4.4),
+    navigator.plugins/mimeTypes (HTML, NavigatorPlugins), HTMLScriptElement.nonce (HTML, HTMLOrSVGElement) and
+    crypto.subtle are missing.
+- **Where the widget stands after the fixes** (offline replay, logs/211950-117-replay-ring-after-dirxml.log): one
+  failed assertion left (getExtentOfChar); it posts init, requestExtraParams, translationInit, food messages and
+  overrunBegin, sends its fo and eb POSTs and then waits on a streamed GET to brunhild.challenges.cloudflare.com/.../i/
+  (404 offline; live, nothing followed it within 60 s and the page stayed on "Performing security verification").
+  Whether that request answered live is not known: the probe records only whole answers.
+
+## #122: script_cache's flush_returns_when_paused_mid_job under ASan was the test's timing
+
+- **What failed.** "flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)",
+  under ASan only, some runs and not others (#118 3 of 3, #116 none, #117 2 of 4, this item 1 of 14).
+- **Why.** The test queued three 2 MB scripts with run_page on the JS thread while the writer was already compiling
+  the first, then paused the writer 10 ms after starting a flush and gave the flush 2 s. When the writer had finished
+  job 1 before that pause, the pause landed on job 2 and flush rightly waited for it; job 2 at nice 10 under ASan
+  takes more than 2 s. The one caught failure showed exactly that: queued 1 and writes 1 at the pause, the writer
+  running, the flush thread waiting on `idle` (logs/*-122-asan-diag-fail.log). The 13 clean runs all had job 1 in
+  hand at the pause. flush and pause are correct; TSan finds nothing in the suite.
+- **The test now drives the writer's states** instead of guessing durations: paused while queuing, unpaused until
+  the queue shows job 1 taken, paused again, the precondition checked (job 1 in hand, nothing written), then flush
+  must return with one write and two jobs still queued. Its only clock is a 60 s bound for a failing run. With the
+  F12 fix reverted it fails ("flush still waiting after 60 s"), so it still guards what it was written for. One
+  residual window, reported rather than hidden: if job 1 finished in the microseconds between seeing it taken and
+  the pause, the precondition check fails with that said.
 
 ## #105: panels, phase 2 of 4: the desktop chrome into the core
 

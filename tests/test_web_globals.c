@@ -273,6 +273,13 @@ static void test_missing_api_line(JsProcess *process)
     console = take_console(tab);
     check(strstr(console, "missing web API: Notification\n") != NULL, "missing_web_api_again_on_next_page", console);
     free(console);
+    // #113 (5): a page's own function that never loaded is the page's bug, not an API we lack.
+    // The owner's m51 log called getCookie, fixBrokenLink and solveSimpleChallenge missing web APIs.
+    js_tab_run_script(tab, "getCookie('consent')", 20, "page.js");
+    console = take_console(tab);
+    check(strstr(console, "ReferenceError: getCookie is not defined") && strstr(console, "missing web API") == NULL,
+          "page_function_not_called_missing_api", console);
+    free(console);
     js_tab_destroy(tab);
 }
 
@@ -1070,6 +1077,64 @@ static void test_intl_and_timing(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #117: Turnstile's widget calls Intl.DisplayNames, Intl.ListFormat and
+// RelativeTimeFormat.prototype.resolvedOptions (all ECMA-402); with
+// them missing its own `typeof x !== "function"` assertions threw a message-less TypeError.
+// The answers below are what ECMA-402 requires of an implementation whose only data is
+// English: DisplayNames has no names, so of() returns the canonical code (fallback "code")
+// or undefined (fallback "none").
+static void test_intl_display_names_list_format(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse("<p>x</p>", 8), "https://challenges.example/");
+    EXPECT(tab, "var list = new Intl.ListFormat('en', { type: 'conjunction' });"
+                "[typeof Intl.ListFormat, list.format(['a', 'b', 'c']), list.format(['a', 'b']), list.format(['a']), list.format([]),"
+                " new Intl.ListFormat('en', { type: 'disjunction' }).format(['a', 'b', 'c']),"
+                " new Intl.ListFormat('en', { type: 'unit', style: 'narrow' }).format(['a', 'b', 'c']),"
+                " new Intl.ListFormat('en', { style: 'short' }).format(['a', 'b', 'c']),"
+                " list.formatToParts(['a', 'b']).map(function (p) { return p.type + ':' + p.value; }).join(';'),"
+                " list.resolvedOptions().type + '/' + list.resolvedOptions().style,"
+                " (function () { try { Intl.ListFormat(); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " (function () { try { list.format(['a', 1]); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " (function () { try { new Intl.ListFormat('en', { type: 'x' }); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " Intl.ListFormat.supportedLocalesOf(['en']).join(), Object.prototype.toString.call(list)].join('|')",
+           "function|a, b, and c|a and b|a||a, b, or c|a b c|a, b, & c|element:a;literal: and ;element:b|conjunction/long|TypeError|TypeError|RangeError|en|[object Intl.ListFormat]",
+           "intl_list_format");
+    EXPECT(tab, "var names = new Intl.DisplayNames('en', { type: 'region' });"
+                "[typeof Intl.DisplayNames, names.of('tr'), new Intl.DisplayNames('en', { type: 'script' }).of('latn'),"
+                " new Intl.DisplayNames('en', { type: 'language' }).of('EN-us'), new Intl.DisplayNames('en', { type: 'currency' }).of('usd'),"
+                " String(new Intl.DisplayNames('en', { type: 'region', fallback: 'none' }).of('TR')),"
+                " names.resolvedOptions().type + '/' + names.resolvedOptions().fallback + '/' + names.resolvedOptions().style,"
+                " (function () { try { new Intl.DisplayNames('en'); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " (function () { try { names.of('x1'); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " (function () { try { Intl.DisplayNames('en', { type: 'region' }); return 'no throw'; } catch (e) { return e.name; } })(),"
+                " Object.prototype.toString.call(names)].join('|')",
+           "function|TR|Latn|en-US|USD|undefined|region/code/long|TypeError|RangeError|TypeError|[object Intl.DisplayNames]",
+           "intl_display_names");
+    EXPECT(tab, "var relative = new Intl.RelativeTimeFormat('en');var options = relative.resolvedOptions();"
+                "[typeof Intl.RelativeTimeFormat.prototype.resolvedOptions, options.locale, options.style, options.numeric, options.numberingSystem,"
+                " typeof Intl.RelativeTimeFormat.supportedLocalesOf, relative.format(-2, 'day'),"
+                " relative.formatToParts(3, 'hours').map(function (p) { return p.type + ':' + p.value; }).join(';')].join('|')",
+           "function|en|long|always|latn|function|2 days ago|literal:in ;integer:3;literal: hours",
+           "intl_relative_time_resolved_options");
+    js_tab_destroy(tab);
+}
+
+// #117: the Console Standard's namespace has dirxml ("Perform Logger("dirxml", data)"); the
+// Turnstile widget calls it and asserted on a missing function. Logged like log.
+static void test_console_dirxml(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse("<p>x</p>", 8), "https://challenges.example/");
+    EXPECT(tab, "typeof console.dirxml", "function", "console_dirxml_defined");
+    int threw = 0;
+    free(evaluate(tab, "console.dirxml('dirxml line')", &threw));
+    char *console = take_console(tab);
+    check(!threw && strstr(console, "dirxml line") != NULL, "console_dirxml_logs", console);
+    free(console);
+    js_tab_destroy(tab);
+}
+
 // Speedometer 3.1 (milestone 8, reports/speedometer/gap-report.md G3 + G4): what the runner's
 // PageElement helpers and the first errors of the TodoMVC workloads need, each named by the
 // probe line that showed it.
@@ -1681,6 +1746,13 @@ static void test_speedometer_gaps(JsProcess *process)
     EXPECT(tab, "var d = new DOMParser().parseFromString('<li class=a>x</li><li>y</li>', 'text/html'); var u = document.getElementById('u');"
                 "u.replaceChildren.apply(u, d.body.childNodes); [u.children.length, u.firstChild.className, u.textContent].join()",
            "2,a,xy", "dom_parser");
+    // #113: Google CSE (cse_element__en.js) serializes with XMLSerializer (DOM Parsing "XML serialization"):
+    // the root says its namespace, void HTML elements close with " /", text and attribute values are escaped.
+    EXPECT(tab, "var d = document.createElement('div'); d.setAttribute('class', 'a&\\\"<'); d.innerHTML = 'x<br>y&amp;<b>z</b><p></p><!--c-->';"
+                "var x = new XMLSerializer(); [x.serializeToString(d), x.serializeToString(document.createTextNode('a<b>')),"
+                " typeof XMLSerializer.prototype.serializeToString].join('|')",
+           "<div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"a&amp;&quot;&lt;\">x<br />y&amp;<b>z</b><p></p><!--c--></div>|a&lt;b&gt;|function",
+           "xml_serializer");
     // benchmark-runner.mjs PageElement: enter() is a KeyboardEvent with keyCode/which/key, mouse helpers
     // build contentWindow.MouseEvent, the warmup suite a WheelEvent.
     EXPECT(tab, "var seen = []; var b = document.getElementById('b'); document.body.addEventListener('keypress', function (e) { seen.push(e.keyCode + e.key); });"
@@ -2541,6 +2613,8 @@ int main(int argc, char **argv)
     test_reflected_per_interface(process);
     test_structured_clone(process);
     test_intl_and_timing(process);
+    test_intl_display_names_list_format(process);
+    test_console_dirxml(process);
     test_speedometer_gaps(process);
     test_messaging(process);
     test_internal_tasks_ignore_page_timers(process);

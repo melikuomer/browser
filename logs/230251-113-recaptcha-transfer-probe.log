@@ -1,0 +1,6 @@
+==== https://example.test/ -> https://example.test/ (p, load 4 ms)
+  [1010 ms] started
+  [presents] 2, 1 fetches
+  [end] page: instanceof Error true, concat DataCloneError: m
+page transfer port: DataCloneError: Only ArrayBuffers can be transferred here. | concat DataCloneError: Only ArrayBuffers can be transferred here.
+worker transfer port: DataCloneError | instanceof Error true | concat DataCloneError: Only ArrayBuffers can be transferred here. | proto [object DOMException]

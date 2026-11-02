@@ -6303,6 +6303,50 @@
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
 
+## #113 (worker w-7a1c93): owner's m51 error log, web compat findings; worktree browser-wt/compat, branch compat
+- 19:23 started. Usage 57 % weekly (guard 85 %). Worktree re-created (gone): compat c9b7dcc fast-forwarded to main
+  3208dc5 (#100 is merged). INBOX read to 2026-10-28. Diagnostics in out/c113 only.
+- (1) js_dom.c:117 throw_status maps every status but HIERARCHY/NOT_FOUND/TOO_DEEP to QuotaExceededError; the
+  setProperty and createElement paths only return DOM_OUT_OF_MEMORY from dom.c caps (2M nodes, 128 MB strings,
+  attributes), and document->out_of_memory is sticky. Diagnostic build out/browser-c113-linux (patch
+  out/c113/diagnostic.patch) logs which cap trips and the sizes.
+- (1) w3schoolsua.github.io/html/html_youtube_en.html, Linux, honest UA, one load per diagnostic build (3 loads)
+  [logs/*-113-build-linux-c113*.log; trace in the scratchpad drive]: the cap that trips is the string pool,
+  dom.c:108 DOM_MAXIMUM_STRING_BYTES: "nodes=2679 with_parent=2596 attributes=2447/4096 strings=134208857/134217728".
+  Writes until then: style attribute 27132 writes, 134128265 bytes (avg 4943 B, largest 9969 B); all other strings
+  ~0.55 MB (#text 475443 B). The style values are AdSense resetting ~200 properties one setProperty at a time with
+  !important ("animation-delay: 0s !important; animation-direction: normal !important; ..."): each setProperty
+  rebuilds the whole 3-10 KB attribute (js_dom.c set_style_value) and document_set_attribute stores a new string
+  (dom.c:841); the old one is garbage until the page dies. So real exhaustion, not a mis-mapped status: the
+  append-only string pool makes a normal CSSOM pattern quadratic. Fix needs a lifetime decision (owner): stopped on
+  it per the brief, design question in the result. Not a bigger cap.
+- (2) XMLSerializer: red test xml_serializer (tests/test_web_globals.c, after dom_parser): "suite web_globals: passed
+  453 failed 1 skipped 0" [logs/*-113-xmlserializer-red.log]. Fix: prelude XMLSerializer (DOM Parsing XML
+  serialization, well-formed not required), lazy, beside DOMParser. Green 454/0/0 [logs/*-113-xmlserializer-green.log].
+  Not committed yet: gates run once over the finished set.
+- (4) console format specifiers: red test console_format_specifiers (tests/test_error_log.c): "suite error_log: passed 19
+  failed 1" [logs/*-113-console-format-red.log] (log line kept "%cHBDBRK%c %s=%d|%i|%f|%o %%"). After the red run the
+  '%%' part was dropped from the case: the Console Standard does not define %%, and I did not verify what browsers print.
+  Fix: prelude wraps console.log/info/warn/error/debug with the Formatter (%s %d %i %f %o %O %c; %c consumes its CSS).
+  Green "suite error_log: passed 20 failed 0 skipped 0" [logs/*-113-console-format-green.log].
+- Gate for (2)+(4) on the frozen tree: host suites then ASan+UBSan [logs/*-113-host-tests*.log].
+- 19:35-20:2x gate on the tree with (2)+(4): host suites "suites failed 0" [logs/193506-113-host-tests.log] (web_globals
+  454/0/0, error_log 20/0/0, browser 196/0/0, about 114/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions
+  0, improved 15)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8); ASan+UBSan gcc
+  14.2.0 "suites failed 0" [logs/195806-113-host-tests-asan.log] (its SEGV line is test_error_log.c:140's deliberate
+  crash child). Committed as two commits; the gate ran on the second (the first's tree alone was not gated).
+- 20:3x STOPPED by w-7a1c93 (blocked on (1)'s lifetime question; this worker's context was also near its end).
+  Landed: 29f7380 ((2) XMLSerializer, (4) console Formatter, (1) measured). Unstarted, for a resume:
+  (3) reCAPTCHA transfer list: js_web.c:1522 accepts only ArrayBuffers; MessagePort is JS-only and same-realm
+  (src/js/messaging.js header: data by reference, no cross-realm entanglement), so transferring a port into a frame's
+  realm needs a design for ports across realms first; 'toPrimitive' not looked at.
+  (5) missing-web-api kind: js_web.c:3422 js_web_note_missing_api tags every "X is not defined" ReferenceError; it
+  needs a list of real web API names to tell getCookie & co. apart (not written).
+  (6) log header: browser_commands.c:313 prints browser->user_agent (the chrome string); the UA in effect is
+  config_value(tree, CONFIG_UA, ...) -> honest_user_agent or user_agent (browser.c:1551), overrides are ConfigEntry rows
+  with key CONFIG_UA and scope site/tab (config.h:71). Not changed.
+  (7) doubleclick output=html run as script, (8) w3schools html5_video.asp on Linux: not started.
+  Commit 29f7380's tree is gated; nothing uncommitted.
 ## #109 heap corruption hunt (worker w-ba6e68, branch heap, worktree ~/projects/browser-wt/heap) — 2026-10-29
 - 16:15 start. claude-usage: weekly all-models 50 % (< 85 % guard). Worktree re-created (the old one was gone; branch heap had no
   commits of its own), fast-forwarded to main 3208dc5. INBOX: nothing newer than 2026-10-28 for this lane.
@@ -6534,6 +6578,133 @@
   linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+## #117 (worker w-d6b255): Turnstile's widget frame throws "Uncaught TypeError" with no message (claude.ai)
+
+- Claimed 2026-10-29. Usage: weekly all-models 60 % (claude-usage), under the 85 % guard. Inbox read up to
+  2026-10-28 (#131). Worktree ~/projects/browser-wt/cf was gone (branch cf merged into main at 6f5e374); recreated it
+  with `git worktree add` and fast-forwarded cf to main 052ab6d. The owner's screenshot
+  (reports/turnstile/2026-10-24/claude-ai-turnstile-typeerror.jpg) was in the removed worktree and is not anywhere
+  under ~/projects (find): it cannot be committed; the brief's text of it is all there is. out/c87 (the #87 harness)
+  is gone too; rebuilt under out/c117.
+- Baseline host suites on cf = main 052ab6d [logs/203233-117-host-tests-baseline.log]: "suites failed 0"; web_globals
+  459/0/0, js_frames 49/0/0, browser 196/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)",
+  html5lib_tokenizer 6976/0/60 skipped (the known skip list). clang 22.1.8.
+- Live run 1, sahibinden.com, Java SiteProbe diagnostic copy (out/c117/src, saves bodies to out/c117/fetched; not in the
+  tree) [logs/205249-117-live-1-sahibinden.log]: 403 page, orchestrate (585 KB), the flow POST, api.js (86 732 B,
+  c787ce48cf6b), the widget document (615 KB, one inline script of 595 600 chars, no newlines); then nothing for 30 s,
+  no console error, no request from the widget frame. User-Agent sent: honest, checked on loopback
+  (out/c117/uaserver.py: header "Mozilla/5.0 (Android 16; Mobile) Browser/0.117"; the probe's "[ua]" line before the
+  first page reads the blank tab's environment and shows Chrome's string, which is not what is sent).
+- Step 1, why the message is empty: (a) the widget script itself throws message-less TypeErrors: 8 `throw new
+  TypeError` sites in out/c117/widget-inline.js, its own type assertions (strings decoded with out/c117/d0.py, a copy
+  of its d0 decoder: `typeof x !== "function"`, `"number"`, `"object"`, `Object.prototype.toString` ===
+  "[object Uint8Array]"); (b) our console keeps natives' messages, frame errors included [logs/205803-117-empty-
+  message-probe.log]: in the widget frame's realm, `throw new TypeError` -> "Uncaught TypeError", `null.x` ->
+  "Uncaught TypeError: cannot read property 'x' of null", a host getter with a wrong this -> "Uncaught TypeError: not
+  a DOM node", appendChild with a wrong this -> same. So the owner's line is one of the script's own assertions
+  failing (Chrome prints the same "Uncaught TypeError" for it), not a dropped message.
+- Offline harness (out/c117/fx: harness page, api.js with the widget URL and id pinned, the saved widget document)
+  [logs/205721-117-harness-3.log]: the frame runs: init, requestExtraParams, translationInit, food 1..7, three POSTs
+  to /cdn-cgi/challenge-platform/h/g/fo/... (404 offline), then fail 300010 and the error callback. No TypeError.
+- Live run 2 [logs/205841-117-live-2-sahibinden.log] (message listener installed by the probe's eval): this time the
+  frame went on: init, requestExtraParams, translationInit, food 1..33, the widget's flow POST (fo, 200), two eb
+  POSTs (200, 2 B), a streamed GET https://brunhild.challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/i/...,
+  "overrunBegin", then nothing; no console error. Bodies not saved (save directory made too late).
+- Live run 3 [logs/210034-117-live-3-sahibinden.log]: same sequence, bodies saved (out/c117/fetched3: widget 621 KB,
+  fo answer 859 KB). No uncaught TypeError in any of the three live runs on this tree. The console shows the widget's
+  `console.log("%c%o", "font-size:0;color:transparent", error)` lines raw: we do not implement the Console
+  Standard's format specifiers (Formatter). Not fixed (see the result).
+- Offline replay of run 3 (out/c117/fx3: harness, api.js with that run's widget id and URL pinned, the saved widget
+  document with its 9 `throw new TypeError` sites instrumented, the saved fo/eb answers) [logs/210226-117-replay-1.log,
+  logs/210344-117-replay-2.log]: the widget's assertions do fail here, caught by its own VM: site 6 (Tx, `typeof x
+  !== "function"`) and site 2 (G_, the VM's call: `typeof callee !== "function"`), each with an undefined value.
+- Which property was undefined: a diagnostic QuickJS copy (out/c117/qjs, not in the tree) that keeps a ring of the
+  last 64 property reads that found nothing (class, constructor, name), dumped when the instrumented site reads a
+  marker [logs/211519-117-replay-ring.log]. At each failed assertion the read just before it was:
+  Intl.DisplayNames (twice), Intl.ListFormat, Intl.RelativeTimeFormat.prototype.resolvedOptions, and
+  getExtentOfChar on an SVG <text> element. (A Proxy spy on interface prototypes [logs/210623-117-replay-spy-2.log]
+  and shims for baseURI, plugins, AudioContext, Notification, serverTiming, BroadcastChannel
+  [logs/210733..211003-117-replay-shim*.log] did not move them: those were red herrings.)
+- F1 red [logs/211707-117-intl-red.log]: web_globals "passed 459 failed 3" (intl_list_format, intl_display_names,
+  intl_relative_time_resolved_options; tests/test_web_globals.c test_intl_display_names_list_format). Fix
+  (src/js/intl.js): Intl.ListFormat with CLDR's English patterns, Intl.DisplayNames without names (ECMA-402: of() returns the canonical code for fallback "code", undefined for "none"; codes validated, RangeError
+  otherwise), RelativeTimeFormat options, resolvedOptions, formatToParts and supportedLocalesOf; the three
+  report "en" as their locale unless the request is English, and supportedLocalesOf keeps English tags only. Green
+  [logs/211805-117-intl-green.log]: "passed 462 failed 0". Replay after [logs/211815-117-replay-ring-after-intl.log]:
+  the Intl assertion failures are gone; next one: console.dirxml.
+- F2 red [logs/211921-117-dirxml-red.log]: "passed 462 failed 2" (console_dirxml_defined, console_dirxml_logs). Fix
+  (src/js/prelude.js console block): dirxml logs like log (Console Standard, logging functions: Logger("dirxml", data)). Green
+  [logs/211934-117-dirxml-green.log]: "passed 464 failed 0". Replay after [logs/211950-117-replay-ring-after-dirxml.log]:
+  one failed assertion left, SVG getExtentOfChar; the frame then waits on the streamed brunhild /i/ request (404
+  offline).
+- Gate on a frozen copy (~/projects/browser-wt/cf117-frozen, HEAD c3c07b9 + the three changed files; the tree
+  committed differs from it in four comment lines only, citations made section-number-free; web_globals rerun on it
+  [logs/214712-117-web-globals-final.log] 464/0/0). Host suites [logs/212122-117-gate-host-tests.log]: "suites failed
+  0"; web_globals "passed 464 failed 0 skipped 0", wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  15)" (same as baseline), html5lib_tokenizer 6976/0/60 skipped (known list). clang 22.1.8, JDK 21.0.12.1.
+  ASan+UBSan (gcc 14.2.0) [logs/214700-117-gate-asan.log]: "suites failed 1": script_cache 26/1/0,
+  flush_returns_when_paused_mid_job, the known timing flake (#89, #102, #118 recorded it; script_cache.c and its test
+  are untouched here: `git diff HEAD -- src/c tests/test_script_cache.c` is empty); the same binary alone
+  [logs/221617-117-asan-script-cache-rerun.log, logs/221641-117-asan-script-cache-rerun-2.log]: 26/1, then 27/0, 27/0,
+  26/1. Every other suite failed 0 (web_globals 464/0/0); the one AddressSanitizer SEGV is test_error_log's
+  deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under SANITIZE.
+- Conformance: no suite in the checkouts covers these (WPT has no console/ directory here; Intl is a prelude
+  module, not the engine test262 runs against). Cost: Intl is read on first use, so a page that never touches it
+  pays nothing new; console.dirxml is one more property at prelude start. Not measured.
+- Live run 4, after the fixes [logs/221747-117-live-4-after-fixes.log] (the fourth and last live load; 60 s): the
+  same sequence as runs 2 and 3: widget document (631 KB), init, requestExtraParams, translationInit, food 1..54,
+  fo POST (200), eb POST (200), the streamed GET to brunhild.challenges.cloudflare.com/.../i/..., overrunBegin, then
+  nothing; no console error; the page stays on "Just a moment...". Whether that streamed GET answered is not
+  recorded (the probe's recorder hears whole answers only): the next thing to look at.
+- Done 2026-10-29 22:20. Commits on cf: c3c07b9 (PROGRESS), 83a96d1 (the fixes). No build, nothing published.
+  ~/projects/browser-wt/cf117-frozen (the gate's copy) removed.
+
+## #140 merge cf 6c3ac69 (#117 Intl.DisplayNames, ListFormat, RelativeTimeFormat.resolvedOptions, console.dirxml) into main (worker w-159551, 2026-10-30)
+
+- 00:4x start. claude-usage weekly all-models 73 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/merge140 (on disk), detached at main 0264a08.
+- Merge commit 603d74e = 0264a08 + 6c3ac69 only. Conflicts: NOTES.md and PROGRESS.md, append-only; both kept, main's first (0 lines removed vs either parent). src/c/script_cache.c untouched by the merge (git diff 0264a08: 0 lines). main not moved yet.
+- Host suites on 603d74e (clang 22.1.8, openjdk 21.0.12.1) [logs/003139-140-suites.log]: "suites failed 0", exit 0; web_globals "passed 464 failed 0 skipped 0" (+5 from #117 over #138's 459), browser 200/0/0, about 113/0/0, panels 65/0/0, js_dom 95/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan running.
+- ASan+UBSan gcc 14.2.0 on 603d74e [logs/005742-140-asan.log]: "suites failed 0", exit 0; web_globals 464/0/0, browser
+  200/0/0, about 113/0/0, panels 65/0/0, media_element 70/0/0, script_cache 27/0/0 (the known #122 flake did not
+  show); UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child
+  (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Gates green on 603d74e; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #122 (worker w-d6b255, 2026-10-30): script_cache flush_returns_when_paused_mid_job under ASan
+
+- Claimed 00:5x. Usage 73 % weekly (guard 85 %). Inbox read to 2026-10-28. heap fast-forwarded to main 0264a08.
+  Seen once more by me during #117's gate (2 of 4 ASan runs of the unchanged suite failed, logs on branch cf).
+- Reading (src/c/script_cache.c writer_main/flush/pause, tests/test_script_cache.c:517): the test queues three 2 MB
+  scripts with run_page, one after another on the JS thread, while the writer already compiles the first. It then
+  polls until `queued <= 2` and pauses 10 ms after starting the flush. Nothing stops the writer from having finished
+  job 1 and taken job 2 before that pause: then the pause lands mid job 2, `writes` reads 1 at once, and flush must
+  wait for job 2, which under ASan at nice 10 can exceed the test's 2 s. "writes then 1, at the end 3" is exactly that
+  shape. Hypothesis until the diagnostic below shows which job was in hand at the pause.
+- Diagnostic copy of the test (out/c122/test_script_cache_diag.c: stats at the first poll's break and at the pause,
+  every thread's state and wait channel on failure). Clean runs [logs/003953-122-asan-diag.log,
+  logs/004433-122-asan-diag-loaded.log, logs/*-122-asan-runsh-binary-reruns.log]: 13 of 13 passed, each with "first
+  poll break: queued 2 writes 0" (job 1 in hand at the pause). The failure, caught once
+  [logs/*-122-asan-diag-fail.log]: "first poll break: queued 1 writes 1", "at pause: queued 1 writes 1": job 1 was
+  already written and job 2 in hand when the test paused; the writer thread was running (R, nice 10) and the flush
+  thread correctly waiting on `idle` (futex) for job 2, which took over the test's 2 s under ASan. So: the test's own
+  timing, not a race in flush or pause. It passes whenever run_page of scripts 2 and 3 on the JS thread outlasts the
+  writer's first job (which is why #116's 13:14 run and these 13 passed): inference from the two states seen.
+- Fix (tests only; script_cache.c unchanged): tests/test_script_cache.c test_flush_returns_when_paused_mid_job drives
+  the writer's states: paused while the three scripts are queued (queued 3, writes 0), unpaused until the queue shows
+  job 1 taken (sched_yield poll, no sleep), paused again, precondition checked (queued 2, writes 0), then flush must
+  return (pthread_timedjoin_np, 60 s bound for a failing run only) with writes 1 and queued 2. ASan 3 of 3 passed
+  [logs/005148-122-deterministic-asan.log]. Red against the bug it guards: with F12's fix reverted in script_cache.c
+  (idle broadcast only on an empty queue, no broadcast from pause) [logs/005640-122-red-with-f12-reverted.log]:
+  "flush still waiting after 60 s, then writes 1 queued 2", script_cache 26/1; file restored. TSan (gcc 14.2.0,
+  setarch -R) 2 runs [logs/010023-122-tsan-script-cache.log]: 27/0/0 each, no ThreadSanitizer warning.
+- Gate (frozen copy ~/projects/browser-wt/c122-frozen = heap 0264a08 + this test, byte-identical to the commit): host
+  suites [logs/010134-122-gate-host-tests.log] "suites failed 0" (script_cache 27/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8, JDK 21.0.12.1);
+  ASan+UBSan gcc 14.2.0 [logs/010134-122-gate-asan.log] "suites failed 0", script_cache 27/0/0 (the SEGV line is
+  test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under
+  SANITIZE). Done 2026-10-30.
 
 ## #105 panels phase 2: the desktop chrome into the core (worker w-992f50, 2026-10-29)
 
@@ -6637,3 +6808,92 @@
   reasons in NOTES "#105". Page-load A/B not run: the page-load bench posts no panel area and the page's load,
   layout and raster files are not in the diff (named in NOTES).
 - 00:3x Step B committed as 0288cd0. INBOX read again: nothing newer than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched. Item #105 done.
+
+## #113 resumed (worker w-d6b255, 2026-10-29): (1) inline style as a declaration block, owner's choice (b)
+
+- Claimed 22:1x. Usage 65 % weekly (guard 85 %). Inbox read to 2026-10-28. compat merged main 052ab6d (d881c53;
+  NOTES/PROGRESS append conflicts kept both sides). Design written first: NOTES.md "#113" (5ca54a5).
+- Red [logs/222446-113-inline-style-red.log]: tests/test_js_dom.c test_inline_style_block (AdSense's reset pattern: 40
+  real + 160 custom properties, setProperty(..., 'important'), 200 rounds = 40 000 writes on one element) ->
+  "QuotaExceededError: the page's DOM is out of memory", the owner's error; "suite js_dom: passed 102 failed 3"
+  (adsense_reset_loop_no_quota_error, adsense_reset_loop_pool_linear, and style_block_replace_moves_last: the old code
+  returned getPropertyValue('margin-top') as "3px !important"; CSSOM's value has no priority). The
+  test_inline_style_views guards (serialization format, order, outerHTML, selectors, clone, setAttribute/removeAttribute
+  winning, emptied block, display flag) passed on the old code.
+- Fix: src/c/dom.h/.c InlineStyle/InlineDeclaration blocks, document_style_set/get/flush/flush_all, NODE_FLAG_STYLE_STALE;
+  document_set_attribute/remove_attribute('style') drop the block; style_compute flushes stale blocks first; js_dom.c
+  set_style_value/style_value on the block, flush before getAttribute, cssText, innerHTML/outerHTML, querySelector*,
+  matches/closest, adoption, observers' old value. Green [logs/222839-113-inline-style-green.log]: "suite js_dom:
+  passed 105 failed 0 skipped 0"; AdSense pattern "pool +9591 bytes, nodes 39 -> 40" for the 40 000 writes (before:
+  the 128 MB pool exhausted). web_globals 460/0/0, js_events 45/0/0, js_lifetime 22/0/0
+  [logs/*-113-inline-style-js-suites.log].
+- Layout A/B (tests/measure/layout_ab.sh, clang 22.1.8 -O2, base 5ca54a5 = c113-base worktree vs the block, 15 rounds x
+  21 first frames, rotating A/B/A2, host under load from one other lane) [logs/*-113-inline-style-layout-ab.log +
+  .verdict.txt]: every site and metric within noise: hackernews layout +0.1 % (floor +-1.9 %), style +0.8 % (+-1.9 %),
+  total -0.1 % (+-1.3 %); wikipedia total +0.1 % (+-2.4 %); kagi total +0.1 % (+-2.0 %). Gate hackernews layout PASS.
+  The per-write cost of setProperty on small styles was not measured (the AdSense case went from failing to +9.6 KB).
+- (5) missing-web-api only for real names: scripts/gen-web-api-names.py writes src/c/web_api_names.h (1322 names from
+  WPT interfaces/*.idl at 819e9fa2: Window-exposed interfaces and namespaces, legacy aliases and factory functions,
+  Window's and its mixins' members); js_web.c is_web_api_name (binary search) gates js_web_note_missing_api. Red
+  (old js_web.c) [logs/223633-113-missing-api-red.log]: web_globals "passed 460 failed 1" (page_function_not_called_
+  missing_api: "missing web API: getCookie"); green [logs/223655-113-missing-api-green.log] 461/0/0.
+- (6) log header UA: browser_commands.c run_log_export prints the UA in effect for the global ua key (honest by
+  default) and one "user agent override: site|tab ...: <word> (<string>)" line per override. Red (old file)
+  [logs/223723-113-log-header-ua-red.log]: browser "passed 200 failed 2" (command_log_export_user_agent_in_effect,
+  _overrides); green [logs/223911-113-log-header-ua-green.log] 202/0/0.
+- Gate 1 (tree 5ca54a5 + (1) only, frozen copy ~/projects/browser-wt/c113-frozen) host suites
+  [logs/223356-113-gate-host-tests.log]: "suites failed 0"; js_dom 105/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)".
+- Gate 2 (tree + (1)(5)(6)) host suites [logs/230131-113-gate2-host-tests.log]: "suites failed 0" (js_dom 105, web_globals
+  461, browser 202). ASan+UBSan [logs/230131-113-gate2-asan.log]: "suites failed 1": js_dom adsense_reset_loop_no_quota_error
+  "InternalError: out of memory". Cause, mine: document_style_flush sized its text at name + value + 14 per declaration,
+  and an !important one needs 15 (' ' + name + ': ' + value + ' !important' + ';'): one byte past the arena block per
+  important declaration, into the page arena that QuickJS shares; ASan (with the probes split out) then reported
+  use-after-poison reading the "true" atom string [logs/*-113-asan-js-dom-heap.log]. Fixed (dom.c, +15); js_dom under
+  ASan 105/0/0 [logs/235727-113-asan-js-dom-after-fix.log], clang 105/0/0. The arena does not poison the slack inside
+  live blocks, which is why ASan saw the corruption only when something read a block the overflow had clobbered.
+- Gate 3 (tree + (1)(5)(6) + the flush fix; the frozen copy is byte-identical to what is committed) host suites
+  [logs/235902-113-gate3-host-tests.log]: "suites failed 0"; js_dom 105/0/0, web_globals 461/0/0, browser 202/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing
+  skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
+  SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
+  by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.
+
+## #141 merge heap 999dd0a, viz 8ace9de, compat 67fb6d0 into main (worker w-b37877, 2026-10-30)
+
+- start: claude-usage weekly all-models 80 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/merge141 (on disk), detached at main 1d270a7.
+- Merges, in order, one gate on the final tree: 2d476d5 = 1d270a7 + heap 999dd0a (#122); b423639 = 2d476d5 + viz
+  8ace9de (#105); 8fa1be9 = b423639 + compat 67fb6d0 (#113 partial). Conflicts only in NOTES.md/PROGRESS.md
+  (append-only; both kept, main first; 0 lines removed vs either parent at each merge). No code conflicts.
+  tests/fixtures/speedometer symlinked from the main tree (gitignored). main not moved yet.
+- Host suites on 8fa1be9 (clang 22.1.8) [logs/020346-141-suites.log]: killed by my own `timeout 3000` (exit 124) at
+  kagi_stream, under loadavg 6-7 on 2 vCPUs (daily-learn Gradle unit tests + the #110 lane's suites running at the same
+  time); kagi_stream, raster_diff, linux_smoke not reached, to be run alone. Every suite that ran: failed 0 (web_globals
+  466/0/0, browser 202/0/0, panels 85/0/0, js_dom 105/0/0, script_cache 27/0/0, html5lib_tokenizer 6976/0/60 standing
+  skips, html5lib_tree 1792/0/0), except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html subtests_passed 249 -> 0, outcome HANG.
+- /url/failure.html alone (a META timeout=long test, limit 3 x 4000 ms): final tree HANG
+  [logs/025430-141-wpt-url-failure-final.log]; main 1d270a7's build (merge140 worktree, same source) also HANG/0
+  [logs/025827-141-wpt-url-failure-main.log]. With --timeout 20000: final 312 subtests passed in 68 s
+  [logs/025649-141-wpt-url-failure-final-t20s.log], main 312 in 70 s [logs/030050-141-wpt-url-failure-main-t20s.log].
+  Same result on main and on the merged tree: the hang is the machine load against the 12 s limit, not a merge.
+- ASan+UBSan gcc 14.2.0 on 8fa1be9 [logs/025346-141-asan.log]: "suites failed 0", exit 0; web_globals 466/0/0, browser
+  202/0/0, about 113/0/0, panels 85/0/0, chrome 41/0/0, media_element 70/0/0, script_cache 27/0/0, error_log 20/0/0;
+  UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate).
+  Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Speedometer on 8fa1be9 [logs/034558-141-speedometer.log]: 20/20 "done true", 20 "no error" (exit 1 is the script's
+  last error grep finding nothing).
+- Suites the timeout cut, plus wpt_fast again, alone on 8fa1be9 (loadavg 4.4-5.5) [logs/034641-141-suites-tail.log]:
+  kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)" (/url/failure.html back within its limit). DomTest 17/0/0 and BrowserTest passed in the first run.
+  clang 22.1.8, gcc 14.2.0, openjdk 21.0.12.1.
+- Merge heap 999dd0a (#122) -> 2d476d5: gated on the final tree 8fa1be9 [logs/020346-141-suites.log,
+  logs/034641-141-suites-tail.log, logs/025346-141-asan.log, logs/034558-141-speedometer.log]; script_cache 27/0/0 in
+  both builds.
+- Merge viz 8ace9de (#105, panels phase 2) -> b423639: gated on 8fa1be9 [same logs]; panels 85/0/0, chrome 41/0/0,
+  browser 202/0/0, linux_smoke 30/0/0.
+- Merge compat 67fb6d0 (#113 partial; #113 stays needs-input on the MessagePort design) -> 8fa1be9: gated [same logs];
+  web_globals 466/0/0, js_dom 105/0/0, error_log 20/0/0.
+- Gates green on 8fa1be9; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.

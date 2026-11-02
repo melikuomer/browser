@@ -1,0 +1,185 @@
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 195 ms)
+diag api loaded
+diag rendered cf-chl-widget-6r9ni
+diag spy on 65
+diag missing [object Window].trustedTypes
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"init","mode":"managed","nextRcV":"CqE_9sWz5rrSGwBfUfFKIIRm6OiBDSayX3cXDs76Dr9CMYFcvfpdDDdEnZPOcrVaA-mhYVE_WeBiWuJOD-F99dA1M4HZEQw"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"requestExtraParams"}
+diag missing [object Navigator].gpu
+diag missing [object Window].RTCPeerConnection
+diag missing [object Window].hbRVt7
+diag missing [object Window].TRcGA3
+diag missing [object Window].BroadcastChannel
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"translationInit","displayLanguage":"en-us","displayRtl":false,"translationData":{"turnstile_iframe_alt":"Widget containing a Cloudflare security challenge"}}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":1}
+diag missing [object Window].Notification
+diag missing [object PerformanceNavigationTiming].serverTiming
+diag missing [object Window].cQZM8
+diag missing [object HTMLDocument].baseURI
+diag LAST [object PerformanceNavigationTiming].serverTiming,[object Window].cQZM8,[object Window].cQZM8,[object HTMLDocument].baseURI
+diag TE#6 [typeof undefined value undefined]     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:316283) |     at zD (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:233001) |     at qtb (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:602293) |     at Yv (https://challenges.cloudflare.
+diag missing [object Navigator].getGamepads
+diag missing [object Navigator].permissions
+diag missing [object Navigator].getBattery
+diag missing [object Window].CanvasGradient
+diag missing [object Window].Crypto
+diag missing [object Response].then
+diag missing [object Window].GPU
+diag missing [object Window].Keyboard
+diag missing [object Window].MediaCapabilities
+diag missing [object Window].MediaDevices
+diag missing [object Window].NavigatorUAData
+diag missing [object Performance].getEntries
+diag missing [object Performance].getEntriesByType
+diag missing [object Performance].mark
+diag missing [object Performance].now
+diag missing [object Window].Permissions
+diag missing [object Window].RTCRtpReceiver
+diag missing [object Window].SpeechSynthesis
+diag missing [object Storage].getItem
+diag missing [object Storage].removeItem
+diag missing [object Storage].setItem
+diag missing [object Window].SubtleCrypto
+diag missing [object Window].Summarizer
+diag missing [object Window].TrustedTypePolicy
+diag missing [object Window].TrustedTypePolicyFactory
+diag missing [object Window].WebGL2RenderingContext
+diag missing [object Window].WebGLRenderingContext
+diag missing [object Window].cancelAnimationFrame
+diag missing [object Window].clearTimeout
+diag missing [object Window].matchMedia
+diag missing [object Window].postMessage
+diag missing [object Window].requestAnimationFrame
+diag missing [object Window].setInterval
+diag missing [object Window].setTimeout
+diag missing [object Window].AudioContext
+diag missing [object Window].OfflineAudioContext
+diag missing [object Window].NetworkInformation
+diag missing [object Navigator].userAgentData
+diag missing [object Navigator].plugins
+diag LAST [object Navigator].userAgentData,[object Window].AudioContext,[object Window].cQZM8,[object Navigator].plugins
+diag TE#2 [want function got undefined value undefined]     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176420) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886) |     at run (https://challenges.cloudflare.c
+diag LAST [object Navigator].userAgentData,[object Window].AudioContext,[object Window].cQZM8,[object Navigator].plugins
+diag TE#2 [want function got undefined value undefined]     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176420) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886) |     at run (https://challenges.cloudflare.c
+diag LAST [object Navigator].userAgentData,[object Window].AudioContext,[object Window].cQZM8,[object Navigator].plugins
+diag TE#6 [typeof undefined value undefined]     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:316283) |     at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:117335) |     at zD (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:233213) |     at qtb (https://challenges.cl
+diag LAST [object Navigator].userAgentData,[object Window].AudioContext,[object Window].cQZM8,[object Navigator].plugins
+diag TE#2 [want function got undefined value undefined]     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176420) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886) |     at run (https://challenges.cloudflare.c
+diag LAST [object Navigator].userAgentData,[object Window].AudioContext,[object Window].cQZM8,[object Navigator].plugins
+diag TE#2 [want function got undefined value undefined]     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176420) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886) |     at run (https://challenges.cloudflare.c
+diag missing [object Navigator].connection
+diag missing [object HTMLElement].computedStyleMap
+diag missing [object Navigator].keyboard
+diag missing [object Navigator].storage
+
+Error
+%c%o font-size:0;color:transparent Error
+    at construct (native)
+    at u (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601290)
+    at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176864)
+    at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861)
+    at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:158409)
+    at VS (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:302487)
+    at O (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:602732)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:147682)
+%c%o font-size:0;color:transparent Error
+    at construct (native)
+    at u (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601290)
+    at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:176864)
+    at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247861)
+    at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:601886)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:158409)
+    at VS (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:302487)
+    at O (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:602732)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:147682)
+%c%o font-size:0;color:transparent Error (x11)
+[object ]
+%c%o font-size:0;color:transparent Error
+[object ]
+%c%o font-size:0;color:transparent diag missing [object Window].DOMException
+diag missing [object DOMTokenList].toJSON
+{}
+%c%o font-size:0;color:transparent {}
+{} (x2)
+Eiqe1 (x2)
+diag missing [object HTMLAnchorElement].toJSON
+{} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+ YQrqM9: djRQ8
+ZkNZ1
+ YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+diag LAST [object HTMLAnchorElement].toJSON,[object HTMLAnchorElement].toJSON,[object Window].DOMException,[object Window].DOMException
+diag TE#6 [typeof undefined value undefined]     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:316283) |     at zM (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:216107) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247899) |     at v (https://challenges.cloudflare.co
+diag LAST [object HTMLAnchorElement].toJSON,[object HTMLAnchorElement].toJSON,[object Window].DOMException,[object Window].DOMException
+diag TE#6 [typeof undefined value undefined]     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:316283) |     at zM (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:216107) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 2:1:247899) |     at v (https://challenges.cloudflare.co
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+diag missing [object ShadowRoot].activeElement
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":2}
+diag missing [object Window].KryNx3
+diag missing [object Window].YkWKI7
+diag missing [object Window].OffscreenCanvas
+diag missing [object Object].then
+diag missing [object Performance].memory
+diag missing [object HTMLScriptElement].nonce
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":3}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":4}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":5}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":6}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"overrunBegin"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":7}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":8}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":9}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":10}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":11}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":12}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":13}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":14}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":15}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":16}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":17}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":18}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":19}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":20}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":21}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":22}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":23}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":24}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":25}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":26}
+  [presents] 4, 7 fetches
