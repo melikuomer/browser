@@ -6897,3 +6897,27 @@
   web_globals 466/0/0, js_dom 105/0/0, error_log 20/0/0.
 - Gates green on 8fa1be9; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #106: panels, phase 3 of 4: editing the layout (worker w-542317, 2026-11-02)
+
+- Start: claude-usage weekly all-models 0 % (guard 85 %). INBOX read (main and viz): nothing newer than the 2026-10-28
+  #131 entry; no panels entry. ~/scratch/raddbg-ref/READING.md read (read only).
+- Phase 0: `git merge --no-ff main` -> 330d998 (main 5cede0b already holds viz 8ace9de; the merge brings #113/#122/#140).
+- Design (written before code; NOTES.md "#106" gets the final form):
+  - Grammar: one new kind `stack` (`panel <id> layout <parent> stack <size> [<selected child id>]`): its children are
+    views shown as stacked tabs, one at a time; the header lists them, a click selects (the line is rewritten).
+  - Commands (core, config edits like panel.add): panel.split-right / panel.split-down [<source>|page],
+    panel.close [id] (now also a second page; refuses the last page and the chrome pieces, says why),
+    panel.move-left/-right/-up/-down [id] (to that side of the window), panel.move-into <target> [id] (stacked tab),
+    panel.focus-left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
+    panel.reset (drops every user layout line). Key bindings: Ctrl+Alt+arrows focus, Ctrl+Alt+Shift+arrows move.
+  - Resize: the core sends the seams between siblings (PlatformPanels.seams); a drag posts PANEL_INPUT_DRAG with the
+    window position; each motion is an unsaved config edit, the release saves config.txt once.
+  - Minimum size PANEL_MINIMUM_SIZE (48 px) for drags and splits.
+  - Two pages: a `page` line may appear more than once (up to 4), each with the toolbar that shares its column.
+    Which tab a page shows is runtime state (tab ids do not survive a restart): the page showing the active tab is
+    "main" (live); the others show their tab's last frame until focused (a click or panel.focus switches the active
+    tab). Live layout of two tabs at once needs per-tab viewports in the core (layout.c's viewport height is a
+    static) and is out of scope; recorded as a follow-up.
+  - Hand-edit errors: a tree that falls back, a missing parent, a cycle, a child of a leaf, an unknown source: one
+    about:log entry per config generation, the shipped tree used when unusable.
