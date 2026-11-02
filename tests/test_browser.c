@@ -377,6 +377,28 @@ static void *serve_connection(void *argument)
         sleep_ms(strcmp(path, "/s1.js") == 0 ? 450 : 300);
         snprintf(answer, sizeof answer, "window.order = (window.order || '') + '%s;';", path + 1);
         respond(connection, 200, "", answer, strlen(answer));
+    } else if (strcmp(path, "/mime-page") == 0) {
+        // #113 (7): an AdSense frame logged "SyntaxError: unexpected token '<'" at an HTML answer
+        // run as script. Fetch blocks a script whose type is image/audio/video/text/csv, and any
+        // non-JavaScript type under X-Content-Type-Options: nosniff (doubleclick's output=html sends it).
+        const char *page = "<title>mime</title><script>window.events = [];</script>"
+                           "<script src='/mime/html-nosniff.js' onload=\"events.push('parser html load')\" onerror=\"events.push('parser html error')\"></script>"
+                           "<script src='/mime/image.js' onload=\"events.push('parser image load')\" onerror=\"events.push('parser image error')\"></script>"
+                           "<script src='/mime/plain.js'></script><script src='/mime/js-nosniff.js'></script>"
+                           "<script>document.write('<script type=\"text/html\"><div>template</div><\\/script>');"
+                           "var s = document.createElement('script'); s.onload = function () { events.push('inserted html load'); };"
+                           " s.onerror = function () { events.push('inserted html error'); }; s.src = '/mime/html-nosniff.js?inserted';"
+                           " document.head.appendChild(s);</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/mime/html-nosniff.js") == 0) {
+        const char *html = "<!doctype html><html><body>an ad</body></html>";
+        respond(connection, 200, "Content-Type: text/html; charset=UTF-8\r\nX-Content-Type-Options: nosniff\r\n", html, strlen(html));
+    } else if (strcmp(path, "/mime/image.js") == 0) {
+        respond(connection, 200, "Content-Type: image/png\r\n", "window.imageRan = 1;", 20);
+    } else if (strcmp(path, "/mime/plain.js") == 0) {
+        respond(connection, 200, "Content-Type: text/plain\r\n", "window.plainRan = 1;", 20);
+    } else if (strcmp(path, "/mime/js-nosniff.js") == 0) {
+        respond(connection, 200, "Content-Type: text/javascript; charset=utf-8\r\nX-Content-Type-Options: NoSniff, x\r\n", "window.jsRan = 1;", 17);
     } else if (strcmp(path, "/goes-away") == 0) {
         const char *page = "<title>leaving</title><script>setTimeout(function () { location.href = '/landing'; }, 10)</script>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
@@ -1054,6 +1076,31 @@ static void cancel_cases(void)
            " cancelled in their own turn, %llu platform cancels in all)\n",
            (unsigned long long)first.fetch_slots, (unsigned long long)second.fetch_slots, hits("/drip-now"), 2 * CANCEL_COUNT,
            hits("/drip-close-now"), 2 * CANCEL_COUNT, (unsigned long long)host.counters.fetch_cancels);
+    stop(&host);
+}
+
+// #113 (7): scripts whose answer Fetch blocks by MIME type never run; their element gets error.
+static void script_mime_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    uint64_t errors = error_log_total();
+    open_path(&host, "/mime-page");
+    host_run_for(&host, 500);
+    char events[512];
+    snprintf(events, sizeof events, "%s", evaluate(browser, "JSON.stringify(window.events)"));
+    char ran[128];
+    snprintf(ran, sizeof ran, "%s", evaluate(browser, "[window.plainRan, window.jsRan, window.imageRan].join()"));
+    char detail[900];
+    snprintf(detail, sizeof detail, "events %s; ran %s; error log +%llu", events, ran, (unsigned long long)(error_log_total() - errors));
+    check(strstr(events, "parser html error") && !strstr(events, "parser html load"), "parser_script_html_under_nosniff_is_an_error", detail);
+    check(strstr(events, "parser image error") && !strstr(events, "parser image load"), "parser_script_image_type_is_an_error", detail);
+    check(strstr(events, "inserted html error") && !strstr(events, "inserted html load"), "inserted_script_html_under_nosniff_is_an_error", detail);
+    check(strcmp(ran, "1,1,") == 0, "plain_and_javascript_types_still_run", detail);
+    int syntax = console_has(browser, "SyntaxError");
+    if (syntax)
+        print_console(browser);
+    check(!syntax, "no_html_parsed_as_script", detail);
     stop(&host);
 }
 
@@ -2340,6 +2387,7 @@ int main(int argument_count, char **arguments)
         session_cases();
         cancel_cases();
         slot_table_full_cases();
+        script_mime_cases();
         download_cases();
     } else
         check(0, "loopback_server_starts", NULL);

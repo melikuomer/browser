@@ -2819,6 +2819,12 @@
                 var scripts = node.nodeType === 1 ? (node.localName === 'script' ? [node] : Array.prototype.slice.call(node.querySelectorAll('script'))) : [];
                 scripts.forEach(function (written) {
                     if (written.hasAttribute('src')) return;
+                    // Only a classic script runs: a template (type="text/html") or JSON block is
+                    // data, and its '<' threw a SyntaxError here (#113 (7)). Written modules and
+                    // src scripts are not run (a known gap).
+                    var type = written.getAttribute('type');
+                    var language = type === null || type.trim() === '' ? '' : type.trim().toLowerCase();
+                    if (language !== '' && javascriptTypes.indexOf(language) < 0) return;
                     try {
                         (0, eval)(written.textContent);
                     } catch (error) {
@@ -3629,7 +3635,7 @@
             }
             var arrived = url.slice(0, 5).toLowerCase() === 'data:'
                 ? global.fetch(url).then(function (response) { return response.text(); })
-                : netModule().fetchScriptText(url);
+                : netModule().fetchScriptText(url, function (essence) { return javascriptTypes.indexOf(essence) >= 0; });
             var settle = function (text) {
                 runInsertedClassic(script, text, url);
                 fire('load');
