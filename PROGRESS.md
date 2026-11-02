@@ -6930,3 +6930,16 @@
   Quick suites [logs/*-106-quick6.log]: panels 131/0/0, browser 202/0/0, chrome 41/0/0. test_panels
   config_leaves_layout_to_panels (#104) replaced by config_shows_the_layout_group: the brief asks for the layout in
   about:config.
+- 23:2x Step B (skins) written: chrome.c/h (ChromeLayout ids/others/seams, chrome_layout_from_panels,
+  chrome_apply_focus, vertical tab list, other pages' toolbars and hits, seam hits), linux/win32 skins (other
+  pages drawn, seam drag + resize cursors, focus keys in a view, Ctrl+Alt bindings), PlatformTabLabel.url.
+  Quick suites [logs/232633-106-quick7.log]: chrome 54/0/0, panels 131/0/0. Linux dev build
+  [logs/231733-106-build-linux.log]; Windows dev exe [logs/231935-106-build-windows.log], check-windows.sh
+  "checks passed 8 failed 0" [logs/232102-106-check-windows.log] (not run: no Windows, no Wine).
+- Screens base 3a5443b vs new [logs/232411-106-screens.log]: 12/15 identical, the 3 palette screens list the new
+  panel.reset row. Layout screenshots [logs/232534-106-layouts.log], out/panels-layouts-106 (looked at).
+- chrome_build A/B [logs/2327..2331-106-chrome-ab*.log + verdicts]: held layout B/A 0.994 (floor 1.002), per-paint
+  recompute B/A 1.009 (floor 1.004) after dropping a 1.1 KB memset; first runs' 4-5 % was the bench copying the
+  grown ChromeLayout per build (bench now passes a pointer). NOTES.md "#106" written.
+- Gate started on a frozen copy (scratchpad/frozen = HEAD 1da8997 + the diff): host suites
+  [logs/233238-106-suites.log], then ASan+UBSan [logs/233238-106-asan.log].

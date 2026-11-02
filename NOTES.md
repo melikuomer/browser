@@ -3448,3 +3448,130 @@ window as the panel area and draw each piece where the core put it.
   Accepted: it is chrome, once per paint, and the page's load, layout and raster code is unchanged by step B (the
   layout.c/raster.c/browser_load paths are not in the diff; the page-load bench posts no panel area, so panels_run
   returns before any of the new code). The cost of a whole paint was not measured here.
+
+## #106: panels, phase 3 of 4: editing the layout
+
+The brief: split a panel, close it, move it to another side or into another panel as a stacked tab, resize by
+dragging a split, move the keyboard between panels, reset to the default; the same source twice (two pages side by
+side, each with its own URL bar); the layout in config.txt and about:config; the edge cases tested.
+
+**One mechanism for every edit.** An edit takes the tree as shown, flattens it to one line per node in tree order
+(panels.c Layout/LayoutLine: id, parent, kind, size, source, tab), changes that copy, and writes it back as the
+user's *whole* layout in one config generation (browser_config_install: the old user layout lines removed, the new
+ones added, config.txt written once). panel_tree_from_config tries the user's lines alone first, then #105's
+layering (a user line replacing the shipped line with its id, in its place), then the shipped tree. Why whole: a
+moved tab strip must come before what is right of it, and a shipped line's place in the file cannot say that. A
+copy that equals the shipped layout (same kinds, sizes, sources and child order; ids not compared,
+same_as_shipped) writes no lines at all, so undoing every edit leaves config.txt as it was (tested: closing the
+last view, closing the second page, panel.reset).
+- collapse(): a split or stack left with one child gives it its place (parent, size, position); the child keeps
+  its id (a view keeps its scroll and expansion). flatten(): a split that lands straight inside a split of its own
+  axis gives its children to the parent, when exact (shares summing to 1, no floor): this is what turns "a column
+  holding a column" back into the shipped column after a second page closes.
+- Not carried over by an edit: lines the tree could not reach (they were reported, see below).
+
+**Grammar.** One new kind: `panel <id> layout <parent> stack <size> [<shown child id>]` (config.h). A stack holds
+views only and shows one in its whole rect; the header draws every child's title in equal cells
+(table_write_list's titles), and a click on a cell rewrites the stack's line (panels_input). Everything else is
+#104/#105's grammar.
+
+**Commands** (browser_commands.c; names are dotted words, the table's rule):
+- `panel.split.right [<source>|page]`, `panel.split.down [...]`: the focused panel in two; no argument: a page
+  splits into a page, a view into the same source. A view in a stack splits the stack. The new half is focused.
+  Refused below 2 x PANEL_MINIMUM_SIZE (48 px) along the axis, for chrome pieces, past 4 pages, past 64 lines.
+- `panel.close [<id>]`: a view, or a page while another exists (its own toolbar goes with it). The last page and
+  the chrome pieces (tab strip, toolbar, console) do not close; the console says so and names panel.reset. No id:
+  the focused panel when it can close, else the newest view (#104's meaning).
+- `panel.move.left/.right/.up/.down [<id> [<beside id>]]`: to that side of the window, or of a second panel.
+  Inserted into the root's own row when its axis matches, else a new split around the root (or around the
+  "beside" panel). The size it takes is its kind's on the new axis: tab strip 200px across / 34px down,
+  toolbar 40px (up/down only: a toolbar beside the page is refused), console 0.35,240px across / 0.4,140px down,
+  a view 0.3; what was there keeps 1 minus the moved share.
+- `panel.move.into <target>` or `<id> <target>`: a view into a view (a new stack) or a stack.
+- `panel.focus <id>`, `panel.focus.left/.right/.up/.down`: the nearest focusable leaf (page, shown view,
+  toolbar, open console) on that side, overlapping ones first; stops at the window's edge.
+- `panel.reset`: every user layout line removed.
+- Keys (linux_bindings.h, win32_bindings.h): Ctrl+Alt+arrows focus, Ctrl+Alt+Shift+arrows move, Ctrl+Alt+\
+  split right, Ctrl+Alt+- split down, Ctrl+Alt+W close. Some Intel graphics drivers on Windows take
+  Ctrl+Alt+arrows for screen rotation; not checked (no Windows here). Every command is in the palette too.
+- The palette's BROWSER_PALETTE_LIMIT went 48 -> 64: the table is 56 rows now.
+
+**Focus** is the core's (Browser.panel_focus, 0 = the live page), sent as PlatformPanels.focus with the pieces'
+ids. The skin applies it when it changes (chrome_apply_focus: toolbar -> the URL field with the address
+selected, console -> its input, a view -> CHROME_FOCUS_PANEL where Up/Down/Page/Home/End scroll its rows and
+Escape goes back to the page). The skin tells the core about clicks into a page or the console
+(PANEL_INPUT_FOCUS); a click in a view focuses it in the core directly. A click into the URL field does not move
+the core's focus: that is where commands are typed, and `panel.split.right` typed there splits the panel the
+keyboard was in before. The first focus the core sends is not applied (a new empty tab's URL field keeps the
+keyboard). A focused view's header is tinted.
+
+**Resize.** The core sends the seams: an edge between two shown siblings of a split, except beside a toolbar or
+across a horizontal tab strip (their sizes are their contents'). The skin shows a resize cursor over one and, on a
+drag, posts PANEL_INPUT_DRAG per motion with the pointer (window CSS px) and DRAG_END on release. Each motion is
+a config generation that is not saved; the release saves config.txt once (tested: the file is unchanged mid-drag).
+Two shares keep their sum; a fixed child gets its new px; each side keeps PANEL_MINIMUM_SIZE (or its floor). The
+default layout has one seam, the console's top edge, while the console is open. Window resizes keep the shares
+(tested at 1000 -> 2000 px: 0.7 stays 0.7).
+
+**Two pages.** A layout may hold up to 4 pages, each with the toolbar of its column (build_tree: a toolbar
+belongs to the first page under its parent, the nearest parent up; a second toolbar over the same page takes no
+room). Which tab a page shows is runtime state, not config (Browser.page_panels/page_tabs): tab ids do not
+survive a restart (#86). The live page is the active tab's; a tab switch to a tab another page shows makes that
+page live; the others take the first tab no page shows, or none (a click opens one). `panel.split.right page`
+puts the page's toolbar and the page in a column of their own and a new column (toolbar + page) beside it, with a
+new tab at the same address, live and focused.
+- **Decided, a limit:** only the live page is laid out and live. A page that is not live shows its tab's last
+  frame (the skin keeps every tab's last list; ShownTab.kept_scroll_x/y) and a toolbar with its tab's address
+  (PlatformTabLabel.url, new); a click on either makes it live, and it is laid out at its own width then. Why:
+  the core lays out one tab at one viewport (browser.c apply_viewport: Browser.view_width/height; layout.c's
+  viewport height is a static; run_frame lays out only the active tab). Two live pages need a viewport per tab
+  through apply_viewport, run_frame, tap and key routing and the JS viewport: the page load and layout path,
+  which this phase does not touch. Seen in the screenshot: the second page's first frame was laid out at the full
+  width and is cut at the seam until it is clicked. A follow-up if the owner wants both live.
+
+**Hand-edited errors** (build_tree's problems): a missing parent, a parent that is a leaf, a second root, a
+stack holding a non-view, a line not reached from the root (a cycle), an unknown source, a duplicate piece, and
+"no root / no page / no toolbar: the shipped layout is used". One ERROR_CONFIG entry in about:log per config
+generation (panels.c refresh; tested: the same file read again for 2 s adds nothing). A line that does not parse
+still fails the whole file (#86: config.bad, the defaults used, about:log), as before.
+
+**about:config** shows a "layout" group (sources.c source_config): which tree is in effect (yours, whole / the
+default with your lines in their places / the default because yours could not be used), every layout line with
+whose it is and whether it is in effect, and the problems. Read only: the panel.* commands edit it. This
+replaces #104's test `config_leaves_layout_to_panels` (the brief now asks for the layout in about:config).
+
+**Files.** panels.c (tree: stacks, pages, toolbar ownership, seams, problems; refresh: ids, focus, other pages,
+seams, one shape hash instead of the rects array; edits; input: focus, drag, stack header), panels.h,
+config.c/h (stack), browser.c (browser_config_install/save, tab URLs in the chrome message), browser_internal.h,
+browser_commands.c, sources.c (about:config layout group), table.c (stack header cells, focus tint), platform.h
+(PlatformPage, PlatformSeam, PlatformPanels fields, PlatformTabLabel.url), chrome.c/h (ChromeLayout's ids,
+others and seams; chrome_layout_from_panels, chrome_apply_focus; a vertical tab list when the strip is taller
+than wide; other pages' toolbars and hits; seam hits), linux/win32 skins (other pages drawn, seam drags with
+resize cursors, focus keys in a view, bindings, tab URLs), host platform (records the new fields),
+tests/test_panels.c (edit_cases + stack tree cases), tests/test_chrome.c (test_panels_pieces),
+tests/panels-layouts.sh (screenshots), tests/measure/chrome_ab.sh (A_FLAGS) and chrome_build_bench.c (the
+layout by pointer).
+
+**Measured, chrome_build per paint** (tests/measure/chrome_ab.sh vs 3a5443b = main 5cede0b's code, clang 22.1.8
+-O2, 15 rounds A/B/A2, host under load from one other lane, loadavg ~1.5):
+- First runs [logs/232708-106-chrome-ab.log, logs/232841-106-chrome-ab-sent.log]: B/A 1.043 / 1.046 median. The cause
+  was the bench: it copied ChromeLayout per build (now ~1.1 KB with the other pages and seams; the skins pass a
+  pointer). Moving tab_urls to the end of ChromeShown changed nothing (1.051, 8 rounds
+  [logs/233021-106-chrome-ab-sent-urls-last.log]); kept there anyway.
+- Bench fixed to pass the layout by pointer, layout held as a skin holds the core's answer
+  [logs/233056-106-chrome-ab-sent2.log + .verdict.txt]: B/A median 0.994, min 0.997; floor A2/A 1.002 / 1.002: not
+  slower (0.4-0.6 % faster, a layout effect, not claimed as a gain).
+- Recomputed per paint (only before the core's first answer), after replacing chrome_default_layout's memset of
+  the whole struct with the six fields [logs/233136-106-chrome-ab2.log + .verdict.txt]: B/A median 1.009, min 1.011;
+  floor 1.004 / 1.005: slower by ~0.5-1 % (7 ns). Accepted: it lasts until the first Platform.panels.
+- Page load: not measured. The page's load, layout and raster files are not in the diff; send_chrome adds one
+  history lookup per tab per chrome message; panels_run still returns at its first compare with no view and no
+  second page (the shape hash is computed only in refresh, which the default layout runs only on an area,
+  console or config change).
+
+**Pixels.** tests/chrome-screens.sh at 1280x800, 640x480, 333x211, base (3a5443b) vs this tree
+[logs/232411-106-screens.log]: 12 of 15 byte-identical; the 3 that differ are the palette for ">re", which now lists
+panel.reset (a new command) in its rows. tests/panels-layouts.sh [logs/232534-106-layouts.log] shows the URL bar at
+the bottom, the console on the right, a vertical tab list on the left, all three at once, two pages, views split
+and stacked, a seam dragged with the mouse (tests/linux_input.c drag) and the reset; PNGs in
+out/panels-layouts-106 (looked at).
