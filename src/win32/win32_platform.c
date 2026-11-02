@@ -158,10 +158,11 @@ static void platform_panels(void *context, const PlatformPanels *panels)
 {
     App *app = context;
     AcquireSRWLockExclusive(&app->lock);
-    app->shown_page[0] = panels->page_x;
-    app->shown_page[1] = panels->page_y;
-    app->shown_page[2] = panels->page_width;
-    app->shown_page[3] = panels->page_height;
+    app->shown_laid_out = panels->laid_out;
+    app->shown_layout.page = (ChromeRect){panels->page_x, panels->page_y, panels->page_width, panels->page_height};
+    app->shown_layout.tabs = (ChromeRect){panels->tabs.x, panels->tabs.y, panels->tabs.width, panels->tabs.height};
+    app->shown_layout.toolbar = (ChromeRect){panels->toolbar.x, panels->toolbar.y, panels->toolbar.width, panels->toolbar.height};
+    app->shown_layout.console = (ChromeRect){panels->console.x, panels->console.y, panels->console.width, panels->console.height};
     for (uint32_t index = 0; index < app->shown_panel_count; index++) {
         free(app->shown_panels[index].list);
         app->shown_panels[index].list = NULL;
@@ -190,7 +191,7 @@ static void platform_chrome(void *context, const PlatformChrome *chrome)
 {
     App *app = context;
     AcquireSRWLockExclusive(&app->lock);
-    ShownChrome *shown = &app->chrome;
+    ChromeShown *shown = &app->chrome;
     shown->tab_count = chrome->tab_count < SKIN_TABS ? chrome->tab_count : SKIN_TABS;
     for (uint32_t index = 0; index < shown->tab_count; index++) {
         shown->tab_ids[index] = chrome->tabs[index].id;
@@ -266,7 +267,7 @@ static void platform_select(void *context, const PlatformSelect *select)
 {
     App *app = context;
     AcquireSRWLockExclusive(&app->lock);
-    ShownSelect *shown = &app->select;
+    ChromeSelect *shown = &app->select;
     for (uint32_t index = 0; index < shown->count; index++)
         free(shown->labels[index]);
     free(shown->labels);

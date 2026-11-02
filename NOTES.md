@@ -3313,3 +3313,138 @@ m51, GenerateIT's request/answer shape with every token-like run replaced by its
 - **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
   js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
   about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.
+## #117: Turnstile's widget frame and its message-less "Uncaught TypeError" (2026-10-29)
+
+Rules kept (#76/#87's): standard APIs only, the honest User-Agent (checked on loopback: the header was
+`Mozilla/5.0 (Android 16; Mobile) Browser/0.117`), nothing aimed at the challenge's checks, three live loads of
+sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/c117 and never in the tree.
+
+- **Why the message is empty.** The widget's inline script throws `new TypeError` with no argument from its own type
+  assertions (9 sites in the copy fetched today: `typeof x !== "function"`, `"number"`, `"object"`, a
+  `[object Uint8Array]` brand check). Our console keeps a native error's message, a frame's included, and prints a
+  message-less error as "Uncaught TypeError" exactly as Chrome does (logs/205803-117-empty-message-probe.log). So the
+  owner's line is one of those assertions failing and escaping the widget's VM, not a message we dropped.
+- **Which ones fail here.** With a fetched session replayed offline and a diagnostic QuickJS that remembers the last
+  property reads that found nothing, every failed assertion came right after a read of a standard function we did
+  not have: Intl.DisplayNames, Intl.ListFormat, Intl.RelativeTimeFormat.prototype.resolvedOptions, console.dirxml,
+  and SVGTextContentElement.getExtentOfChar. Here the widget's VM catches them; on the owner's (older, Windows m51)
+  build one escaped. That the owner's uncaught one is one of these is inference: three live runs on this tree showed
+  no uncaught error at all.
+- **Fixed:** the Intl three (src/js/intl.js; ECMA-402's Intl.DisplayNames, Intl.ListFormat and Intl.RelativeTimeFormat chapters) and console.dirxml (Console Standard, "Logging functions"). Intl
+  here has English data only, and the new constructors say so: resolvedOptions().locale is "en" unless an English
+  tag was asked for, supportedLocalesOf keeps English tags only. DisplayNames has no names at all; ECMA-402 lets
+  of() answer with the canonical code (fallback "code") or undefined (fallback "none") when a name is missing, so
+  that is all it does, with the codes still validated. The older NumberFormat/DateTimeFormat/PluralRules/Collator
+  still echo whatever locale was asked for while formatting with English-ish rules: a known lie, unchanged.
+- **Not fixed, with reasons:**
+  - getExtentOfChar (SVG 2, interface SVGTextContentElement): <text> is an SVGGraphicsElement here, with no SVGTextContentElement /
+    SVGTextPositioningElement / SVGTextElement chain. getExtentOfChar answers with a glyph cell's box; without SVG
+    text layout there is no true answer, and an invented rectangle is the kind of fake the rules forbid.
+  - Console format specifiers (Console Standard, "Formatter": %s %d %i %f %o %O %c): the widget logs
+    `console.log("%c%o", "font-size:0;color:transparent", error)`, a common way to see whether developer tools are
+    reading logged objects; our console prints the specifiers raw and reads the error's stack eagerly. Implementing
+    the Formatter is standard, but how eagerly the console reads logged objects is exactly what that line measures,
+    so it is the owner's call, not a drive-by.
+  - Observed, not shown to matter to the widget (logs/212158-117-webidl-placement-probe.log): Navigator.prototype's
+    accessors appear only after `navigator` is first read (WebIDL, "Interface prototype object": it has them from
+    the start); Performance's operations are own properties of `performance` instead of Performance.prototype
+    members (WebIDL, "Operations"); Storage.prototype has no getItem/setItem/removeItem; Node.prototype.baseURI (DOM 4.4),
+    navigator.plugins/mimeTypes (HTML, NavigatorPlugins), HTMLScriptElement.nonce (HTML, HTMLOrSVGElement) and
+    crypto.subtle are missing.
+- **Where the widget stands after the fixes** (offline replay, logs/211950-117-replay-ring-after-dirxml.log): one
+  failed assertion left (getExtentOfChar); it posts init, requestExtraParams, translationInit, food messages and
+  overrunBegin, sends its fo and eb POSTs and then waits on a streamed GET to brunhild.challenges.cloudflare.com/.../i/
+  (404 offline; live, nothing followed it within 60 s and the page stayed on "Performing security verification").
+  Whether that request answered live is not known: the probe records only whole answers.
+
+## #122: script_cache's flush_returns_when_paused_mid_job under ASan was the test's timing
+
+- **What failed.** "flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)",
+  under ASan only, some runs and not others (#118 3 of 3, #116 none, #117 2 of 4, this item 1 of 14).
+- **Why.** The test queued three 2 MB scripts with run_page on the JS thread while the writer was already compiling
+  the first, then paused the writer 10 ms after starting a flush and gave the flush 2 s. When the writer had finished
+  job 1 before that pause, the pause landed on job 2 and flush rightly waited for it; job 2 at nice 10 under ASan
+  takes more than 2 s. The one caught failure showed exactly that: queued 1 and writes 1 at the pause, the writer
+  running, the flush thread waiting on `idle` (logs/*-122-asan-diag-fail.log). The 13 clean runs all had job 1 in
+  hand at the pause. flush and pause are correct; TSan finds nothing in the suite.
+- **The test now drives the writer's states** instead of guessing durations: paused while queuing, unpaused until
+  the queue shows job 1 taken, paused again, the precondition checked (job 1 in hand, nothing written), then flush
+  must return with one write and two jobs still queued. Its only clock is a 60 s bound for a failing run. With the
+  F12 fix reverted it fails ("flush still waiting after 60 s"), so it still guards what it was written for. One
+  residual window, reported rather than hidden: if job 1 finished in the microseconds between seeing it taken and
+  the pause, the precondition check fails with that said.
+
+## #105: panels, phase 2 of 4: the desktop chrome into the core
+
+The brief: the Win32 and Linux chrome (tab list, URL bar with the palette, toolbar buttons, console, find bar) become
+core visualizers over sources; skins shrink to the window, input events, present, clipboard and IME; the default layout
+is shipped config that reproduces today's chrome pixel for pixel. Done in two steps so the second one starts from a
+single copy of the chrome instead of two.
+
+**Step A: one chrome, in the core (src/c/chrome.{h,c}).** Before it, win32_main.c:72-1201 and linux_main.c:137-917
+were the same code twice (diffed: only the hit enum's prefix and the key codes differed). Now:
+- ChromeView (UI thread, window lifetime): focus, the URL / console / field editors, the palette's highlighted row, the
+  list (one buffer grown by doubling, chrome_view_free) and the hit table. No threads, no locks: the skin still copies
+  what the core shows (ChromeShown, ChromeSelect, the console text) under its own lock and hands chrome_build pointers
+  to the copies while it holds it, exactly as paint() read them before.
+- Editing keys are ChromeEditKey; each skin maps its own codes (linux_main.c edit_key: keysyms incl. the keypad;
+  win32_main.c edit_key: VKs). The editor code is the old one, byte for byte.
+- The URL field's Enter (address -> "navigate", a palette row -> its command) and the palette's Up/Down are
+  chrome_url_enter / chrome_palette_move; the skin only posts what comes back.
+- Hit kinds are CHROME_HIT_*; linux_bindings.h and win32_bindings.h keep their button tables (command names per hit)
+  and include chrome.h, so test_browser's table check still covers both.
+- Not moved, on purpose: scrolling (SCROLL_LINE and page keys), the page/panel rects (#104's page_rect), link hit
+  testing on the page, text selection, clipboard and IME. Those are window or page concerns, not chrome.
+- Proof that nothing moved on screen: tests/chrome-screens.sh (5 states x 4 sizes on a private Xvfb, fixed port so the
+  URL text is the same) on the base binary twice is 20/20 byte-identical (the A/A), and base vs step A is 20/20
+  byte-identical. Windows: compiles and passes check-windows.sh; not run (no Windows, no Wine here).
+
+**Step B: the chrome as panels.** The tab strip, the toolbar (back/forward/reload, the URL field with its palette,
+the console button) and the console are panel kinds; the default layout is shipped config; the skins post the whole
+window as the panel area and draw each piece where the core put it.
+- Layout lines gain three kinds, `tabs`, `toolbar`, `console`, and two size forms besides the share: `40px` (fixed)
+  and `0.4,140px` (a share with a floor). config.c config_panel_parse; config.h has the grammar.
+- The question the step A notes left, fixed bars vs fractions: px sizes in the same tree, not a fixed header the tree
+  never sees. A header outside the tree would make "the URL bar placeable anywhere" (the owner's words) a second
+  mechanism; a share ("0.057") would make the toolbar grow with the window. place() (panels.c) gives fixed children
+  their px first, the shares divide what is left, a share under its floor is pinned to it, and the largest share
+  takes the remainder as a subtraction so the last edge lands exactly on the split's edge.
+- The shipped layout (config_shipped.c, ids 1-6): a column (tab strip 34px, toolbar 40px, page) above the console
+  (0.4,140px). A closed console takes no room. chrome.c chrome_default_layout is the same arithmetic for the skin's
+  first paint before the core answers (or a core with no config); test_chrome default_layout_is_the_shipped_layout
+  holds the two equal as floats at 9 sizes x console open/closed.
+- Layers: a user line with a shipped line's id replaces it in that line's place among its siblings (a taller tab strip
+  stays on top). A tree that places no page or no toolbar is replaced by the shipped one (PanelTree.fallback), so a
+  bad hand edit can hide neither the page nor the URL field. A second page or piece of a kind takes no room
+  (claim(): the first met from the root wins). Removing a shipped line is not possible (config_tree_edit only
+  removes the user's); a piece is left out by re-parenting it to an id that does not exist (`panel 3 layout 99 tabs
+  34px`).
+- Console room is its own flag on the area post: browser_post_panel_area(browser, width, height, console_shown).
+  Not browser_post_console_open, which means "send me the console text" and which the Linux skin turns on for
+  --console-file with the console closed: using it laid the page out 0 px tall at 333x211 in the first try.
+- What the core sends: PlatformPanels.tabs/toolbar/console rects beside the page's, and laid_out (0: use the
+  default). The rects are sent when they change; with no view open the panel refresh runs only on an area, console
+  or config change (Browser.panels_layout_dirty), so a load's chrome changes cost one compare, as before #105.
+- The pieces are drawn by the skin (chrome_build over ChromeFrame.layout), not as core display lists: what they show
+  (the URL being edited, its caret, the IME's text) is the UI thread's and changes per keystroke.
+- panel.add's first view turns the page's line into a split-x with the page's id, parent and size (the page and the
+  column inside it); closing the last view puts the page line back, and when that equals the shipped line the user's
+  line is removed instead (panels_close), so add + close leaves config.txt as it was.
+- The palette opens upward when the toolbar is at the window's bottom and there is room above.
+- Pixels: tests/chrome-screens.sh at 1280x800 1024x700 640x480 412x800 1200x657 333x211, base (f20ad54) vs step B:
+  27 of 30 identical; B run twice: 30 of 30 identical. The three differences are 333x211 with the console open: below
+  214 px of window the console used to start at 74 and run past the bottom; now it is flush with the bottom and
+  covers the toolbar's last 3 px. tests/chrome-layouts.sh shows the moved pieces.
+- Known: #104-era user layout lines with ids 1-6 now replace shipped lines (ids collide); such a file usually loses
+  its toolbar and falls back to the shipped tree, hiding those views until panel.add rewrites the file (it removes
+  the user's lines when the tree fell back). Android is unchanged (it posts no area). The find bar: none is drawn
+  today (`find` is a command), so there was nothing to move.
+- Cost, measured (tests/measure/chrome_ab.sh, clang 22.1.8 -O2, 15 rounds x A/B/A2, 41 x 20 000 chrome_build per
+  process, 1280x800, 3 tabs, console alternating; host under load from other lanes, loadavg ~2): B = step B vs A =
+  1a5a133 (step A). Layout recomputed per paint: B/A median 1.036, min 1.030, floor A2/A median 1.003, min 0.994
+  [logs/002808-105-chrome-ab.log, .verdict.txt]: slower by 3.6 % (721 -> 747 ns per chrome_build). Layout held, as a
+  skin does once the core answers: B/A median 1.038, min 1.038, floor 1.005 / 1.000 [logs/002910-105-chrome-ab-sent.log]:
+  slower by 3.8 % (723 -> 750 ns). So the 27 ns is in chrome_build's rect arithmetic, not chrome_default_layout.
+  Accepted: it is chrome, once per paint, and the page's load, layout and raster code is unchanged by step B (the
+  layout.c/raster.c/browser_load paths are not in the diff; the page-load bench posts no panel area, so panels_run
+  returns before any of the new code). The cost of a whole paint was not measured here.

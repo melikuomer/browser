@@ -1,0 +1,10 @@
+(host cc: gcc (Debian 14.2.0-19) 14.2.0; sanitize: -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+/home/meliksah/projects/browser-wt/viz/tests/test_chrome.c: In function ‘test_default_is_shipped’:
+/home/meliksah/projects/browser-wt/viz/tests/test_chrome.c:321:52: error: ‘%s’ directive output may be truncated writing up to 299 bytes into a region of size between 268 and 286 [-Werror=format-truncation=]
+  321 |     snprintf(error, sizeof error, "%u of %u equal; %s", equal, total, first_difference);
+      |                                                    ^~                 ~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/viz/tests/test_chrome.c:321:5: note: ‘snprintf’ output between 15 and 332 bytes into a destination of size 300
+  321 |     snprintf(error, sizeof error, "%u of %u equal; %s", equal, total, first_difference);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
+exit 1

@@ -1,0 +1,7 @@
+[request] GET https://www.sahibinden.com/
+[request] GET https://challenges.cloudflare.com/turnstile/v0/g/c787ce48cf6b/api.js?onload=onTs&render=explicit
+[request] GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/wgvbx/dv3iy/0x4AAAAAAADnPIDROrmt1Wwj/auto/fbE/new/normal?lang=auto
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 42 ms)
+diag api loaded
+diag rendered cf-chl-widget-dv3iy
+  [presents] 3, 3 fetches

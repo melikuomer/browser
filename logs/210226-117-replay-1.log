@@ -1,0 +1,127 @@
+[request] GET https://www.sahibinden.com/
+[request] GET https://challenges.cloudflare.com/turnstile/v0/g/c787ce48cf6b/api.js?onload=onTs&render=explicit
+[request] GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a52414f1cc40fe97/CgnxMgIv52pqQs1O2hxQ0urXp9tqelOSzBcuMOEX10Z0NAzrNRRVNE7Ub7HKkSOo8CEdPtVz4PL0dqgfKZQRGXnfxcKR4LBfepn7HIJCsj1BdKDFdjFrNODo9OtX56v0lA
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/eb/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a52414f1cc40fe97/chl_api_m
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/eb/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a52414f1cc40fe97/chl_api_m
+[request] GET https://brunhild.challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/i/a52414f1cc40fe97/CgnxMgIv52pqQs1O2hxQ0urXp9tqelOSzBcuMOEX10Z0NAzrNRRVNE7Ub7HKkSOo8CEdPtVz4PL0dqgfKZQRGXnfxcKR4LBfepn7HIJCsj1BdKDFdjFrNODo9OtX56v0lA
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 220 ms)
+diag api loaded
+diag rendered cf-chl-widget-6r9ni
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"init","mode":"managed","nextRcV":"CqE_9sWz5rrSGwBfUfFKIIRm6OiBDSayX3cXDs76Dr9CMYFcvfpdDDdEnZPOcrVaA-mhYVE_WeBiWuJOD-F99dA1M4HZEQw"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"requestExtraParams"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"translationInit","displayLanguage":"en-us","displayRtl":false,"translationData":{"turnstile_iframe_alt":"Widget containing a Cloudflare security challenge"}}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":1}
+diag TE#6     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:315756) |     at zD (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:232587) |     at qtb (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:601658) |     at Yv (https://challenges.cloudflare.
+diag TE#2     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:176168) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:247447) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:601251) |     at run (https://challenges.cloudflare.c (x2)
+diag TE#6     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:315756) |     at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:117335) |     at zD (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:232799) |     at qtb (https://challenges.cl
+diag TE#2     at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:176168) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:247447) |     at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:601251) |     at run (https://challenges.cloudflare.c (x2)
+
+Error
+%c%o font-size:0;color:transparent Error
+    at construct (native)
+    at u (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:600655)
+    at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:176612)
+    at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:247447)
+    at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:601251)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:158301)
+    at VS (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:302073)
+    at O (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:602097)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:147628)
+%c%o font-size:0;color:transparent Error
+    at construct (native)
+    at u (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:600655)
+    at G_ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:176612)
+    at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:247447)
+    at v (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:601251)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:158301)
+    at VS (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:302073)
+    at O (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:602097)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:147628)
+%c%o font-size:0;color:transparent Error (x11)
+[object ]
+%c%o font-size:0;color:transparent Error
+[object ]
+%c%o font-size:0;color:transparent {} (x2)
+{} (x2)
+Eiqe1 (x2)
+{} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+ YQrqM9: djRQ8
+ZkNZ1
+ YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+diag TE#6     at Tx (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:315756) |     at zM (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:215747) |     at Yv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:247485) |     at v (https://challenges.cloudflare.co (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%d font-size:0;color:transparent YQrqM9: djRQ8
+ZkNZ1
+%c%o font-size:0;color:transparent {} (x2)
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":2}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":3}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":4}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":5}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":6}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"overrunBegin"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":7}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":8}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":9}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":10}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":11}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":12}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":13}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":14}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":15}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":16}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":17}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":18}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":19}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":20}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":21}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":22}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":23}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":24}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":25}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":26}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":27}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":28}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":29}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":30}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":31}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":32}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":33}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":34}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":35}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":36}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"6r9ni","event":"food","seq":37}
+  [presents] 4, 7 fetches

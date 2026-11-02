@@ -8,6 +8,8 @@
 #ifndef BROWSER_LINUX_BINDINGS_H
 #define BROWSER_LINUX_BINDINGS_H
 
+#include "chrome.h"
+
 #include <stdint.h>
 
 enum {
@@ -53,39 +55,22 @@ static const LinuxKeyBinding linux_key_bindings[] = {
     {'f', LINUX_BINDING_CONTROL, "find"},
 };
 
-// The chrome's clickable regions. A region with a command posts it; its argument is the
-// region's value (a tab id) when the command takes a tab.
-enum {
-    LINUX_HIT_NONE = 0,
-    LINUX_HIT_TAB,
-    LINUX_HIT_TAB_CLOSE,
-    LINUX_HIT_NEW_TAB,
-    LINUX_HIT_BACK,
-    LINUX_HIT_FORWARD,
-    LINUX_HIT_RELOAD,
-    LINUX_HIT_STOP,
-    LINUX_HIT_URL,
-    LINUX_HIT_CONSOLE_TOGGLE,
-    LINUX_HIT_CONSOLE_INPUT,
-    LINUX_HIT_OPTION,
-    LINUX_HIT_SELECT_BACKDROP,
-    LINUX_HIT_PALETTE_ENTRY,
-};
-
+// The chrome's clickable regions (chrome.h CHROME_HIT_*, #105) that run a command. Its argument
+// is the region's value (a tab id) when the command takes a tab.
 typedef struct LinuxButtonBinding {
     int hit;
     const char *command;
 } LinuxButtonBinding;
 
 static const LinuxButtonBinding linux_button_bindings[] = {
-    {LINUX_HIT_TAB, "tab.switch"},
-    {LINUX_HIT_TAB_CLOSE, "tab.close"},
-    {LINUX_HIT_NEW_TAB, "tab.new"},
-    {LINUX_HIT_BACK, "back"},
-    {LINUX_HIT_FORWARD, "forward"},
-    {LINUX_HIT_RELOAD, "reload"},
-    {LINUX_HIT_STOP, "stop"},
-    {LINUX_HIT_CONSOLE_TOGGLE, "console.toggle"},
+    {CHROME_HIT_TAB, "tab.switch"},
+    {CHROME_HIT_TAB_CLOSE, "tab.close"},
+    {CHROME_HIT_NEW_TAB, "tab.new"},
+    {CHROME_HIT_BACK, "back"},
+    {CHROME_HIT_FORWARD, "forward"},
+    {CHROME_HIT_RELOAD, "reload"},
+    {CHROME_HIT_STOP, "stop"},
+    {CHROME_HIT_CONSOLE_TOGGLE, "console.toggle"},
 };
 
 // The names the skin posts outside the tables: Enter in the URL field with an address, and a

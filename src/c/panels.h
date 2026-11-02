@@ -190,6 +190,12 @@ enum {
     PANEL_SPLIT_Y = 2,
     PANEL_PAGE = 3,
     PANEL_VIEW = 4,
+    // #105: the chrome's pieces. The core only places them; the skin draws each in its rect
+    // (chrome.c), because what they show (the URL being edited, the caret, the IME's text) is the
+    // UI thread's and changes per keystroke, not per refresh.
+    PANEL_TABS = 5,
+    PANEL_TOOLBAR = 6,
+    PANEL_CONSOLE = 7,
 };
 
 // One node of the tree derived from config (panel arena, rebuilt each refresh).
@@ -197,11 +203,15 @@ typedef struct PanelNode {
     uint32_t id;
     uint32_t parent;     // the parent's panel id; 0: the root's place
     uint8_t kind;        // PANEL_*
-    float fraction;
+    uint8_t placed;      // reached from the root: it has a rect (a closed console's is empty)
+    uint8_t shipped;     // the line is the shipped default's, not the user's
+    uint8_t duplicate;   // a second page or chrome piece of a kind already placed: no room, not drawn
+    float fraction;      // the share; 0: fixed px
+    float pixels;        // fixed px when fraction is 0, else the share's floor (0: none)
     int32_t source;      // PANEL_VIEW: source_table index, -1: nil (unknown name)
     uint32_t tab;        // PANEL_VIEW: 0 for the active tab, else a tab id
     const char *source_name;
-    float x, y, width, height;  // CSS px in the panel area
+    float x, y, width, height;  // CSS px in the area (since #105 the whole window)
     int32_t first_child; // indices into the tree's nodes, -1: none
     int32_t next_sibling;
 } PanelNode;
@@ -209,13 +219,25 @@ typedef struct PanelNode {
 typedef struct PanelTree {
     PanelNode *nodes;
     uint32_t count;
-    int32_t root;        // -1: no layout (the default: the page fills the area)
+    int32_t root;        // -1: no layout at all (no config): the skin's chrome_default_layout
     int32_t page;        // the page leaf, -1 when none
+    int32_t tabs;        // the first placed piece of each kind, -1 when the layout has none
+    int32_t toolbar;
+    int32_t console;
+    uint32_t views;      // placed views
+    uint8_t fallback;    // the user's lines made no usable tree: this is the shipped one
 } PanelTree;
 
-// The tree for the layout lines of config (CONFIG_SCOPE_PANEL), laid out in width x height.
-// Never fails: what does not fit is left out, and no root or no page is the default layout.
-void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, PanelTree *tree);
+// The tree for the layout lines of config (CONFIG_SCOPE_PANEL), laid out in width x height
+// with the console open or closed (closed: its extent goes to its siblings). A user line
+// replaces the shipped line with the same id. Never fails: what does not fit is left out, and
+// a tree that places no page or no toolbar is replaced by the shipped one, so a bad hand edit
+// can never hide the page or the URL field (the one way to fix the file from inside).
+void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree);
+
+// A node's size as the config line writes it ("0.3", "40px", "0.4,140px"), for panel.add and
+// panel.close when they rewrite a line in place.
+void panel_size_text(const PanelNode *node, char *text, size_t capacity);
 
 // The panel ids in use and the largest, for panel.add and panel.close.
 uint32_t panel_largest_id(const struct ConfigTree *config);

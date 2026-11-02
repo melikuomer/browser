@@ -56,8 +56,19 @@ typedef struct PlatformPanel {
     uint32_t total_rows;
 } PlatformPanel;
 
+typedef struct PlatformRect {
+    float x, y, width, height;
+} PlatformRect;
+
+// #105: the area is the whole window and the chrome's pieces are panels too. laid_out 0 (no
+// layout at all: no config) means "draw chrome_default_layout", which is what the shipped
+// layout lines place anyway. A piece the layout leaves out has an empty rect: not drawn.
 typedef struct PlatformPanels {
+    uint8_t laid_out;
     float page_x, page_y, page_width, page_height;  // the page's rect in the area
+    PlatformRect tabs;
+    PlatformRect toolbar;
+    PlatformRect console;
     uint32_t count;
     const PlatformPanel *panels;
 } PlatformPanels;

@@ -1,0 +1,16 @@
+  [ua] Mozilla/5.0 (Linux; Android 16; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36
+  [request] GET https://www.sahibinden.com/ (stream)
+  [request] GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a5240972ccd9de2d
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/?__cf_chl_rt_tk=b0lMGaDFdxESByqIa.doz0IRH6Eje_OKPCr8GGf.zkA-1793296376-1.0.1.1-ruWgDlzR0z.awYwZ7be6kPG6NbEdw7TiEDtzi9vgl7c (Just a moment..., load 7232 ms)
+  [answer] 200 https://www.sahibinden.com/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=a5240972ccd9de2d (585063 B)
+  [request] GET https://challenges.cloudflare.com/turnstile/v0/g/c787ce48cf6b/api.js?onload=Kncsd9&render=explicit
+  [request] POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/g/fo/1973322464:1793293763:O6bjeXMZpIidkGt3Z5PjAZ7MeSd5qXZYrs2K7jZ9kwM/a5240972ccd9de2d/7eNw4a6KKWm.Wxc48sugrUsz2vAuDmcjqpEcNngFUiM-1793296376-1.2.1.1-p9cY3By12bGEcLPBCPy8Gg_BKszJbJMq2CdTz1xBzfXB19Yk5jON4XjiYxfJC5rX
+  [request] GET https://www.sahibinden.com/favicon.ico
+  [answer] 200 https://www.sahibinden.com/cdn-cgi/challenge-platform/h/g/fo/1973322464:1793293763:O6bjeXMZpIidkGt3Z5PjAZ7MeSd5qXZYrs2K7jZ9kwM/a5240972ccd9de2d/7eNw4a6KKWm.Wxc48sugrUsz2vAuDmcjqpEcNngFUiM-1793296376-1.2.1.1-p9cY3By12bGEcLPBCPy8Gg_BKszJbJMq2CdTz1xBzfXB19Yk5jON4XjiYxfJC5rX (109052 B)
+  [answer] 200 https://www.sahibinden.com/favicon.ico (15086 B)
+  [answer] 200 https://challenges.cloudflare.com/turnstile/v0/g/c787ce48cf6b/api.js?onload=Kncsd9&render=explicit (86732 B)
+  [request] GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/wgvbx/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+  [answer] 200 https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/wgvbx/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto (615191 B)
+[HTTP 403 for https://www.sahibinden.com/]
+
+  [presents] 4

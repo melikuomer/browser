@@ -1,0 +1,24 @@
+[request] GET https://www.sahibinden.com/
+[request] GET https://challenges.cloudflare.com/turnstile/v0/g/c787ce48cf6b/api.js?onload=onTs&render=explicit
+[request] GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/wgvbx/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a524097fae3f0c13/Cr8i3g_fl-HueUK_s3x8-BhX7HRpIrln4F5wuUSAz2vR1QhsnYmrR0a7fFp6uFH3hi58zahSsTji1h0kppH0hV79lA-e6tp5WuLFHCvDD3WF8EyGX46Nu67-e6nMuauOZw
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a524097fae3f0c13/Cr8i3g_fl-HueUK_s3x8-BhX7HRpIrln4F5wuUSAz2vR1QhsnYmrR0a7fFp6uFH3hi58zahSsTji1h0kppH0hV79lA-e6tp5WuLFHCvDD3WF8EyGX46Nu67-e6nMuauOZw
+[request] POST https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/372516016:1793293766:pJ4X3CgeZoIRohvH9-m5b_eSm7LRne2TiocZ951mTu4/a524097fae3f0c13/Cr8i3g_fl-HueUK_s3x8-BhX7HRpIrln4F5wuUSAz2vR1QhsnYmrR0a7fFp6uFH3hi58zahSsTji1h0kppH0hV79lA-e6tp5WuLFHCvDD3WF8EyGX46Nu67-e6nMuauOZw
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 188 ms)
+diag api loaded
+diag rendered cf-chl-widget-wgvbx
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"init","mode":"managed","nextRcV":"CuzkXHakba-X00apjhDogne_mw6ofx6VJ3meGnPe3PE9ED0NWBteKMGojE6DXG2hDglBu1eL4ZkT5wVfutmoV0FTSRueShU"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"requestExtraParams"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"translationInit","displayLanguage":"en-us","displayRtl":false,"translationData":{"turnstile_iframe_alt":"Widget containing a Cloudflare security challenge"}}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":1}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":2}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":3}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":4}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":5}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":6}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":7}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"fail","cfChlOut":"vviMR0","code":"300010","rcV":"CuzkXHakba-X00apjhDogne_mw6ofx6VJ3meGnPe3PE9ED0NWBteKMGojE6DXG2hDglBu1eL4ZkT5wVfutmoV0FTSRueShU","frMd":"Cs1ASfWG3qZ4Ofj_3-tTXPEGdWJs5xmbYQh6DxB3MgF16pPjzJaBdEkTFlbwlV8kzx8PNd-AVcXtcgTbnC5kC
+diag error-callback 300010
+[Cloudflare Turnstile] Error: 300010.
+  [presents] 5, 6 fetches
+  [end] https://challenges.cloudflare.com/cdn-cgi/challenge-platform | complete | object | 0 | 

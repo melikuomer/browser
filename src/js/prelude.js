@@ -1219,7 +1219,7 @@
             });
         });
         define(global.console, 'clear', function () { native.clearConsole(); });
-        ['trace', 'dir', 'table', 'group', 'groupCollapsed'].forEach(function (name) {
+        ['trace', 'dir', 'dirxml', 'table', 'group', 'groupCollapsed'].forEach(function (name) {
             if (!global.console[name])
                 define(global.console, name, global.console.log);
         });

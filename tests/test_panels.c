@@ -298,6 +298,15 @@ static ConfigTree *tree_of(const char *text, char *error, size_t capacity)
     return config_tree_parse(NULL, 0, text, strlen(text), 1, error, capacity);
 }
 
+static int32_t node_index_for_test(const PanelTree *tree, uint32_t id)
+{
+    for (uint32_t index = 0; index < tree->count; index++) {
+        if (tree->nodes[index].id == id)
+            return (int32_t)index;
+    }
+    return -1;
+}
+
 static void tree_cases(void)
 {
     char error[300];
@@ -305,21 +314,22 @@ static void tree_cases(void)
     Arena *arena = arena_create(64 * 1024);
     PanelTree tree;
 
+    // #105: every usable layout places a toolbar (the URL field); here it tops the views' column.
     ConfigTree *config = tree_of("config 1\npanel 1 layout 0 split-x 1\npanel 2 layout 1 page 0.7\npanel 3 layout 1 split-y 0.3\n"
-                                 "panel 4 layout 3 view 0.5 tab.media active\npanel 5 layout 3 view 0.5 browser.memory 7\n",
+                                 "panel 6 layout 3 toolbar 40px\npanel 4 layout 3 view 0.5 tab.media active\npanel 5 layout 3 view 0.5 browser.memory 7\n",
                                  error, sizeof error);
     check(config != NULL, "layout_lines_parse", error);
     if (config) {
-        panel_tree_from_config(config, arena, 1000, 600, &tree);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
         const PanelNode *page = tree.page >= 0 ? &tree.nodes[tree.page] : NULL;
         snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f", page ? page->x : -1, page ? page->y : -1, page ? page->width : -1,
                  page ? page->height : -1);
         check(tree.root >= 0 && page && page->x == 0 && page->width == 700 && page->height == 600, "page_rect_from_fractions", detail);
-        const PanelNode *media = &tree.nodes[3];
-        const PanelNode *memory = &tree.nodes[4];
+        const PanelNode *media = &tree.nodes[4];
+        const PanelNode *memory = &tree.nodes[5];
         snprintf(detail, sizeof detail, "media %.0f,%.0f %.0fx%.0f src %d tab %u; memory %.0f,%.0f tab %u", media->x, media->y, media->width,
                  media->height, media->source, media->tab, memory->x, memory->y, memory->tab);
-        check(media->x == 700 && media->y == 0 && media->width == 300 && media->height == 300 && memory->y == 300 && media->tab == 0 &&
+        check(media->x == 700 && media->y == 40 && media->width == 300 && media->height == 280 && memory->y == 320 && media->tab == 0 &&
                   memory->tab == 7 && media->source == source_find("tab.media", 9),
               "views_split_the_column", detail);
         size_t length = 0;
@@ -332,36 +342,114 @@ static void tree_cases(void)
 
     // Nil cases: what does not fit is left out; the page is never lost.
     config = tree_of("config 1\npanel 1 layout 0 split-x 1\npanel 2 layout 1 page 0.5\npanel 3 layout 9 view 0.5 tab.log\n"
-                     "panel 4 layout 1 view 0.5 no.such.source\npanel 5 layout 2 view 0.5 tab.log\n",
+                     "panel 4 layout 1 view 0.5 no.such.source\npanel 5 layout 2 view 0.5 tab.log\npanel 6 layout 1 toolbar 40px\n",
                      error, sizeof error);
     if (config) {
         arena_reset(arena);
-        panel_tree_from_config(config, arena, 1000, 600, &tree);
-        check(tree.nodes[2].width == 0, "missing_parent_left_out", NULL);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
+        check(tree.nodes[2].width == 0 && !tree.nodes[2].placed, "missing_parent_left_out", NULL);
         check(tree.nodes[3].width > 0 && tree.nodes[3].source == -1, "unknown_source_is_nil_not_dropped", NULL);
-        check(tree.nodes[4].width == 0, "child_of_a_leaf_left_out", NULL);
-        check(tree.page >= 0 && tree.nodes[tree.page].width == 500, "fractions_fill_after_nil", NULL);
+        check(tree.nodes[4].width == 0 && !tree.nodes[4].placed, "child_of_a_leaf_left_out", NULL);
+        check(tree.page >= 0 && tree.nodes[tree.page].width == 480, "fractions_fill_after_nil", NULL);
         config_tree_release(config);
     }
     config = tree_of("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 view 1 tab.log\n", error, sizeof error);
     if (config) {
         arena_reset(arena);
-        panel_tree_from_config(config, arena, 1000, 600, &tree);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
         check(tree.root < 0 && tree.page < 0, "no_page_falls_back_to_default", NULL);
         config_tree_release(config);
     }
     config = tree_of("config 1\nglobal images off\n", error, sizeof error);
     if (config) {
         arena_reset(arena);
-        panel_tree_from_config(config, arena, 1000, 600, &tree);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
         check(tree.root < 0 && tree.count == 0, "no_layout_is_default", NULL);
         config_tree_release(config);
     }
+    config = tree_of("config 1\npanel 1 layout 0 split-x 1\npanel 2 layout 1 page 1\n", error, sizeof error);
+    if (config) {
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
+        check(tree.root < 0 && tree.toolbar < 0, "no_toolbar_falls_back_to_default", NULL);
+        config_tree_release(config);
+    }
+
+    // #105: sizes. Fixed px first, then the shares divide the rest; a share under its floor gets
+    // the floor; a closed console gives its extent to its siblings.
+    config = tree_of("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 toolbar 40px\npanel 3 layout 1 page 1\n"
+                     "panel 4 layout 1 console 0.4,140px\n",
+                     error, sizeof error);
+    check(config != NULL, "size_forms_parse", error);
+    if (config) {
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 600, 1, &tree);
+        const PanelNode *page = &tree.nodes[2];
+        const PanelNode *console = &tree.nodes[3];
+        snprintf(detail, sizeof detail, "toolbar %.1f; page %.1f,%.1f; console %.1f,%.1f", tree.nodes[1].height, page->y, page->height, console->y,
+                 console->height);
+        check(tree.nodes[1].height == 40 && page->y == 40 && page->height == 400 && console->y == 440 && console->height == 160,
+              "px_first_then_shares", detail);
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 300, 1, &tree);
+        snprintf(detail, sizeof detail, "page %.1f; console %.1f,%.1f", tree.nodes[2].height, tree.nodes[3].y, tree.nodes[3].height);
+        check(tree.nodes[2].height == 120 && tree.nodes[3].height == 140 && tree.nodes[3].y == 160, "share_floor_holds", detail);
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 300, 0, &tree);
+        snprintf(detail, sizeof detail, "page %.1f; console %.1f", tree.nodes[2].height, tree.nodes[3].height);
+        check(tree.nodes[2].height == 260 && tree.nodes[3].height == 0 && tree.console == 3, "closed_console_gives_its_extent", detail);
+        size_t length = 0;
+        char *text = config_tree_text(config, &length);
+        check(text && strstr(text, "panel 2 layout 1 toolbar 40px\n") && strstr(text, "panel 4 layout 1 console 0.4,140px\n"), "sizes_written_back",
+              text);
+        free(text);
+        char size[48];
+        panel_size_text(&tree.nodes[3], size, sizeof size);
+        check(strcmp(size, "0.4,140px") == 0, "size_text_round_trips", size);
+        config_tree_release(config);
+    }
+
+    // #105: the shipped layout under the user's lines. A user line replaces the shipped line with
+    // its id in that line's place (a taller tab strip stays on top); a layout that loses the
+    // toolbar or the page falls back to the shipped one; a second toolbar stays empty.
+    const char *users[] = {"config 1\npanel 3 layout 2 tabs 50px\n", "config 1\npanel 4 layout 99 toolbar 40px\n",
+                           "config 1\npanel 7 layout 2 toolbar 40px\n"};
+    for (uint32_t which = 0; which < 3; which++) {
+        config = config_tree_parse(config_shipped, strlen(config_shipped), users[which], strlen(users[which]), 1, error, sizeof error);
+        if (!config) {
+            check(0, "shipped_with_user_parses", error);
+            continue;
+        }
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
+        const PanelNode *tabs = tree.tabs >= 0 ? &tree.nodes[tree.tabs] : NULL;
+        const PanelNode *toolbar = tree.toolbar >= 0 ? &tree.nodes[tree.toolbar] : NULL;
+        const PanelNode *page = tree.page >= 0 ? &tree.nodes[tree.page] : NULL;
+        snprintf(detail, sizeof detail, "fallback %u; tabs %.0f+%.0f toolbar id %u %.0f+%.0f page %.0f+%.0f", tree.fallback, tabs ? tabs->y : -1,
+                 tabs ? tabs->height : -1, toolbar ? toolbar->id : 0, toolbar ? toolbar->y : -1, toolbar ? toolbar->height : -1, page ? page->y : -1,
+                 page ? page->height : -1);
+        if (which == 0)
+            check(!tree.fallback && tabs && tabs->y == 0 && tabs->height == 50 && toolbar && toolbar->y == 50 && page && page->y == 90,
+                  "user_line_replaces_shipped_in_place", detail);
+        else if (which == 1)
+            check(tree.fallback && toolbar && toolbar->y == 34 && page && page->y == 74, "lost_toolbar_falls_back_to_shipped", detail);
+        else {
+            int32_t second = node_index_for_test(&tree, 7);
+            check(!tree.fallback && toolbar && toolbar->id == 4 && second >= 0 && tree.nodes[second].height == 0 && page && page->height == 600 - 74,
+                  "second_toolbar_stays_empty", detail);
+        }
+        config_tree_release(config);
+    }
+
     // Shape errors fail the read with the line number, as every other line does.
     const char *bad[] = {"config 1\npanel 1 layout 0 grid 1\n", "config 1\npanel 1 layout 0 view 2 tab.log\n",
                          "config 1\npanel 1 layout 0 page 0.5 tab.log\n", "config 1\npanel 0 layout 0 page 1\n",
                          "config 1\npanel 1 images off\n", "config 1\nsite example.com layout 0 page 1\n",
-                         "config 1\npanel 1 layout 0 view 0.5 Tab.Log\n", "config 1\npanel 1 layout 0 view 0.5 tab.log 3 4\n"};
+                         "config 1\npanel 1 layout 0 view 0.5 Tab.Log\n", "config 1\npanel 1 layout 0 view 0.5 tab.log 3 4\n",
+                         "config 1\npanel 1 layout 0 page 40pt\n", "config 1\npanel 1 layout 0 page 0.4,140\n",
+                         "config 1\npanel 1 layout 0 page 0px\n", "config 1\npanel 1 layout 0 page ,140px\n",
+                         "config 1\npanel 1 layout 0 toolbar 40 px\n", "config 1\npanel 1 layout 0 console 1.5,140px\n",
+                         "config 1\npanel 1 layout 0 tab 40px\n"};
     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
         error[0] = 0;
         config = tree_of(bad[index], error, sizeof error);
@@ -385,19 +473,36 @@ static void panel_cases(void)
     }
     HostPlatform host;
     Browser *browser = start(&host, directory, 1);
-    browser_post_panel_area(browser, 1000, 700);
+    browser_post_panel_area(browser, 1000, 700, 0);
     typed(&host, "news.ycombinator.com");
     host_run_for(&host, 600);
     char detail[512];
-    snprintf(detail, sizeof detail, "panels calls %llu", (unsigned long long)host.counters.panel_calls);
-    check(host.counters.panel_calls == 0, "default_view_sends_nothing", detail);
+    // #105: the area is the window, and the shipped layout places the chrome in it: one call for
+    // the area, none for the load (a load changes the chrome's contents, never its rects).
+    snprintf(detail, sizeof detail, "panels calls %llu; page %.0f,%.0f %.0fx%.0f; toolbar %.0f,%.0f %.0fx%.0f; tabs %.0fx%.0f",
+             (unsigned long long)host.counters.panel_calls, host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3],
+             host.toolbar_rect[0], host.toolbar_rect[1], host.toolbar_rect[2], host.toolbar_rect[3], host.tabs_rect[2], host.tabs_rect[3]);
+    check(host.counters.panel_calls == 1 && host.panel_count == 0 && host.page_rect[1] == 74 && host.page_rect[2] == 1000 && host.page_rect[3] == 626 &&
+              host.toolbar_rect[1] == 34 && host.toolbar_rect[3] == 40 && host.tabs_rect[2] == 1000 && host.tabs_rect[3] == 34,
+          "default_layout_is_the_chrome", detail);
+    uint64_t refreshes_before = browser->panel_refreshes;
+    host_run_for(&host, 2000);
+    check(browser->panel_refreshes == refreshes_before && host.counters.panel_calls == 1, "default_layout_does_not_refresh", NULL);
+    browser_post_panel_area(browser, 1000, 700, 1);
+    host_run_for(&host, 50);
+    snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f; console %.0f,%.0f %.0fx%.0f", host.page_rect[0], host.page_rect[1], host.page_rect[2],
+             host.page_rect[3], host.console_rect[0], host.console_rect[1], host.console_rect[2], host.console_rect[3]);
+    check(host.console_rect[1] == 420 && host.console_rect[3] == 280 && host.page_rect[3] == 346, "console_open_moves_the_page", detail);
+    browser_post_panel_area(browser, 1000, 700, 0);
+    host_run_for(&host, 50);
+    check(host.console_rect[3] == 0 && host.page_rect[3] == 626, "console_closed_gives_it_back", NULL);
 
     command(&host, "panel.add", "tab.media");
     host_run_for(&host, 50);
     snprintf(detail, sizeof detail, "count %u, page %.0f,%.0f %.0fx%.0f", host.panel_count, host.page_rect[0], host.page_rect[1], host.page_rect[2],
              host.page_rect[3]);
-    check(host.panel_count == 1 && host.page_rect[2] == 680 && host.page_rect[3] == 700 && host.panels[0].x == 680, "panel_add_beside_page",
-          detail);
+    check(host.panel_count == 1 && host.page_rect[2] == 680 && host.page_rect[3] == 626 && host.panels[0].x == 680 && host.panels[0].y == 74,
+          "panel_add_beside_page", detail);
     check(host_panel_with(&host, "The page has no media element.") != NULL && host_panel_with(&host, "tab.media") != NULL,
           "panel_shows_the_source_rows", NULL);
 
@@ -405,8 +510,8 @@ static void panel_cases(void)
     host_run_for(&host, 50);
     snprintf(detail, sizeof detail, "count %u: %.0f,%.0f %.0fx%.0f / %.0f,%.0f %.0fx%.0f", host.panel_count, host.panels[0].x, host.panels[0].y,
              host.panels[0].width, host.panels[0].height, host.panels[1].x, host.panels[1].y, host.panels[1].width, host.panels[1].height);
-    check(host.panel_count == 2 && host.panels[0].height == 350 && host.panels[1].y == 350 && host.page_rect[2] == 680, "second_panel_splits_column",
-          detail);
+    check(host.panel_count == 2 && host.panels[0].height == 313 && host.panels[1].y == 74 + 313 && host.page_rect[2] == 680,
+          "second_panel_splits_column", detail);
 
     // The file holds the layout, one line per node.
     file_writer_flush(&browser->writer);
@@ -470,8 +575,8 @@ static void panel_cases(void)
     check(host.panel_count == 1, "panel_close_newest", NULL);
     command(&host, "panel.close", "");
     host_run_for(&host, 50);
-    check(host.panel_count == 0 && host.page_rect[0] == 0 && host.page_rect[2] == 1000 && host.page_rect[3] == 700, "last_close_restores_default",
-          NULL);
+    check(host.panel_count == 0 && host.page_rect[0] == 0 && host.page_rect[1] == 74 && host.page_rect[2] == 1000 && host.page_rect[3] == 626,
+          "last_close_restores_default", NULL);
     file_writer_flush(&browser->writer);
     file = read_file(path, &length);
     check(file && !strstr(file, "panel "), "no_layout_lines_left", file ? file : "(no file)");
@@ -492,7 +597,7 @@ static void panel_cases(void)
     command(&host, "panel.add", "browser.memory");
     stop(&host);
     browser = start(&host, directory, 1);
-    browser_post_panel_area(browser, 800, 600);
+    browser_post_panel_area(browser, 800, 600, 0);
     host_run_for(&host, 300);
     check(host.panel_count == 1 && host_panel_with(&host, "browser.memory") != NULL, "layout_restored_from_config", NULL);
     stop(&host);

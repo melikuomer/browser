@@ -1,0 +1,18 @@
+r1.1   (diag first poll break: wait 0 queued 2 writes 0)
+r1.1   (diag at pause: queued 2 writes 0)
+r1.1 PASS flush_returns_when_paused_mid_job
+r1.2   (diag first poll break: wait 0 queued 2 writes 0)
+r1.2   (diag at pause: queued 2 writes 0)
+r1.2 PASS flush_returns_when_paused_mid_job
+r2.1   (diag first poll break: wait 0 queued 2 writes 0)
+r2.1   (diag at pause: queued 2 writes 0)
+r2.1 PASS flush_returns_when_paused_mid_job
+r2.2   (diag first poll break: wait 0 queued 2 writes 0)
+r2.2   (diag at pause: queued 2 writes 0)
+r2.2 PASS flush_returns_when_paused_mid_job
+r3.2   (diag first poll break: wait 0 queued 2 writes 0)
+r3.2   (diag at pause: queued 2 writes 0)
+r3.2 PASS flush_returns_when_paused_mid_job
+r3.1   (diag first poll break: wait 0 queued 2 writes 0)
+r3.1   (diag at pause: queued 2 writes 0)
+r3.1 PASS flush_returns_when_paused_mid_job

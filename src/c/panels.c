@@ -89,56 +89,176 @@ static int32_t node_index(const PanelTree *tree, uint32_t id)
     return -1;
 }
 
-// A split's children share its extent along its axis by their fractions, scaled so they fill it
-// (a hand edit whose fractions do not sum to 1 still fills the area).
-static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, uint32_t depth)
+// Whether a node takes no room: a closed console, or a second page or chrome piece (its
+// siblings get its extent).
+static int is_hidden(const PanelNode *node, int console_open)
+{
+    return node->duplicate || (node->kind == PANEL_CONSOLE && !console_open);
+}
+
+// Walks the tree from the root as place() will and names the page and each chrome piece: the
+// first one met wins and any later one of the same kind is a duplicate that takes no room. One
+// URL field, one page.
+static void claim(PanelTree *tree, int32_t index, uint32_t depth)
 {
     PanelNode *node = &tree->nodes[index];
+    int32_t *first = node->kind == PANEL_PAGE      ? &tree->page
+                     : node->kind == PANEL_TABS    ? &tree->tabs
+                     : node->kind == PANEL_TOOLBAR ? &tree->toolbar
+                     : node->kind == PANEL_CONSOLE ? &tree->console
+                                                   : NULL;
+    if (first && *first < 0)
+        *first = index;
+    else if (first)
+        node->duplicate = 1;
+    if (depth > 16)
+        return;
+    for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling)
+        claim(tree, child, depth + 1);
+}
+
+// A split's children share its extent along its axis. Fixed (px) children take theirs first;
+// the shares divide what is left in proportion, scaled so they fill it (a hand edit whose shares
+// do not sum to 1 still fills the area); a share below its floor gets the floor and the others
+// divide the rest. The largest share takes whatever float rounding left over, so the children
+// always meet the split's far edge exactly and the default layout's page ends where today's
+// arithmetic ends it (window height minus the console).
+static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int console_open, uint32_t depth)
+{
+    PanelNode *node = &tree->nodes[index];
+    node->placed = 1;
     node->x = x;
     node->y = y;
-    node->width = width;
-    node->height = height;
+    node->width = width > 0 ? width : 0;
+    node->height = height > 0 ? height : 0;
     if (node->kind != PANEL_SPLIT_X && node->kind != PANEL_SPLIT_Y)
         return;
     if (depth > 16)
         return;
-    float sum = 0;
-    for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling)
-        sum += tree->nodes[child].fraction;
-    if (sum <= 0)
-        return;
+    float extent = node->kind == PANEL_SPLIT_X ? node->width : node->height;
+    // Pass 1: fixed children, in order, while there is room.
+    float left = extent;
+    for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
+        PanelNode *sibling = &tree->nodes[child];
+        sibling->width = 0;  // the extent along the axis, until pass 3 places it
+        if (is_hidden(sibling, console_open) || sibling->fraction > 0)
+            continue;
+        sibling->width = sibling->pixels < left ? sibling->pixels : left;
+        left -= sibling->width;
+    }
+    // Pass 2: the shares. A share under its floor is pinned to the floor and the rest are divided
+    // again without it; each round pins at least one more or stops, so this ends.
+    uint8_t pinned[64];
+    uint32_t children = 0;
+    for (int32_t child = node->first_child; child >= 0 && children < 64; child = tree->nodes[child].next_sibling)
+        pinned[children++] = 0;
+    float shares_room = left;
+    for (uint32_t round = 0; round <= children; round++) {
+        float sum = 0;
+        float room = shares_room;
+        uint32_t position = 0;
+        for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+            const PanelNode *sibling = &tree->nodes[child];
+            if (is_hidden(sibling, console_open) || sibling->fraction <= 0)
+                continue;
+            if (pinned[position])
+                room -= sibling->width;
+            else
+                sum += sibling->fraction;
+        }
+        if (room < 0)
+            room = 0;
+        int pinned_more = 0;
+        int32_t largest = -1;
+        position = 0;
+        for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+            PanelNode *sibling = &tree->nodes[child];
+            if (is_hidden(sibling, console_open) || sibling->fraction <= 0 || pinned[position])
+                continue;
+            float share = sum > 0 ? sibling->fraction / sum * room : 0;
+            if (sibling->pixels > 0 && share < sibling->pixels) {
+                pinned[position] = 1;
+                sibling->width = sibling->pixels < shares_room ? sibling->pixels : shares_room;
+                pinned_more = 1;
+                continue;
+            }
+            sibling->width = share;
+            if (largest < 0 || sibling->fraction > tree->nodes[largest].fraction)
+                largest = child;
+        }
+        if (!pinned_more) {
+            // room minus the others, not the largest's own product: the subtraction is what makes
+            // the last edge land on the split's edge.
+            if (largest >= 0) {
+                float others = 0;
+                position = 0;
+                for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+                    const PanelNode *sibling = &tree->nodes[child];
+                    if (child != largest && !is_hidden(sibling, console_open) && sibling->fraction > 0 && !pinned[position])
+                        others += sibling->width;
+                }
+                float rest = room - others;
+                tree->nodes[largest].width = rest > 0 ? rest : 0;
+            }
+            break;
+        }
+    }
+    // Pass 3: one after another along the axis.
     float at = node->kind == PANEL_SPLIT_X ? x : y;
     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
-        float share = tree->nodes[child].fraction / sum;
-        if (node->kind == PANEL_SPLIT_X) {
-            float extent = width * share;
-            place(tree, child, at, y, extent, height, depth + 1);
-            at += extent;
-        } else {
-            float extent = height * share;
-            place(tree, child, x, at, width, extent, depth + 1);
-            at += extent;
-        }
+        float along = tree->nodes[child].width;
+        if (node->kind == PANEL_SPLIT_X)
+            place(tree, child, at, y, along, node->height, console_open, depth + 1);
+        else
+            place(tree, child, x, at, node->width, along, console_open, depth + 1);
+        at += along;
     }
 }
 
-void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, PanelTree *tree)
+void panel_size_text(const PanelNode *node, char *text, size_t capacity)
+{
+    if (node->fraction <= 0)
+        snprintf(text, capacity, "%gpx", (double)node->pixels);
+    else if (node->pixels > 0)
+        snprintf(text, capacity, "%g,%gpx", (double)node->fraction, (double)node->pixels);
+    else
+        snprintf(text, capacity, "%g", (double)node->fraction);
+}
+
+// The tree from the layout lines (shipped_only: the user's are skipped), placed. 0 when it has
+// no root, no page or no toolbar.
+static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int console_open, int shipped_only, PanelTree *tree)
 {
     memset(tree, 0, sizeof *tree);
     tree->root = -1;
     tree->page = -1;
+    tree->tabs = -1;
+    tree->toolbar = -1;
+    tree->console = -1;
     uint32_t count = 0;
     for (uint32_t index = 0; config && index < config->count; index++)
         count += is_layout(&config->entries[index]);
     if (count == 0)
-        return;
+        return 0;
     tree->nodes = arena_push(arena, count * sizeof *tree->nodes);
     if (!tree->nodes)
-        return;
+        return 0;
     for (uint32_t index = 0; index < config->count; index++) {
         const ConfigEntry *entry = &config->entries[index];
-        if (!is_layout(entry))
+        if (!is_layout(entry) || (shipped_only && !entry->shipped))
             continue;
+        // A user line that replaces a shipped one (the same id) takes the shipped line's place among
+        // its siblings, so resizing the tab strip does not move it under the page.
+        const ConfigEntry *other = NULL;
+        for (uint32_t at = 0; !shipped_only && at < config->count && !other; at++) {
+            const ConfigEntry *candidate = &config->entries[at];
+            if (candidate->shipped != entry->shipped && is_layout(candidate) && candidate->tab == entry->tab)
+                other = candidate;
+        }
+        if (other && !entry->shipped)
+            continue;  // placed where the shipped line it replaces was
+        if (other)
+            entry = other;
         ConfigPanelLine line;
         char error[160];
         // Checked when the file was read; a failure here would be a bug in that check, and the
@@ -150,7 +270,9 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
         node->id = entry->tab;
         node->parent = line.parent;
         node->kind = line.kind;
+        node->shipped = entry->shipped;
         node->fraction = line.fraction;
+        node->pixels = line.pixels;
         node->tab = line.tab;
         node->source = line.source ? source_find(line.source, line.source_length) : -1;
         node->source_name = "";
@@ -165,11 +287,13 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
         node->first_child = -1;
         node->next_sibling = -1;
     }
+    if (tree->count == 0)
+        return 0;
     // Children in file order: each node is appended to its parent's list. A node whose parent is
     // missing, or is not a split, is left out (nil): it never gets a rect.
     int32_t *last_child = arena_push(arena, tree->count * sizeof *last_child);
     if (!last_child)
-        return;
+        return 0;
     for (uint32_t index = 0; index < tree->count; index++)
         last_child[index] = -1;
     for (uint32_t index = 0; index < tree->count; index++) {
@@ -192,18 +316,34 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
         last_child[parent] = (int32_t)index;
     }
     if (tree->root < 0)
-        return;
-    place(tree, tree->root, 0, 0, width, height, 0);
+        return 0;
+    claim(tree, tree->root, 0);
+    // The root takes the whole area whatever its size says: there is nothing beside it.
+    place(tree, tree->root, 0, 0, width, height, console_open, 0);
     for (uint32_t index = 0; index < tree->count; index++) {
-        PanelNode *node = &tree->nodes[index];
-        if (node->kind == PANEL_PAGE && node->width > 0 && node->height > 0) {
-            tree->page = (int32_t)index;
-            break;
-        }
+        const PanelNode *node = &tree->nodes[index];
+        if (node->kind == PANEL_VIEW && node->placed && node->width >= 1 && node->height >= 1)
+            tree->views++;
     }
-    // No page placed: the default layout. A bad hand edit never hides the page.
-    if (tree->page < 0)
-        tree->root = -1;
+    return tree->page >= 0 && tree->toolbar >= 0;
+}
+
+void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree)
+{
+    if (build_tree(config, arena, width, height, console_open, 0, tree))
+        return;
+    // Not usable as written: the shipped layout alone. The user's lines stay in the file (the
+    // shown tree says it fell back) for whoever fixes them.
+    if (build_tree(config, arena, width, height, console_open, 1, tree)) {
+        tree->fallback = 1;
+        return;
+    }
+    memset(tree, 0, sizeof *tree);
+    tree->root = -1;
+    tree->page = -1;
+    tree->tabs = -1;
+    tree->toolbar = -1;
+    tree->console = -1;
 }
 
 // ---- rows ------------------------------------------------------------------------------------------
@@ -258,15 +398,6 @@ static uint64_t hash_bytes(const char *bytes, size_t length)
     return hash;
 }
 
-static int has_layout(const ConfigTree *config)
-{
-    for (uint32_t index = 0; config && index < config->count; index++) {
-        if (is_layout(&config->entries[index]))
-            return 1;
-    }
-    return 0;
-}
-
 static void refresh(Browser *browser)
 {
     Arena *arena = browser->panel_frame;
@@ -275,14 +406,20 @@ static void refresh(Browser *browser)
     float width = browser->panel_area_width;
     float height = browser->panel_area_height;
     PanelTree tree;
-    panel_tree_from_config(browser->config, arena, width, height, &tree);
-    float page[4] = {0, 0, width, height};
-    if (tree.root >= 0) {
-        const PanelNode *node = &tree.nodes[tree.page];
-        page[0] = node->x;
-        page[1] = node->y;
-        page[2] = node->width;
-        page[3] = node->height;
+    panel_tree_from_config(browser->config, arena, width, height, browser->panel_console_shown, &tree);
+    // page, tabs, toolbar, console: x, y, width, height each; all zero when there is no tree (no
+    // config at all), which the skin reads as "use chrome_default_layout".
+    float rects[16];
+    memset(rects, 0, sizeof rects);
+    int32_t pieces[4] = {tree.page, tree.tabs, tree.toolbar, tree.console};
+    for (uint32_t piece = 0; tree.root >= 0 && piece < 4; piece++) {
+        if (pieces[piece] < 0)
+            continue;
+        const PanelNode *node = &tree.nodes[pieces[piece]];
+        rects[piece * 4 + 0] = node->x;
+        rects[piece * 4 + 1] = node->y;
+        rects[piece * 4 + 2] = node->width;
+        rects[piece * 4 + 3] = node->height;
     }
     PlatformPanel panels[PANEL_STATE_COUNT];
     uint64_t hashes[PANEL_STATE_COUNT];
@@ -290,7 +427,7 @@ static void refresh(Browser *browser)
     BrowserTab *active = browser_active(browser);
     for (uint32_t index = 0; tree.root >= 0 && index < tree.count && count < PANEL_STATE_COUNT; index++) {
         const PanelNode *node = &tree.nodes[index];
-        if (node->kind != PANEL_VIEW || node->width < 1 || node->height < 1)
+        if (node->kind != PANEL_VIEW || !node->placed || node->width < 1 || node->height < 1)
             continue;
         PanelState *state = panel_state(browser->panel_states, node->id, browser->panel_refreshes);
         uint32_t capacity = visible_rows(node);
@@ -328,10 +465,10 @@ static void refresh(Browser *browser)
     }
     // Sent only when something differs from what the skin already has: a quiet panel costs a
     // rebuild and a compare, never a repaint.
-    int changed = count != browser->panel_sent_count || memcmp(page, browser->panel_sent_page, sizeof page) != 0;
+    int changed = count != browser->panel_sent_count || memcmp(rects, browser->panel_sent_rects, sizeof rects) != 0;
     for (uint32_t index = 0; !changed && index < count; index++)
         changed = panels[index].id != browser->panel_sent_ids[index] || hashes[index] != browser->panel_sent_hashes[index];
-    browser->panels_shown = count > 0 || tree.root >= 0;
+    browser->panels_shown = count > 0;
     if (!changed)
         return;
     for (uint32_t index = 0; index < count; index++) {
@@ -339,12 +476,21 @@ static void refresh(Browser *browser)
         browser->panel_sent_hashes[index] = hashes[index];
     }
     browser->panel_sent_count = count;
-    memcpy(browser->panel_sent_page, page, sizeof page);
+    memcpy(browser->panel_sent_rects, rects, sizeof rects);
     PlatformPanels message;
-    message.page_x = page[0];
-    message.page_y = page[1];
-    message.page_width = page[2];
-    message.page_height = page[3];
+    memset(&message, 0, sizeof message);
+    message.laid_out = tree.root >= 0;
+    message.page_x = rects[0];
+    message.page_y = rects[1];
+    message.page_width = rects[2];
+    message.page_height = rects[3];
+    PlatformRect *chrome[3] = {&message.tabs, &message.toolbar, &message.console};
+    for (uint32_t piece = 0; piece < 3; piece++) {
+        chrome[piece]->x = rects[(piece + 1) * 4 + 0];
+        chrome[piece]->y = rects[(piece + 1) * 4 + 1];
+        chrome[piece]->width = rects[(piece + 1) * 4 + 2];
+        chrome[piece]->height = rects[(piece + 1) * 4 + 3];
+    }
     message.count = count;
     message.panels = panels;
     browser->counters.platform_calls++;
@@ -355,29 +501,33 @@ int64_t panels_run(Browser *browser)
 {
     if (browser->panel_area_width <= 0 || browser->panel_area_height <= 0 || !browser->platform.panels)
         return -1;
-    int layout = has_layout(browser->config);
-    // The default view: no layout lines and nothing on screen to take back. Nothing runs, and a
-    // chrome change (which marks panels dirty) costs this compare.
-    if (!layout && !browser->panels_shown) {
+    // No view on screen: the rects only move when the area, the console or the layout lines do
+    // (panels_layout_dirty). A chrome change (a load's progress, a tab switch) marks panels dirty
+    // for the views' sake and here costs this compare, not a tree: the page load path pays
+    // nothing for the chrome being panels.
+    if (!browser->panels_shown && !browser->panels_layout_dirty) {
         browser->panels_dirty = 0;
         return -1;
     }
     int64_t now = browser_now(browser);
-    if (!browser->panels_dirty && now < browser->panel_next_ms)
+    if (!browser->panels_dirty && !browser->panels_layout_dirty && now < browser->panel_next_ms)
         return browser->panel_next_ms - now;
     browser->panels_dirty = 0;
+    browser->panels_layout_dirty = 0;
     refresh(browser);
     browser->panel_next_ms = now + PANEL_REFRESH_MS;
-    return layout ? PANEL_REFRESH_MS : -1;
+    return browser->panels_shown ? PANEL_REFRESH_MS : -1;
 }
 
-void panels_area(Browser *browser, float width, float height)
+void panels_area(Browser *browser, float width, float height, int console_shown)
 {
-    if (width == browser->panel_area_width && height == browser->panel_area_height)
+    if (width == browser->panel_area_width && height == browser->panel_area_height && console_shown == browser->panel_console_shown)
         return;
     browser->panel_area_width = width;
     browser->panel_area_height = height;
+    browser->panel_console_shown = (uint8_t)console_shown;
     browser->panels_dirty = 1;
+    browser->panels_layout_dirty = 1;
 }
 
 // ---- input -----------------------------------------------------------------------------------------
@@ -391,7 +541,7 @@ void panels_input(Browser *browser, const PanelInput *input)
     Arena *arena = browser->panel_frame;
     arena_reset(arena);
     PanelTree tree;
-    panel_tree_from_config(browser->config, arena, browser->panel_area_width, browser->panel_area_height, &tree);
+    panel_tree_from_config(browser->config, arena, browser->panel_area_width, browser->panel_area_height, browser->panel_console_shown, &tree);
     int32_t index = tree.root >= 0 ? node_index(&tree, input->panel) : -1;
     if (index < 0 || tree.nodes[index].kind != PANEL_VIEW)
         return;
@@ -454,39 +604,63 @@ uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *er
     Arena *arena = browser->panel_frame;
     arena_reset(arena);
     PanelTree tree;
-    panel_tree_from_config(browser->config, arena, 1000, 1000, &tree);
-    uint32_t next = panel_largest_id(browser->config) + 1;
+    panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
     char value[200];
+    char size[48];
     int failed = 0;
-    if (tree.root < 0) {
-        // The first panel: the page on the left, the panel column on the right. Layout lines that
-        // made no tree (a hand edit with no page) are replaced.
-        for (uint32_t index = 0; index < tree.count; index++)
-            failed |= layout_edit(browser, tree.nodes[index].id, NULL, 1) != 0;
-        uint32_t root = next;
-        failed |= layout_edit(browser, root, "0 split-x 1", 0) != 0;
-        snprintf(value, sizeof value, "%u page 0.68", root);
-        failed |= layout_edit(browser, root + 1, value, 0) != 0;
-        snprintf(value, sizeof value, "%u view 0.32 %s %s", root, source, tab_word);
-        failed |= layout_edit(browser, root + 2, value, 0) != 0;
+    if (tree.fallback) {
+        // The user's lines made no usable tree (a hand edit with no page or no toolbar): they are
+        // replaced, and the panel goes into the shipped layout.
+        for (uint32_t index = 0; browser->config && index < browser->config->count; index++) {
+            const ConfigEntry *entry = &browser->config->entries[index];
+            if (is_layout(entry) && !entry->shipped) {
+                if (layout_edit(browser, entry->tab, NULL, 1) != 0) {
+                    snprintf(error, error_capacity, "the layout could not be written");
+                    return 0;
+                }
+                index = (uint32_t)-1;  // the edit made a new tree: start over on it
+            }
+        }
+        arena_reset(arena);
+        panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
+    }
+    if (tree.root < 0 || tree.page < 0) {
+        snprintf(error, error_capacity, "there is no layout to add a panel to");
+        return 0;
+    }
+    uint32_t next = panel_largest_id(browser->config) + 1;
+    int32_t newest = newest_view(&tree);
+    if (newest < 0) {
+        // The first view: the page's place becomes a split, the page on the left and the panel
+        // column on the right. The split keeps the page's id, parent and size, so closing the
+        // last view can put the page line back as it was.
+        const PanelNode *page = &tree.nodes[tree.page];
+        uint32_t split = page->id;
+        panel_size_text(page, size, sizeof size);
+        snprintf(value, sizeof value, "%u split-x %s", page->parent, size);
+        failed |= layout_edit(browser, split, value, 0) != 0;
+        snprintf(value, sizeof value, "%u page 0.68", split);
+        failed |= layout_edit(browser, next, value, 0) != 0;
+        snprintf(value, sizeof value, "%u view 0.32 %s %s", split, source, tab_word);
+        failed |= layout_edit(browser, next + 1, value, 0) != 0;
         if (failed) {
             snprintf(error, error_capacity, "the layout could not be written");
             return 0;
         }
-        return root + 2;
+        return next + 1;
     }
-    int32_t newest = newest_view(&tree);
-    int32_t parent = newest >= 0 ? node_index(&tree, tree.nodes[newest].parent) : tree.root;
+    int32_t parent = node_index(&tree, tree.nodes[newest].parent);
     if (parent < 0)
         parent = tree.root;
     const PanelNode *column = &tree.nodes[parent];
     uint32_t id = next;
-    if (newest >= 0 && column->kind == PANEL_SPLIT_X) {
+    if (column->kind == PANEL_SPLIT_X) {
         // The view sits straight beside the page: put a column (split-y) in its place, holding
         // it and the new one.
         const PanelNode *old = &tree.nodes[newest];
         uint32_t split = next;
-        snprintf(value, sizeof value, "%u split-y %g", column->id, old->fraction);
+        panel_size_text(old, size, sizeof size);
+        snprintf(value, sizeof value, "%u split-y %s", column->id, size);
         failed |= layout_edit(browser, split, value, 0) != 0;
         snprintf(value, sizeof value, "%u view 0.5 %s %s", split, old->source_name, old->tab ? "" : "active");
         if (old->tab)
@@ -495,10 +669,10 @@ uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *er
         id = split + 1;
         snprintf(value, sizeof value, "%u view 0.5 %s %s", split, source, tab_word);
     } else {
-        // Another row in the column (or a split someone wrote by hand): the same share as the
+        // Another row in the column (or a split someone wrote by hand): the same size as the
         // newest sibling, so the column divides evenly.
-        float fraction = newest >= 0 ? tree.nodes[newest].fraction : 0.3f;
-        snprintf(value, sizeof value, "%u view %g %s %s", column->id, fraction, source, tab_word);
+        panel_size_text(&tree.nodes[newest], size, sizeof size);
+        snprintf(value, sizeof value, "%u view %s %s %s", column->id, size, source, tab_word);
     }
     failed |= layout_edit(browser, id, value, 0) != 0;
     if (failed) {
@@ -513,42 +687,52 @@ int panels_close(Browser *browser, uint32_t id)
     Arena *arena = browser->panel_frame;
     arena_reset(arena);
     PanelTree tree;
-    panel_tree_from_config(browser->config, arena, 1000, 1000, &tree);
+    panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
     int32_t index = id ? node_index(&tree, id) : newest_view(&tree);
     if (index < 0 || tree.nodes[index].kind != PANEL_VIEW)
         return -1;
-    uint32_t closing = tree.nodes[index].id;
-    uint32_t views = 0;
-    for (uint32_t at = 0; at < tree.count; at++)
-        views += tree.nodes[at].kind == PANEL_VIEW;
-    if (views <= 1) {
-        // The last view: every layout line goes, and the page fills the area again (the default).
-        for (uint32_t at = 0; at < tree.count; at++)
-            layout_edit(browser, tree.nodes[at].id, NULL, 1);
-        return 0;
-    }
-    layout_edit(browser, closing, NULL, 1);
-    // A column left with one view gives its place to that view.
+    layout_edit(browser, tree.nodes[index].id, NULL, 1);
+    // A split left with one child gives its place to that child: a column left with one view
+    // becomes that view (which keeps its id, so its scroll and expansion stay), and the split
+    // panel.add made around the page becomes the page again under the split's id, which puts
+    // the shipped page line back when it was that.
     int32_t parent = node_index(&tree, tree.nodes[index].parent);
-    if (parent >= 0 && parent != tree.root) {
-        int32_t only = -1;
-        uint32_t left = 0;
-        for (int32_t child = tree.nodes[parent].first_child; child >= 0; child = tree.nodes[child].next_sibling) {
-            if (child == index)
-                continue;
-            left++;
-            only = child;
+    if (parent < 0 || parent == tree.root)
+        return 0;
+    int32_t only = -1;
+    uint32_t left = 0;
+    for (int32_t child = tree.nodes[parent].first_child; child >= 0; child = tree.nodes[child].next_sibling) {
+        if (child == index)
+            continue;
+        left++;
+        only = child;
+    }
+    if (left != 1)
+        return 0;
+    const PanelNode *split = &tree.nodes[parent];
+    const PanelNode *child = &tree.nodes[only];
+    char size[48];
+    char value[200];
+    panel_size_text(split, size, sizeof size);
+    if (child->kind == PANEL_VIEW) {
+        if (child->tab)
+            snprintf(value, sizeof value, "%u view %s %s %u", split->parent, size, child->source_name, child->tab);
+        else
+            snprintf(value, sizeof value, "%u view %s %s active", split->parent, size, child->source_name);
+        layout_edit(browser, child->id, value, 0);
+        layout_edit(browser, split->id, NULL, 1);
+    } else if (child->kind == PANEL_PAGE) {
+        snprintf(value, sizeof value, "%u page %s", split->parent, size);
+        layout_edit(browser, child->id, NULL, 1);
+        // When that is exactly the shipped line for the split's id, the user's line goes instead:
+        // add + close leaves config.txt as it was, not holding a copy of a default.
+        int shipped_same = 0;
+        for (uint32_t at = 0; browser->config && at < browser->config->count; at++) {
+            const ConfigEntry *entry = &browser->config->entries[at];
+            if (entry->shipped && is_layout(entry) && entry->tab == split->id && strcmp(entry->value, value) == 0)
+                shipped_same = 1;
         }
-        if (left == 1 && tree.nodes[only].kind == PANEL_VIEW) {
-            const PanelNode *view = &tree.nodes[only];
-            char value[200];
-            if (view->tab)
-                snprintf(value, sizeof value, "%u view %g %s %u", tree.nodes[parent].parent, tree.nodes[parent].fraction, view->source_name, view->tab);
-            else
-                snprintf(value, sizeof value, "%u view %g %s active", tree.nodes[parent].parent, tree.nodes[parent].fraction, view->source_name);
-            layout_edit(browser, view->id, value, 0);
-            layout_edit(browser, tree.nodes[parent].id, NULL, 1);
-        }
+        layout_edit(browser, split->id, shipped_same ? NULL : value, shipped_same);
     }
     return 0;
 }

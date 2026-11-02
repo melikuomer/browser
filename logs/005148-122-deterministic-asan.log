@@ -1,0 +1,6 @@
+PASS flush_returns_when_paused_mid_job
+suite script_cache: passed 27 failed 0 skipped 0
+PASS flush_returns_when_paused_mid_job
+suite script_cache: passed 27 failed 0 skipped 0
+PASS flush_returns_when_paused_mid_job
+suite script_cache: passed 27 failed 0 skipped 0

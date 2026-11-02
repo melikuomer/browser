@@ -1,0 +1,8 @@
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 155 ms)
+diag api loaded
+diag rendered cf-chl-widget-6r9ni
+diag spy on 65
+Uncaught RangeError: Maximum call stack size exceeded
+    at get (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:101)
+    at get (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/6r9ni/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:262) (x9)
+  [presents] 3, 3 fetches

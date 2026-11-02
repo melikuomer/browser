@@ -1,0 +1,29 @@
+==== https://www.sahibinden.com/ -> https://www.sahibinden.com/ (harness, load 192 ms)
+  [1018 ms] queued
+  [2017 ms] already
+  [3016 ms] already
+diag api loaded
+diag rendered cf-chl-widget-wgvbx
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"init","mode":"managed","nextRcV":"CuzkXHakba-X00apjhDogne_mw6ofx6VJ3meGnPe3PE9ED0NWBteKMGojE6DXG2hDglBu1eL4ZkT5wVfutmoV0FTSRueShU"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"requestExtraParams"}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"translationInit","displayLanguage":"en-us","displayRtl":false,"translationData":{"turnstile_iframe_alt":"Widget containing a Cloudflare security challenge"}}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":1}
+Uncaught TypeError
+    at Oc (<input>:1:36)
+Uncaught TypeError: cannot read property 'x' of null
+    at native (<input>:1:79)
+Uncaught TypeError: not a DOM node
+    at get title (native)
+    at call (native)
+    at hostGetter (<input>:1:188)
+Uncaught TypeError: not a DOM node
+    at appendChild (native)
+    at apply (native)
+    at <anonymous> (prelude.js:2926:45)
+    at call (native)
+    at hostMethod (<input>:1:262)
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":2}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":3}
+diag msg https://challenges.cloudflare.com {"source":"cloudflare-challenge","widgetId":"wgvbx","event":"food","seq":4}
+  [presents] 4, 6 fetches
+  [end] already
