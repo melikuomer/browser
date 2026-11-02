@@ -45,9 +45,11 @@
 //           video_frame's key), u32 natural width, u32 natural height (0: unknown), u32 flags (0:
 //           object-fit contain). 36 bytes. The skin draws the surface's newest frame letterboxed
 //           on black, or puts a native video view over the rect (#89).
-// BORDER and OPACITY are drawn by raster.c (the Windows skin's painter) but layout.c does not
-// emit them yet: DisplayList.java throws on a kind it does not know, so emitting them waits
-// until the phone's painter learns them too. Today borders arrive as four filled RECTs.
+// BORDER is drawn by raster.c (the desktop skins' painter) but layout.c does not emit it yet:
+// DisplayList.java throws on a kind it does not know, so emitting it waits until the phone's
+// painter learns it too. Today borders arrive as four filled RECTs. OPACITY is emitted since
+// #110 (paint_reorder writes the group around a box with 0 < opacity < 1) and both painters
+// draw it: raster.c as a layer, PageView.java with saveLayerAlpha.
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -133,7 +135,7 @@ enum {
     DISPLAY_PATTERN = 8,    // a tiled image (see above), 48 bytes
     DISPLAY_PATH = 9,       // an SVG shape (see above), 32 bytes + 4 per float
     DISPLAY_BORDER = 10,    // styled, rounded border (see above), 88 bytes; not emitted yet
-    DISPLAY_OPACITY = 11,   // u32 alpha: a group starts; not emitted yet
+    DISPLAY_OPACITY = 11,   // u32 alpha: a group starts (#110: written by paint_reorder)
     DISPLAY_OPACITY_END = 12,  // u32 0: the innermost group ends
     DISPLAY_VIDEO = 13,     // a video surface (see above), 36 bytes
 };

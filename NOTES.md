@@ -3448,3 +3448,27 @@ window as the panel area and draw each piece where the core put it.
   Accepted: it is chrome, once per paint, and the page's load, layout and raster code is unchanged by step B (the
   layout.c/raster.c/browser_load paths are not in the diff; the page-load bench posts no panel area, so panels_run
   returns before any of the new code). The cost of a whole paint was not measured here.
+## #110: half-transparent boxes: CSS group opacity
+
+What CSS says (CSS Color 4, "opacity"): an element with opacity < 1 is a stacking context, rendered with its
+descendants into an offscreen image as a whole and composited with that alpha; children that overlap inside it do not
+darken each other. #99 dropped opacity 0; 0 < opacity < 1 painted solid because layout never wrote OPACITY.
+
+- Where the group goes: around the stacking context's paint, as paint_reorder writes it (layout.c paint_segment). The
+  context already holds everything CSS puts in the group (its own background and borders, negative z-index children,
+  the flow, positioned descendants), in paint order. The group opens inside the clips the segment paints in and
+  closes before they are unwound, and it wraps the context's own clip push and pop, so groups and clips nest in
+  both painters. A deferred (absolute, fixed) context gets it after its ancestors' clips are popped, same place.
+- How: PaintSegment.alpha (paint_segment_open: 255 for opacity >= 1, round(opacity x 255) otherwise); paint_segment
+  adds two pieces the pass writes itself (PAINT_OPACITY_BASE + alpha, PAINT_OPACITY_END; the CLIP_POP written again
+  was already one such piece) and counts them as inserted items. No new walk over the list: a page with no
+  translucent box writes no piece and its list is moved exactly as before.
+- Kept: opacity 0 drops the drawing ops (#99, PaintSegment.transparent), and no group is opened inside such a context.
+  A box with a CSS animation paints opaque (no group), as the opacity-0 rule already let it: animations do not run
+  here and pages fade content in from a low opacity to 1; a 0.2 snapshot of a fade-in is the wrong picture to keep.
+- Painters: raster.c already drew groups (begin_group: a layer the size of the clip; desktop skins). Android:
+  DisplayList.java parses kinds 11 and 12; PageView.onDraw opens canvas.saveLayerAlpha(null, alpha) and restores at
+  OPACITY_END. tests/Screenshot.java (the Java2D reference the WPT runner and raster_diff use) draws a transparent
+  layer per group and composites it with AlphaComposite.
+- Not modelled: the group's layer is the clip's size (raster.c) or the canvas's (Android), not the box's bounds: a
+  page with many translucent boxes pays a full-viewport layer each. Not measured on a phone.

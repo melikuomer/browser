@@ -118,8 +118,12 @@ public final class WptRunner {
 
     static BufferedImage snapshot(String url) throws Exception {
         int tab = open(url);
-        // reftest-wait: the test removes the class from the root when it is ready.
-        HostSkin.waitUntil(browser, "!document.documentElement.classList.contains('reftest-wait')", 2000, 4);
+        // reftest-wait: the test removes the class from the root when it is ready. test-wait too
+        // (#110: css/compositing/root-element-opacity-change.html changes opacity after two
+        // frames and marks the wait with it); whether wptrunner honours it for reftests was not
+        // checked, and waiting for a class that is never there costs one check.
+        HostSkin.waitUntil(browser,
+                "!document.documentElement.classList.contains('reftest-wait') && !document.documentElement.classList.contains('test-wait')", 2000, 4);
         // The m18 runner loaded every image synchronously before drawing: wait for them here.
         HostSkin.waitQuiet(browser, Browser.BUSY_IMAGES | Browser.BUSY_FRAMES | Browser.BUSY_LAYOUT, 3000);
         debugConsole(tab);

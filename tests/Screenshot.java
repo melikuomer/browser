@@ -256,9 +256,35 @@ public final class Screenshot {
         graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
         graphics.scale(factor, factor);
         ArrayDeque<Shape> clips = new ArrayDeque<>();
+        // #110: an OPACITY group draws into a transparent layer of the image's size with the same
+        // transform and clip; OPACITY_END composites it at the group's alpha onto what was under.
+        ArrayDeque<Graphics2D> outer = new ArrayDeque<>();
+        ArrayDeque<BufferedImage> layers = new ArrayDeque<>();
+        ArrayDeque<Integer> alphas = new ArrayDeque<>();
         for (int index = 0; index < list.count; index++) {
             int kind = list.kinds[index];
-            if (kind == DisplayList.CLIP_PUSH) {
+            if (kind == DisplayList.OPACITY) {
+                BufferedImage layer = new BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D inner = layer.createGraphics();
+                inner.setRenderingHints(graphics.getRenderingHints());
+                inner.setTransform(graphics.getTransform());
+                inner.setClip(graphics.getClip());
+                outer.push(graphics);
+                layers.push(layer);
+                alphas.push(list.flags[index]);
+                graphics = inner;
+            } else if (kind == DisplayList.OPACITY_END && !outer.isEmpty()) {
+                graphics.dispose();
+                graphics = outer.pop();
+                BufferedImage layer = layers.pop();
+                java.awt.Composite composite = graphics.getComposite();
+                AffineTransform transform = graphics.getTransform();
+                graphics.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alphas.pop() / 255f));
+                graphics.setTransform(new AffineTransform());
+                graphics.drawImage(layer, 0, 0, null);
+                graphics.setTransform(transform);
+                graphics.setComposite(composite);
+            } else if (kind == DisplayList.CLIP_PUSH) {
                 clips.push(graphics.getClip() == null ? new java.awt.Rectangle(0, 0, pageWidth, height) : graphics.getClip());
                 graphics.clip(snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor));
             } else if (kind == DisplayList.CLIP_POP) {
@@ -374,6 +400,14 @@ public final class Screenshot {
                 }
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
+        }
+        // A list cut short leaves groups open: they still land on the image.
+        while (!outer.isEmpty()) {
+            graphics.dispose();
+            graphics = outer.pop();
+            graphics.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, alphas.pop() / 255f));
+            graphics.setTransform(new AffineTransform());
+            graphics.drawImage(layers.pop(), 0, 0, null);
         }
         graphics.dispose();
         return image;

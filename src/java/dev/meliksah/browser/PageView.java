@@ -350,6 +350,13 @@ final class PageView extends View {
                         snap(current.y[index] + current.height[index]));
             } else if (kind == DisplayList.CLIP_POP) {
                 canvas.restore();
+            } else if (kind == DisplayList.OPACITY) {
+                // One offscreen layer per group, composited at its alpha on restore: children
+                // that overlap inside it do not darken each other. Clips and the fixed layer
+                // nest inside it (layout writes the group around the whole box).
+                canvas.saveLayerAlpha(null, current.flags[index]);
+            } else if (kind == DisplayList.OPACITY_END) {
+                canvas.restore();
             } else if (kind == DisplayList.PATTERN) {
                 float areaTop = current.y[index];
                 float areaBottom = areaTop + current.height[index];

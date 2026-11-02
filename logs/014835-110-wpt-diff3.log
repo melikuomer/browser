@@ -1,0 +1,8 @@
+| directory | tests passed before | after | subtests passed before | after |
+|---|---:|---:|---:|---:|
+| css/compositing | 12 | 11 | 9 | 9 |
+| css/css-color | 126 | 126 | 1342 | 1342 |
+| **total** | 138 | 137 | 1351 | 1351 |
+
+newly passing: 0, newly failing: 1
+  newly failing: /css/compositing/mix-blend-mode/mix-blend-mode-video.html

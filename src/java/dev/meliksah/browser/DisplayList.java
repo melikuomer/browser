@@ -35,6 +35,10 @@ final class DisplayList {
     // fontSize the ordinal into the video arrays below. PageView draws it black until the surface
     // has a picture (a poster, when there is one, arrives as an IMAGE instead), then leaves the
     // picture's rectangle transparent over the TextureView the shell put under it (#91).
+    // #110: what follows, up to the matching OPACITY_END, is one group composited at alpha
+    // (flags, 0..255): CSS opacity on a box.
+    static final int OPACITY = 11;
+    static final int OPACITY_END = 12;
     static final int VIDEO = 13;
     static final int PATH_EVENODD = 1;
     static final int PATH_MOVE = 0;
@@ -226,7 +230,7 @@ final class DisplayList {
                 list.pathExtent[ordinal * 2 + 1] = extentBottom == -Float.MAX_VALUE ? 0 : extentBottom;
                 list.pathDataUsed += floatCount;
                 list.fontSize[index] = ordinal;
-            } else if (kind == CLIP_POP || kind == LAYER) {
+            } else if (kind == CLIP_POP || kind == LAYER || kind == OPACITY || kind == OPACITY_END) {
                 list.flags[index] = buffer.getInt();
                 if (kind == LAYER) {
                     fixed = list.flags[index] == LAYER_FIXED;
