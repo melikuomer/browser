@@ -6979,3 +6979,13 @@
   clang "passed 292 failed 0 skipped 0" [logs/001557-110-clang-layout-leakfix.log]. TSan not run: no thread code changed.
 - A/B stays the 2026-10-30 one (base 1d270a7, all within noise); main's merge does not touch the paint path.
 - Committed. Base worktree layout-base110 removed.
+- #142 2026-11-03: main fast-forwarded 5cede0b -> layout 5f499ae (#110 group opacity; the branch held main already). Gate on that
+  tree (worktree browser-wt/merge142): host suites, clang 22.1.8 [logs/003612-142-suites.log]: "suites failed 1" — linux_smoke
+  26/4/0 (input_url, input_select_all_copy, input_select_word, input_copy: timing, under load); linux_smoke alone on 5f499ae then
+  29/1, 30/0, 30/0 and on main 5cede0b 30/0 x3 [logs/0136*-142-linux-smoke-*.log, logs/014*-142-linux-smoke-merge14*-*.log]: a flake,
+  not a regression; full suites re-run [logs/014236-142-suites-rerun.log]: "suites failed 0", layout 292/0/0, raster 116/0/0,
+  raster_diff 6/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)",
+  html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan, gcc 14.2.0 [logs/003612-142-asan.log]: "suites failed 0", exit 0,
+  "runtime error" 0, the one SEGV is test_error_log.c:140 test_crash_child (deliberate); the first full ASan run on #110's final
+  tree. Speedometer [logs/003612-142-speedometer.log]: 20 done true, 20 no error. Layout A/B not redone (no paint-path conflict:
+  a fast-forward). No release build, nothing published.
