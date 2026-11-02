@@ -1,0 +1,21 @@
+1280x800: 5 screens
+640x480: 5 screens
+333x211: 5 screens
+1280x800: 5 screens
+640x480: 5 screens
+333x211: 5 screens
+same 1280x800-console.png
+DIFF 1280x800-palette.png
+same 1280x800-select.png
+same 1280x800-tabs.png
+same 1280x800-url-focus.png
+same 333x211-console.png
+DIFF 333x211-palette.png
+same 333x211-select.png
+same 333x211-tabs.png
+same 333x211-url-focus.png
+same 640x480-console.png
+DIFF 640x480-palette.png
+same 640x480-select.png
+same 640x480-tabs.png
+same 640x480-url-focus.png

@@ -500,7 +500,8 @@ static void list_unclip(ListOut *out)
 #define PANEL_VALUE_COLUMN 0.42f
 #define PANEL_INDENT 12.0f
 
-const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *title, size_t *length)
+const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *const *titles, uint32_t title_count,
+                             uint32_t shown, int focused, size_t *length)
 {
     ListOut out = {arena, NULL, 0, 0, 0, 0};
     list_u32(&out, DISPLAY_LIST_MAGIC);
@@ -510,12 +511,21 @@ const char *table_write_list(const RowSink *sink, Arena *arena, float width, flo
     // The panel's frame: a header with its name and a close mark, a light body, a left rule
     // that parts it from what is beside it.
     list_rect(&out, 0, 0, width, height, 0xFFFFFFFFu);
-    list_rect(&out, 0, 0, width, PANEL_HEADER_HEIGHT, 0xFFF1F3F4u);
+    list_rect(&out, 0, 0, width, PANEL_HEADER_HEIGHT, focused ? 0xFFD3E3FDu : 0xFFF1F3F4u);
     list_rect(&out, 0, PANEL_HEADER_HEIGHT - 1, width, 1, 0xFFDADCE0u);
     list_rect(&out, 0, 0, 1, height, 0xFFDADCE0u);
-    list_clip(&out, 0, 0, width - 20, PANEL_HEADER_HEIGHT);
-    list_text(&out, 8, 15, TEXT_BOLD, 0xFF202124u, title, strlen(title));
-    list_unclip(&out);
+    // A stack's tabs share the header in equal cells: panels.c maps a click's x to a cell with
+    // the same division, so what is drawn is what is hit.
+    float cell = title_count > 1 ? (width - 20) / (float)title_count : width - 20;
+    for (uint32_t index = 0; index < title_count; index++) {
+        float x = cell * (float)index;
+        if (title_count > 1 && index == shown)
+            list_rect(&out, x + 1, 2, cell - 2, PANEL_HEADER_HEIGHT - 3, 0xFFFFFFFFu);
+        list_clip(&out, x, 0, cell, PANEL_HEADER_HEIGHT);
+        uint32_t color = title_count > 1 && index != shown ? 0xFF5F6368u : 0xFF202124u;
+        list_text(&out, x + 8, 15, title_count > 1 && index != shown ? 0 : TEXT_BOLD, color, titles[index], strlen(titles[index]));
+        list_unclip(&out);
+    }
     list_text(&out, width - 16, 16, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
     float value_x = width * PANEL_VALUE_COLUMN;
     if (value_x < 90)

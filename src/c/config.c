@@ -30,7 +30,7 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
-                       "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console, size, and a view's source and tab"},
+                       "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
 };
 
 int config_key_find(const char *name, size_t length)
@@ -220,8 +220,10 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, 
         line->kind = CONFIG_PANEL_TOOLBAR;
     else if (word_length == 7 && memcmp(word, "console", 7) == 0)
         line->kind = CONFIG_PANEL_CONSOLE;
+    else if (word_length == 5 && memcmp(word, "stack", 5) == 0)
+        line->kind = CONFIG_PANEL_STACK;
     else {
-        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page, view, tabs, toolbar or console",
+        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page, view, tabs, toolbar, console or stack",
                  (int)(word_length > 20 ? 20 : word_length), word);
         return -1;
     }
@@ -259,6 +261,18 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, 
         return -1;
     }
     word_length = next_word(value, length, &at, &word);
+    if (line->kind == CONFIG_PANEL_STACK && word_length) {
+        // The shown child's id. Whether it is a child is the tree's business (the first one is
+        // shown otherwise), as with every other id here.
+        end = NULL;
+        unsigned long shown = word_length < 11 ? strtoul(word, &end, 10) : 0;
+        if (shown == 0 || shown > UINT32_MAX || end != word + word_length || next_word(value, length, &at, &word)) {
+            snprintf(error, error_capacity, "layout: a stack names only the panel id it shows");
+            return -1;
+        }
+        line->tab = (uint32_t)shown;
+        return 0;
+    }
     if (line->kind != CONFIG_PANEL_VIEW) {
         if (word_length) {
             snprintf(error, error_capacity, "layout: only a view names a source");

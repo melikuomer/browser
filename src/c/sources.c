@@ -1366,7 +1366,7 @@ static void source_config(RowSink *sink, const SourceContext *context)
         for (int key = 0; key < CONFIG_KEY_COUNT; key++) {
             const ConfigKey *row = &config_keys[key];
             if (!(row->scopes & (CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_SITE | CONFIG_SCOPE_TAB)))
-                continue;  // layout lines are panels', listed by browser.panels' rows
+                continue;  // layout lines: the "layout" group below
             if (!matches_filter(filter, row->name) && !matches_filter(filter, row->description))
                 continue;
             const ConfigEntry *entry = config_resolve(tree, (ConfigKeyId)key, tab_id, site);
@@ -1411,6 +1411,47 @@ static void source_config(RowSink *sink, const SourceContext *context)
         }
     }
     row_close(sink);
+
+    // #106: the panel layout in effect, a line per panel as config.txt writes it, and where each
+    // came from. Read only here: the panel.* commands edit it (and panel.reset puts it back).
+    if (matches_filter(filter, "layout") || matches_filter(filter, "panel")) {
+        PanelTree layout;
+        panel_tree_from_config(tree, context->scratch, 1000, 1000, 1, &layout);
+        const char *mode = layout.root < 0 ? "none (no layout lines)" : layout.user_only ? "yours (config.txt), whole"
+                           : layout.fallback                         ? "the default: config.txt's lines could not be used"
+                                                                     : "the default, with your lines in their places";
+        if (row_open(sink, ROW_TEXT, ROW_OPEN_BY_DEFAULT, "layout", "%s", mode)) {
+            for (uint32_t index = 0; index < tree->count; index++) {
+                const ConfigEntry *entry = &tree->entries[index];
+                if (entry->key != CONFIG_LAYOUT || entry->scope != CONFIG_SCOPE_PANEL)
+                    continue;
+                int shadowed = 0;
+                if (entry->shipped) {
+                    // A shipped line is in effect unless the user's lines are, whole, or one of them has its id.
+                    shadowed = layout.user_only && !layout.fallback;
+                    for (uint32_t other = 0; other < tree->count && !shadowed && !layout.fallback; other++) {
+                        const ConfigEntry *candidate = &tree->entries[other];
+                        shadowed = !candidate->shipped && candidate->key == CONFIG_LAYOUT && candidate->scope == CONFIG_SCOPE_PANEL &&
+                                   candidate->tab == entry->tab;
+                    }
+                } else {
+                    shadowed = layout.fallback;
+                }
+                row_leaf_named(sink, shadowed ? ROW_NOTE : ROW_CODE, 0, entry->value, "panel %u%s", entry->tab,
+                               entry->shipped ? (shadowed ? " (shipped, not in effect)" : " (shipped)") : shadowed ? " (yours, not used)" : " (yours)");
+            }
+            // What the lines say that the tree could not use (about:log has it too).
+            size_t at = 0;
+            while (at < layout.problems_length) {
+                const char *line = layout.problems + at;
+                const char *end = memchr(line, '\n', layout.problems_length - at);
+                size_t length = end ? (size_t)(end - line) : layout.problems_length - at;
+                row_leaf_named(sink, ROW_GONE, 0, NULL, "%.*s", (int)length, line);
+                at += length + 1;
+            }
+        }
+        row_close(sink);
+    }
 
     // Every site and tab entry, grouped by site, then by tab. Site entries (user and shipped)
     // by host, then the key table's order, the user's before the shipped: an insertion sort over

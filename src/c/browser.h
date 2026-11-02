@@ -166,7 +166,7 @@ enum {
     PALETTE_COMMANDS = 1,
     PALETTE_PAGES = 2,
 };
-#define BROWSER_PALETTE_LIMIT 48
+#define BROWSER_PALETTE_LIMIT 64  // every command fits (#106 brought the table to 56 rows)
 
 typedef struct BrowserPaletteEntry {
     uint32_t command;   // index into browser_commands

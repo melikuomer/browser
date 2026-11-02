@@ -269,6 +269,14 @@ void chrome_default_layout(float width, float height, int console_open, ChromeLa
     // The order of the operations is panels.c place()'s for the shipped lines: the console's
     // share first (0.4 of the window, floored at 140), the column is what is left, and the page
     // is the column minus the two fixed bars. Equal floats, so equal pixels.
+    // #106's fields: no ids, no other page, no seam (the arrays are read only up to the counts;
+    // not a memset of the ~1.1 KB, which a skin pays per paint until the core answers).
+    layout->page_id = 0;
+    layout->toolbar_id = 0;
+    layout->console_id = 0;
+    layout->focus = 0;
+    layout->other_count = 0;
+    layout->seam_count = 0;
     float console = 0;
     if (console_open) {
         console = 0.4f / (0.6f + 0.4f) * height;
@@ -285,6 +293,64 @@ void chrome_default_layout(float width, float height, int console_open, ChromeLa
     layout->toolbar = (ChromeRect){0, tabs, width, toolbar};
     layout->page = (ChromeRect){0, tabs + toolbar, width, page > 0 ? page : 0};
     layout->console = (ChromeRect){0, column, width, console};
+}
+
+void chrome_layout_from_panels(ChromeLayout *layout, const PlatformPanels *panels)
+{
+    memset(layout, 0, sizeof *layout);
+    layout->page = (ChromeRect){panels->page_x, panels->page_y, panels->page_width, panels->page_height};
+    layout->tabs = (ChromeRect){panels->tabs.x, panels->tabs.y, panels->tabs.width, panels->tabs.height};
+    layout->toolbar = (ChromeRect){panels->toolbar.x, panels->toolbar.y, panels->toolbar.width, panels->toolbar.height};
+    layout->console = (ChromeRect){panels->console.x, panels->console.y, panels->console.width, panels->console.height};
+    layout->page_id = panels->page_id;
+    layout->toolbar_id = panels->toolbar_id;
+    layout->console_id = panels->console_id;
+    layout->focus = panels->focus;
+    for (uint32_t index = 0; index < panels->other_count && layout->other_count < CHROME_OTHER_PAGES; index++) {
+        const PlatformPage *page = &panels->others[index];
+        ChromeOtherPage *other = &layout->others[layout->other_count++];
+        other->page = (ChromeRect){page->page.x, page->page.y, page->page.width, page->page.height};
+        other->toolbar = (ChromeRect){page->toolbar.x, page->toolbar.y, page->toolbar.width, page->toolbar.height};
+        other->page_id = page->page_id;
+        other->tab = page->tab;
+    }
+    for (uint32_t index = 0; index < panels->seam_count && layout->seam_count < CHROME_SEAMS; index++) {
+        const PlatformSeam *seam = &panels->seams[index];
+        ChromeSeam *copy = &layout->seams[layout->seam_count++];
+        copy->band = (ChromeRect){seam->x, seam->y, seam->width, seam->height};
+        copy->split = seam->split;
+        copy->before = seam->before;
+        copy->vertical = seam->vertical;
+    }
+}
+
+int chrome_apply_focus(ChromeView *view, const ChromeLayout *layout, const ChromeShown *shown)
+{
+    if (layout->focus == view->core_focus)
+        return 0;
+    // The first answer only says where the core starts (the page): the skin's own focus (the URL
+    // field of a new empty tab) stands.
+    int first = view->core_focus == 0;
+    view->core_focus = layout->focus;
+    if (layout->focus == 0 || first)
+        return 0;
+    if (layout->focus == layout->toolbar_id) {
+        chrome_editor_set(&view->url_editor, shown->url, strlen(shown->url));
+        view->url_editor.select_all = 1;
+        view->palette_selected = 0;
+        view->focus = CHROME_FOCUS_URL;
+    } else if (layout->focus == layout->console_id) {
+        view->focus = CHROME_FOCUS_CONSOLE;
+    } else if (layout->focus == layout->page_id) {
+        view->focus = CHROME_FOCUS_PAGE;
+    } else {
+        int page = 0;
+        for (uint32_t index = 0; index < layout->other_count; index++)
+            page |= layout->others[index].page_id == layout->focus;
+        view->focus = page ? CHROME_FOCUS_PAGE : CHROME_FOCUS_PANEL;
+        view->focused_panel = page ? 0 : layout->focus;
+    }
+    return 1;
 }
 
 // ---- the palette ------------------------------------------------------------------------------
@@ -325,9 +391,46 @@ int chrome_url_enter(ChromeView *view, int32_t entry, const char **name, const c
 
 // ---- building ---------------------------------------------------------------------------------
 
+// #106: the tab strip moved to a side of the window (taller than wide): one row per tab, the
+// new-tab button under the last.
+static void build_tab_list(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
+{
+    const ChromeShown *chrome = frame->shown;
+    list_rect(view, rect.x, rect.y, rect.width, rect.height, 0xFFDEE1E6u, RECT_FILL);
+    list_rect(view, rect.x + rect.width - 1, rect.y, 1, rect.height, 0xFFDADCE0u, RECT_FILL);
+    float row = CHROME_TAB_STRIP_HEIGHT - 4;
+    float left = rect.x + 6;
+    float width = rect.width - 12;
+    uint32_t index = 0;
+    for (; index < chrome->tab_count; index++) {
+        float top = rect.y + 6 + row * (float)index;
+        if (top + row * 2 > rect.y + rect.height)
+            break;
+        int active = index == chrome->active;
+        list_rect(view, left, top, width, row - 4, active ? 0xFFFFFFFFu : 0xFFD0D3D9u, RECT_ROUND | (16u << 8));
+        const char *label = chrome->tab_labels[index];
+        size_t length = strlen(label);
+        float room = width - 40;
+        size_t shown = fitting_prefix(metrics, FONT_FACE_REGULAR, CHROME_TEXT, label, length, room > 0 ? room : 0);
+        list_clip(view, left + 10, top, room > 0 ? room : 0, row - 4);
+        list_text(view, left + 10, top + 18, CHROME_TEXT, 0, 0xFF202124u, label, shown);
+        list_unclip(view);
+        list_text(view, left + width - 22, top + 18, CHROME_TEXT, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
+        add_hit(view, CHROME_HIT_TAB, left, top, width - 28, row - 4, chrome->tab_ids[index]);
+        add_hit(view, CHROME_HIT_TAB_CLOSE, left + width - 28, top, 28, row - 4, chrome->tab_ids[index]);
+    }
+    float plus_top = rect.y + 6 + row * (float)index;
+    list_text(view, left + 10, plus_top + 19, 18, 0, 0xFF5F6368u, "+", 1);
+    add_hit(view, CHROME_HIT_NEW_TAB, left, plus_top, width, row - 4, 0);
+}
+
 // The tab strip in its rect. Its contents keep their fixed sizes; a taller rect is more strip.
 static void build_tabs(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
 {
+    if (rect.height > rect.width && rect.height > CHROME_TAB_STRIP_HEIGHT * 2) {
+        build_tab_list(view, frame, metrics, rect);
+        return;
+    }
     const ChromeShown *chrome = frame->shown;
     float left = rect.x;
     float top = rect.y;
@@ -418,6 +521,38 @@ static void build_toolbar(ChromeView *view, const ChromeFrame *frame, const Font
     add_hit(view, CHROME_HIT_CONSOLE_TOGGLE, left + width - CHROME_BUTTON_WIDTH, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
     if (chrome->progress > 0 && chrome->progress < 1)
         list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
+}
+
+// #106: the toolbar of a page that is not live: its tab's address, the buttons dimmed (they act
+// on the live tab), and one hit over all of it that makes its page live.
+static void build_other_toolbar(ChromeView *view, const ChromeFrame *frame, ChromeRect rect, const ChromeOtherPage *other)
+{
+    const ChromeShown *chrome = frame->shown;
+    const char *url = "";
+    for (uint32_t index = 0; index < chrome->tab_count; index++) {
+        if (chrome->tab_ids[index] == other->tab)
+            url = chrome->tab_urls[index];
+    }
+    float left = rect.x;
+    float top = rect.y;
+    float width = rect.width;
+    uint32_t dimmed = 0xFFBDC1C6u;
+    list_rect(view, left, top, width, rect.height, 0xFFFFFFFFu, RECT_FILL);
+    list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 1, width, 1, 0xFFDADCE0u, RECT_FILL);
+    list_text(view, left + 12, top + 27, 20, 0, dimmed, "\xE2\x86\x90", 3);                        // ←
+    list_text(view, left + 12 + CHROME_BUTTON_WIDTH, top + 27, 20, 0, dimmed, "\xE2\x86\x92", 3);  // →
+    list_text(view, left + 12 + CHROME_BUTTON_WIDTH * 2, top + 27, 18, 0, dimmed, "\xE2\x86\xBB", 3);  // ↻
+    float url_x = left + 8 + CHROME_BUTTON_WIDTH * 3 + 8;
+    float url_width = width - (8 + CHROME_BUTTON_WIDTH * 3 + 8) - 8;
+    if (url_width < 40)
+        url_width = 40;
+    list_rect(view, url_x, top + 6, url_width, CHROME_TOOLBAR_HEIGHT - 12, 0xFFF1F3F4u, RECT_ROUND | (56u << 8));
+    float text_room = url_width - 28;
+    size_t length = strlen(url);
+    list_clip(view, url_x + 14, top + 6, text_room > 0 ? text_room : 0, CHROME_TOOLBAR_HEIGHT - 12);
+    list_text(view, url_x + 14, top + 25, CHROME_TEXT, 0, 0xFF5F6368u, url, length);
+    list_unclip(view);
+    add_hit(view, CHROME_HIT_OTHER_PAGE, left, top, width, rect.height, other->page_id);
 }
 
 static void build_console(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
@@ -550,6 +685,38 @@ void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics 
     }
     if (view->console_open && layout->console.width > 0 && layout->console.height > 0)
         build_console(view, frame, metrics, layout->console);
+    // #106: the pages that are not live. The skin drew their tabs' last frames already; here are
+    // their toolbars, a rule that parts two pages, a note on a page with no tab yet, and the hit
+    // that makes one live.
+    for (uint32_t index = 0; index < layout->other_count; index++) {
+        const ChromeOtherPage *other = &layout->others[index];
+        if (other->toolbar.width > 0 && other->toolbar.height > 0)
+            build_other_toolbar(view, frame, other->toolbar, other);
+        if (other->page.width <= 0 || other->page.height <= 0)
+            continue;
+        if (!other->tab) {
+            const char *note = "No tab here yet: click to open one";
+            list_text(view, other->page.x + 16, other->page.y + 28, CHROME_TEXT, 0, 0xFF5F6368u, note, strlen(note));
+        }
+        add_hit(view, CHROME_HIT_OTHER_PAGE, other->page.x, other->page.y, other->page.width, other->page.height, other->page_id);
+    }
+    if (layout->other_count > 0) {
+        const ChromeRect *pages[1 + CHROME_OTHER_PAGES];
+        uint32_t page_count = 0;
+        pages[page_count++] = &layout->page;
+        for (uint32_t index = 0; index < layout->other_count; index++)
+            pages[page_count++] = &layout->others[index].page;
+        for (uint32_t index = 0; index < page_count; index++) {
+            if (pages[index]->x > 0)
+                list_rect(view, pages[index]->x, pages[index]->y, 1, pages[index]->height, 0xFFDADCE0u, RECT_FILL);
+        }
+    }
+    // The seams are invisible bands over the edges (the skin shows a resize cursor over them).
+    // Added after the pieces they border, before the overlays that cover everything.
+    for (uint32_t index = 0; index < layout->seam_count; index++) {
+        const ChromeSeam *seam = &layout->seams[index];
+        add_hit(view, CHROME_HIT_SEAM, seam->band.x, seam->band.y, seam->band.width, seam->band.height, index);
+    }
     if (frame->select->active)
         build_select(view, frame);
     // The palette hangs under the URL field, so it needs the field on screen.

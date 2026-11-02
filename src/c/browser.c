@@ -480,6 +480,8 @@ static void send_chrome(Browser *browser)
         char *buffer = arena_push(browser->scratch, 96);
         labels[index].id = browser->tabs[index]->id;
         labels[index].label = buffer ? tab_label(browser->tabs[index], buffer, 96) : "";
+        HistoryEntry *current = tab_current(browser->tabs[index]);
+        labels[index].url = current && current->url ? current->url : "";
     }
     BrowserTab *tab = browser_active(browser);
     HistoryEntry *entry = tab_current(tab);
@@ -641,6 +643,18 @@ int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove)
     if (remove || entry->scope != CONFIG_SCOPE_TAB)
         config_save(browser);
     return 0;
+}
+
+void browser_config_install(Browser *browser, ConfigTree *tree, int save)
+{
+    config_use(browser, tree);
+    if (save)
+        config_save(browser);
+}
+
+void browser_config_save(Browser *browser)
+{
+    config_save(browser);
 }
 
 // The shipped defaults under the user's config.txt. A file that does not parse is kept as

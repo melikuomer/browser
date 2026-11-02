@@ -139,6 +139,9 @@ int config_switch(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const c
 // Why px at all: the tab strip and toolbar are fixed heights today, and a share of the window
 // would make them grow with it. Why the floor: the console has always been 40 % of the window
 // but at least 140 px, and the default layout has to reproduce today's chrome exactly.
+//
+// #106: `stack` holds views as stacked tabs, one shown at a time: "<parent> stack <size>
+// [<shown child's id>]" (none: its first child). Its children's sizes are not used.
 enum {
     CONFIG_PANEL_SPLIT_X = 1,
     CONFIG_PANEL_SPLIT_Y = 2,
@@ -147,6 +150,7 @@ enum {
     CONFIG_PANEL_TABS = 5,
     CONFIG_PANEL_TOOLBAR = 6,
     CONFIG_PANEL_CONSOLE = 7,
+    CONFIG_PANEL_STACK = 8,
 };
 typedef struct ConfigPanelLine {
     uint32_t parent;     // 0: the root's place
@@ -155,7 +159,7 @@ typedef struct ConfigPanelLine {
     float pixels;        // fixed px (fraction 0), or the share's floor (0: none)
     const char *source;  // into the value; NULL unless a view
     size_t source_length;
-    uint32_t tab;        // 0: the active tab
+    uint32_t tab;        // a view's tab (0: the active tab); a stack's shown child (0: its first)
 } ConfigPanelLine;
 // 0, or -1 with error filled in.
 int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, char *error, size_t error_capacity);

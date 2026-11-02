@@ -60,17 +60,50 @@ typedef struct PlatformRect {
     float x, y, width, height;
 } PlatformRect;
 
+// #106: a page that is not the live one (a layout with two pages side by side): where it and its
+// toolbar are, and the tab it shows. The skin draws that tab's last frame there and a toolbar
+// with that tab's address; a click on either posts PANEL_INPUT_FOCUS with page_id, which makes
+// its tab the active one (the live page).
+typedef struct PlatformPage {
+    PlatformRect page;
+    PlatformRect toolbar;       // empty: the page has no toolbar of its own
+    uint32_t page_id;
+    uint32_t toolbar_id;
+    uint32_t tab;               // 0: no tab yet (focusing it opens one)
+} PlatformPage;
+
+// #106: an edge between two panels the user can drag (browser_post_panel_input kind 5 with
+// split as the panel and before as the delta; kind 6 when the drag ends).
+typedef struct PlatformSeam {
+    uint32_t split;
+    uint32_t before;
+    int vertical;               // 1: a vertical edge (dragged sideways); 0: horizontal
+    float x, y, width, height;  // the band to grab, CSS px of the window
+} PlatformSeam;
+
 // #105: the area is the whole window and the chrome's pieces are panels too. laid_out 0 (no
 // layout at all: no config) means "draw chrome_default_layout", which is what the shipped
 // layout lines place anyway. A piece the layout leaves out has an empty rect: not drawn.
 typedef struct PlatformPanels {
     uint8_t laid_out;
-    float page_x, page_y, page_width, page_height;  // the page's rect in the area
+    float page_x, page_y, page_width, page_height;  // the live page's rect in the area
     PlatformRect tabs;
-    PlatformRect toolbar;
+    PlatformRect toolbar;       // the live page's toolbar
     PlatformRect console;
     uint32_t count;
     const PlatformPanel *panels;
+    // #106: ids of the pieces above (0: none), for PANEL_INPUT_FOCUS.
+    uint32_t page_id;
+    uint32_t tabs_id;
+    uint32_t toolbar_id;
+    uint32_t console_id;
+    // The panel the keyboard is in (the core's, moved by panel.focus-* and by clicks the skin
+    // reports): one of the ids above, a view's, or another page's.
+    uint32_t focus;
+    uint32_t other_count;
+    const PlatformPage *others;
+    uint32_t seam_count;
+    const PlatformSeam *seams;
 } PlatformPanels;
 
 typedef struct PlatformFrame {
@@ -86,6 +119,7 @@ typedef struct PlatformFrame {
 typedef struct PlatformTabLabel {
     uint32_t id;
     const char *label;             // title, else the URL without scheme, else "New tab"; at most 18 characters
+    const char *url;               // #106: its current address ("" before its first navigation)
 } PlatformTabLabel;
 
 // The browser chrome the skin draws around the page: sent after anything in it changed, at

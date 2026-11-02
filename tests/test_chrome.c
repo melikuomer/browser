@@ -324,6 +324,80 @@ static void test_default_is_shipped(void)
     config_tree_release(config);
 }
 
+// #106: what the layout edits put in front of the chrome: a tab list down a side, the toolbar of
+// a page that is not live, the seams, and the core's focus.
+static void test_panels_pieces(void)
+{
+    reset(3);
+    strcpy(shown.tab_urls[2], "https://second.example/");
+    ChromeFrame frame = frame_for(1000, 700);
+    ChromeLayout edited;
+    memset(&edited, 0, sizeof edited);
+    edited.tabs = (ChromeRect){0, 0, 200, 700};
+    edited.toolbar = (ChromeRect){700, 0, 300, 40};
+    edited.page = (ChromeRect){700, 40, 300, 660};
+    edited.page_id = 12;
+    edited.toolbar_id = 11;
+    edited.console_id = 6;
+    edited.other_count = 1;
+    edited.others[0] = (ChromeOtherPage){{200, 40, 500, 660}, {200, 0, 500, 40}, 5, 102};
+    edited.seam_count = 1;
+    edited.seams[0] = (ChromeSeam){{697, 0, 6, 700}, 9, 8, 1};
+    frame.layout = &edited;
+    chrome_build(&view, &frame, &metrics);
+    check(list_well_formed(), "pieces_list_well_formed", NULL);
+    // The tab list: one row per tab down the side, each hit carrying its id.
+    const ChromeHit *hit = chrome_hit_at(&view, 50, 6 + 30 + 10);
+    check(hit && hit->kind == CHROME_HIT_TAB && hit->value == 101 && hits_of_kind(CHROME_HIT_TAB) == 3, "tab_list_rows_down_the_side", NULL);
+    hit = chrome_hit_at(&view, 50, 6 + 30 * 3 + 10);
+    check(hit && hit->kind == CHROME_HIT_NEW_TAB, "tab_list_new_tab_under_the_last", NULL);
+    // The other page and its toolbar: one hit each, carrying the page's id; its address drawn.
+    hit = chrome_hit_at(&view, 400, 20);
+    const ChromeHit *page_hit = chrome_hit_at(&view, 400, 300);
+    check(hit && hit->kind == CHROME_HIT_OTHER_PAGE && hit->value == 5 && page_hit && page_hit->kind == CHROME_HIT_OTHER_PAGE && page_hit->value == 5,
+          "other_page_and_toolbar_hit", NULL);
+    check(memmem(view.list, view.list_length, "https://second.example/", 23) != NULL, "other_toolbar_shows_its_tab_address", NULL);
+    hit = chrome_hit_at(&view, view.url_x + 20, 20);
+    check(hit && hit->kind == CHROME_HIT_URL && view.url_x > 700, "live_toolbar_is_the_live_page_one", NULL);
+    // The seam wins over what it borders.
+    hit = chrome_hit_at(&view, 699, 300);
+    check(hit && hit->kind == CHROME_HIT_SEAM && hit->value == 0, "seam_hit", NULL);
+    // The core's focus: the first answer leaves the skin's own focus, a change moves it.
+    view.focus = CHROME_FOCUS_URL;
+    edited.focus = 12;
+    check(chrome_apply_focus(&view, &edited, &shown) == 0 && view.focus == CHROME_FOCUS_URL, "first_core_focus_is_not_applied", NULL);
+    edited.focus = 40;
+    check(chrome_apply_focus(&view, &edited, &shown) == 1 && view.focus == CHROME_FOCUS_PANEL && view.focused_panel == 40, "core_focus_into_a_view", NULL);
+    edited.focus = 11;
+    check(chrome_apply_focus(&view, &edited, &shown) == 1 && view.focus == CHROME_FOCUS_URL && view.url_editor.select_all &&
+              strcmp(view.url_editor.text, shown.url) == 0,
+          "core_focus_into_the_toolbar", view.url_editor.text);
+    edited.focus = 5;
+    check(chrome_apply_focus(&view, &edited, &shown) == 1 && view.focus == CHROME_FOCUS_PAGE, "core_focus_into_another_page", NULL);
+    check(chrome_apply_focus(&view, &edited, &shown) == 0, "same_core_focus_applied_once", NULL);
+    // The same layout through the platform message the core sends.
+    PlatformPage page = {{200, 40, 500, 660}, {200, 0, 500, 40}, 5, 4, 102};
+    PlatformSeam seam = {9, 8, 1, 697, 0, 6, 700};
+    PlatformPanels panels;
+    memset(&panels, 0, sizeof panels);
+    panels.laid_out = 1;
+    panels.page_x = 700;
+    panels.page_y = 40;
+    panels.page_width = 300;
+    panels.page_height = 660;
+    panels.page_id = 12;
+    panels.focus = 5;
+    panels.other_count = 1;
+    panels.others = &page;
+    panels.seam_count = 1;
+    panels.seams = &seam;
+    ChromeLayout copied;
+    chrome_layout_from_panels(&copied, &panels);
+    check(copied.page.x == 700 && copied.page_id == 12 && copied.focus == 5 && copied.other_count == 1 && copied.others[0].tab == 102 &&
+              copied.others[0].toolbar.width == 500 && copied.seam_count == 1 && copied.seams[0].vertical && copied.seams[0].band.x == 697,
+          "layout_from_panels_copies_all", NULL);
+}
+
 int main(void)
 {
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
@@ -337,6 +411,7 @@ int main(void)
     test_palette_move();
     test_build();
     test_default_is_shipped();
+    test_panels_pieces();
     chrome_view_free(&view);
     return check_summary("chrome");
 }

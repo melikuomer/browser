@@ -612,8 +612,96 @@ static void run_panel_close(Browser *browser, const BrowserCommand *command, con
         report(browser, "[%s] wants a panel id; not %s\n", command->name, argument);
         return;
     }
-    if (panels_close(browser, (uint32_t)id) != 0)
-        report(browser, "[%s] %s\n", command->name, length ? "no such panel" : "no panel is open");
+    char error[200];
+    if (panels_close_checked(browser, (uint32_t)id, error, sizeof error) != 0)
+        report(browser, "[%s] %s\n", command->name, error);
+}
+
+// #106: up to two panel ids from the argument ("", "6", "6 9"); -1 when it is something else.
+static int panel_ids(const char *argument, size_t length, uint32_t *ids)
+{
+    uint32_t count = 0;
+    size_t at = 0;
+    while (at < length) {
+        while (at < length && argument[at] == ' ')
+            at++;
+        if (at == length)
+            break;
+        char *end = NULL;
+        unsigned long id = strtoul(argument + at, &end, 10);
+        if (count == 2 || end == argument + at || id == 0 || id > UINT32_MAX || (*end != 0 && *end != ' '))
+            return -1;
+        ids[count++] = (uint32_t)id;
+        at = (size_t)(end - argument);
+    }
+    return (int)count;
+}
+
+// The side a command's name ends in: panel.split.right, panel.move.up, panel.focus.left...
+static int panel_side(const char *name)
+{
+    const char *word = strrchr(name, '.');
+    if (!word)
+        return 0;
+    return strcmp(word, ".left") == 0 ? PANEL_SIDE_LEFT : strcmp(word, ".right") == 0 ? PANEL_SIDE_RIGHT : strcmp(word, ".up") == 0 ? PANEL_SIDE_UP
+           : strcmp(word, ".down") == 0 ? PANEL_SIDE_DOWN : strcmp(word, ".into") == 0 ? PANEL_SIDE_INTO : 0;
+}
+
+// panel.split.right / panel.split.down [<source>|page]: the focused panel split in two.
+static void run_panel_split(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)length;
+    char error[200];
+    if (panels_split(browser, 0, panel_side(command->name), argument, error, sizeof error) != 0)
+        report(browser, "[%s] %s\n", command->name, error);
+}
+
+// panel.move.left/-right/-up/-down [<id> [<beside id>]]: to that side of the window (or of the
+// second panel). panel.move.into <target> | <id> <target>: into target as a stacked tab.
+static void run_panel_move(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    uint32_t ids[2] = {0, 0};
+    int count = panel_ids(argument, length, ids);
+    int side = panel_side(command->name);
+    if (count < 0 || (side == PANEL_SIDE_INTO && count == 0)) {
+        report(browser, "[%s] wants panel ids; not '%s'\n", command->name, argument);
+        return;
+    }
+    uint32_t id = ids[0];
+    uint32_t target = ids[1];
+    if (side == PANEL_SIDE_INTO && count == 1) {
+        id = 0;
+        target = ids[0];
+    }
+    char error[200];
+    if (panels_move(browser, id, side, target, error, sizeof error) != 0)
+        report(browser, "[%s] %s\n", command->name, error);
+}
+
+// panel.focus <id>, panel.focus.left/-right/-up/-down: where the keyboard goes.
+static void run_panel_focus(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    int side = panel_side(command->name);
+    if (side) {
+        panels_focus_toward(browser, side);
+        return;
+    }
+    uint32_t ids[2] = {0, 0};
+    if (panel_ids(argument, length, ids) != 1) {
+        report(browser, "[%s] wants a panel id; not '%s'\n", command->name, argument);
+        return;
+    }
+    char error[200];
+    if (panels_focus(browser, ids[0], error, sizeof error) != 0)
+        report(browser, "[%s] %s\n", command->name, error);
+}
+
+static void run_panel_reset(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)command;
+    (void)argument;
+    (void)length;
+    panels_reset(browser);
 }
 
 #define ABOUT_ROW(page_name, what) {"about." page_name, what, COMMAND_ARGUMENT_NONE, "about:" page_name, run_about_page}
@@ -647,7 +735,20 @@ const BrowserCommand browser_commands[] = {
     {"config.set", "Set any setting: a line like 'site example.com images off'", COMMAND_ARGUMENT_TEXT, NULL, run_config_set},
     {"settings", "Open the settings (about:config) for this tab's site", COMMAND_ARGUMENT_NONE, NULL, run_settings},
     {"panel.add", "Show a source beside the page: browser.tabs, tab.media, tab.log, config...", COMMAND_ARGUMENT_TEXT, NULL, run_panel_add},
-    {"panel.close", "Close a panel (its id; none: the newest)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_close},
+    {"panel.close", "Close a panel (its id; none: the focused one, else the newest view)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_close},
+    {"panel.split.right", "Split the focused panel; the new half on the right (a source, or page)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_split},
+    {"panel.split.down", "Split the focused panel; the new half below (a source, or page)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_split},
+    {"panel.move.left", "Move the focused panel (or an id) to the window's left (or beside a second id)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
+    {"panel.move.right", "Move the focused panel (or an id) to the window's right", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
+    {"panel.move.up", "Move the focused panel (or an id) to the window's top", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
+    {"panel.move.down", "Move the focused panel (or an id) to the window's bottom", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
+    {"panel.move.into", "Put the focused view into another panel as a stacked tab (its id)", COMMAND_ARGUMENT_TEXT, NULL, run_panel_move},
+    {"panel.focus", "Put the keyboard in a panel (its id)", COMMAND_ARGUMENT_TEXT, NULL, run_panel_focus},
+    {"panel.focus.left", "Put the keyboard in the panel to the left", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+    {"panel.focus.right", "Put the keyboard in the panel to the right", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+    {"panel.focus.up", "Put the keyboard in the panel above", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+    {"panel.focus.down", "Put the keyboard in the panel below", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+    {"panel.reset", "Put every panel back where the default layout has it", COMMAND_ARGUMENT_NONE, NULL, run_panel_reset},
     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
     ABOUT_ROW("layout", "Inspect: where layout put each box"),
     ABOUT_ROW("displaylist", "Inspect: what is drawn, in paint order"),

@@ -1,0 +1,17 @@
+url-bar-bottom: panels count=0 page=0,34,1024x626
+console-right: panels count=0 page=0,74,666x626
+tabs-left: panels count=0 page=200,40,824x660
+all-three: panels count=0 page=200,0,466x660
+config 1
+panel 9 layout 0 split-x 1
+panel 8 layout 9 split-y 0.65
+panel 7 layout 8 split-x 1
+panel 3 layout 7 tabs 200px
+panel 5 layout 7 page 1
+panel 4 layout 8 toolbar 40px
+panel 6 layout 9 console 0.35,240px
+two-pages: panels count=0 page=512,74,512x626
+views-split: panels count=2 page=0,74,512x626
+views-stacked: panels count=1 page=0,74,512x626
+seam-dragged: panels count=1 page=0,74,768x626
+reset: panels count=0 page=0,74,1024x626

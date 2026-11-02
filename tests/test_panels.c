@@ -9,6 +9,7 @@
 #include "browser.h"
 #include "browser_internal.h"
 #include "check.h"
+#include "error_log.h"
 #include "host_platform.h"
 #include "layout.h"
 #include "panels.h"
@@ -218,7 +219,10 @@ static void source_cases(void)
     for (uint32_t index = 0; index < sink.count; index++)
         edits += sink.rows[index].kind == ROW_EDIT && sink.rows[index].edit != NULL;
     check(edits >= CONFIG_KEY_COUNT, "config_edit_rows_carry_slots", NULL);
-    check(find_row(&sink, "layout") == NULL, "config_leaves_layout_to_panels", NULL);
+    // #106 (the owner's brief: the layout "shows in about:config"): not a settings key with edit
+    // forms, its own group of the lines in effect, the panel.* commands being how it is edited.
+    row = find_row(&sink, "layout");
+    check(row && strncmp(row->value, "the default", 11) == 0 && row->edit == NULL, "config_shows_the_layout_group", row ? row->value : "(none)");
 
     // The gone rules: a tab id that names nothing, and the nil source.
     all_rows(browser, "tab.dom", 999, arena, &sink);
@@ -441,6 +445,26 @@ static void tree_cases(void)
         config_tree_release(config);
     }
 
+    // #106: a stack shows the child its line names (else its first) in its whole rect; the
+    // others are placed with no room. A stack holding something else than views leaves it out.
+    config = tree_of("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 toolbar 40px\npanel 3 layout 1 split-x 1\npanel 4 layout 3 page 0.5\n"
+                     "panel 5 layout 3 stack 0.5 7\npanel 6 layout 5 view 1 tab.log\npanel 7 layout 5 view 1 tab.media\npanel 8 layout 5 page 1\n",
+                     error, sizeof error);
+    check(config != NULL, "stack_line_parses", error);
+    if (config) {
+        arena_reset(arena);
+        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
+        const PanelNode *log_view = &tree.nodes[node_index_for_test(&tree, 6)];
+        const PanelNode *media = &tree.nodes[node_index_for_test(&tree, 7)];
+        const PanelNode *page = &tree.nodes[node_index_for_test(&tree, 8)];
+        snprintf(detail, sizeof detail, "log %.0fx%.0f stacked %u; media %.0f,%.0f %.0fx%.0f; page in stack placed %u; problems: %s", log_view->width,
+                 log_view->height, log_view->stacked, media->x, media->y, media->width, media->height, page->placed, tree.problems);
+        check(log_view->stacked && log_view->width == 0 && media->x == 500 && media->y == 40 && media->width == 500 && media->height == 560 &&
+                  !page->placed && strstr(tree.problems, "panel 8: a stack holds views, not a page"),
+              "stack_shows_one_child", detail);
+        config_tree_release(config);
+    }
+
     // Shape errors fail the read with the line number, as every other line does.
     const char *bad[] = {"config 1\npanel 1 layout 0 grid 1\n", "config 1\npanel 1 layout 0 view 2 tab.log\n",
                          "config 1\npanel 1 layout 0 page 0.5 tab.log\n", "config 1\npanel 0 layout 0 page 1\n",
@@ -449,7 +473,8 @@ static void tree_cases(void)
                          "config 1\npanel 1 layout 0 page 40pt\n", "config 1\npanel 1 layout 0 page 0.4,140\n",
                          "config 1\npanel 1 layout 0 page 0px\n", "config 1\npanel 1 layout 0 page ,140px\n",
                          "config 1\npanel 1 layout 0 toolbar 40 px\n", "config 1\npanel 1 layout 0 console 1.5,140px\n",
-                         "config 1\npanel 1 layout 0 tab 40px\n"};
+                         "config 1\npanel 1 layout 0 tab 40px\n", "config 1\npanel 1 layout 0 stack 0.5 x\n",
+                         "config 1\npanel 1 layout 0 stack 0.5 3 4\n", "config 1\npanel 1 layout 0 stack 0.5 tab.log\n"};
     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
         error[0] = 0;
         config = tree_of(bad[index], error, sizeof error);
@@ -607,6 +632,284 @@ static void panel_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// ---- #106: editing the layout --------------------------------------------------------------------------
+
+static char *config_file(Browser *browser, const char *directory)
+{
+    file_writer_flush(&browser->writer);
+    char path[1200];
+    snprintf(path, sizeof path, "%s/config.txt", directory);
+    size_t length = 0;
+    return read_file(path, &length);
+}
+
+static const char *console_text(Browser *browser)
+{
+    size_t length = 0;
+    const char *console = browser_tab_console(browser, browser_active_tab(browser), &length);
+    return console ? console : "";
+}
+
+static void edit_cases(void)
+{
+    char directory[] = "/tmp/test-panels-edit-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "edit_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, directory, 1);
+    browser_post_panel_area(browser, 1000, 700, 0);
+    typed(&host, "example.com");
+    host_run_for(&host, 300);
+    char detail[600];
+    uint32_t page = host.page_id;
+    check(page != 0 && host.focus == page && host.toolbar_id != 0 && host.tabs_id != 0, "ids_and_focus_sent", NULL);
+    // The default layout's one seam: none while the console is closed (the column's bars do not drag).
+    check(host.seam_count == 0, "default_has_no_seam_while_console_closed", NULL);
+
+    // Split the page (focused) with a view: the page keeps its column's toolbar above it.
+    command(&host, "panel.split.right", "tab.log");
+    snprintf(detail, sizeof detail, "count %u page %.0f,%.0f %.0fx%.0f view %.0f,%.0f %.0fx%.0f focus %u seams %u", host.panel_count, host.page_rect[0],
+             host.page_rect[1], host.page_rect[2], host.page_rect[3], host.panel_count ? host.panels[0].x : -1, host.panel_count ? host.panels[0].y : -1,
+             host.panel_count ? host.panels[0].width : -1, host.panel_count ? host.panels[0].height : -1, host.focus, host.seam_count);
+    check(host.panel_count == 1 && host.page_rect[2] == 500 && host.panels[0].x == 500 && host.panels[0].width == 500 && host.panels[0].y == 74,
+          "split_right_halves_the_page", detail);
+    uint32_t log_view = host.panel_count ? host.panels[0].id : 0;
+    check(host.focus == log_view, "split_focuses_the_new_half", detail);
+    check(host.seam_count == 1 && host.seams[0].vertical && host.seams[0].x == 497, "split_makes_a_seam", detail);
+
+    // Keyboard focus moves by geometry.
+    command(&host, "panel.focus.left", "");
+    check(host.focus == page, "focus_left_reaches_the_page", NULL);
+    command(&host, "panel.focus.up", "");
+    check(host.focus == host.toolbar_id, "focus_up_reaches_the_toolbar", NULL);
+    command(&host, "panel.focus.up", "");
+    check(host.focus == host.toolbar_id, "focus_stops_at_the_edge", NULL);
+    command(&host, "panel.focus.down", "");
+    command(&host, "panel.focus.right", "");
+    check(host.focus == log_view, "focus_right_reaches_the_view", NULL);
+
+    // Split the view down: same source, a column of two.
+    command(&host, "panel.split.down", "");
+    snprintf(detail, sizeof detail, "count %u: %.0f,%.0f %.0fx%.0f / %.0f,%.0f %.0fx%.0f", host.panel_count, host.panels[0].x, host.panels[0].y,
+             host.panels[0].width, host.panels[0].height, host.panels[1].x, host.panels[1].y, host.panels[1].width, host.panels[1].height);
+    check(host.panel_count == 2 && host.panels[0].height == 313 && host.panels[1].y == 74 + 313 && host.panels[1].x == 500, "split_down_halves_the_view",
+          detail);
+    uint32_t second_view = host.focus;
+
+    // Into the first view as a stacked tab: one panel, both titles in its header.
+    char argument[64];
+    snprintf(argument, sizeof argument, "%u", log_view);
+    command(&host, "panel.move.into", argument);
+    char first_title[32];
+    char second_title[32];
+    snprintf(first_title, sizeof first_title, "%u tab.log", log_view);
+    snprintf(second_title, sizeof second_title, "%u tab.log", second_view);
+    snprintf(detail, sizeof detail, "count %u, %.0fx%.0f, id %u", host.panel_count, host.panel_count ? host.panels[0].width : -1,
+             host.panel_count ? host.panels[0].height : -1, host.panel_count ? host.panels[0].id : 0);
+    check(host.panel_count == 1 && host_panel_with(&host, first_title) && host_panel_with(&host, second_title) && host.panels[0].height == 626 &&
+              host.panels[0].id == second_view,
+          "move_into_stacks_tabs", detail);
+    char *file = config_file(browser, directory);
+    check(file && strstr(file, " stack ") && strstr(file, "tab.log"), "stack_written_to_config_txt", file);
+    free(file);
+    // A click on the first cell of the header shows that tab.
+    browser_post_panel_input(browser, second_view, 1, 10, 5, 0);
+    host_run_for(&host, 50);
+    check(host.panel_count == 1 && host.panels[0].id == log_view, "header_click_shows_that_tab", NULL);
+    // Closing a stacked tab leaves the other as a plain view.
+    snprintf(argument, sizeof argument, "%u", log_view);
+    command(&host, "panel.close", argument);
+    snprintf(detail, sizeof detail, "count %u id %u height %.0f", host.panel_count, host.panel_count ? host.panels[0].id : 0,
+             host.panel_count ? host.panels[0].height : -1);
+    check(host.panel_count == 1 && host.panels[0].id == second_view && host.panels[0].height == 626, "closing_a_stacked_tab_unstacks", detail);
+
+    // A drag on the seam: the config is written once, when it ends; the shares then follow the window.
+    char *before_drag = config_file(browser, directory);
+    browser_post_panel_input(browser, host.seams[0].split, 5, 700, 300, (int32_t)host.seams[0].before);
+    host_run_for(&host, 50);
+    char *during = config_file(browser, directory);
+    check(host.page_rect[2] == 700 && host.panels[0].x == 700, "drag_moves_the_seam", NULL);
+    check(before_drag && during && strcmp(before_drag, during) == 0, "drag_not_saved_until_it_ends", during);
+    browser_post_panel_input(browser, host.seams[0].split, 6, 700, 300, (int32_t)host.seams[0].before);
+    host_run_for(&host, 50);
+    char *after = config_file(browser, directory);
+    check(after && strstr(after, "page 0.7") && strstr(after, "view 0.3"), "drag_end_saves", after);
+    free(before_drag);
+    free(during);
+    free(after);
+    browser_post_panel_area(browser, 2000, 700, 0);
+    host_run_for(&host, 50);
+    check(host.page_rect[2] == 1400 && host.panels[0].x == 1400, "window_resize_keeps_fractions", NULL);
+    browser_post_panel_area(browser, 1000, 700, 0);
+    host_run_for(&host, 50);
+    // Minimum sizes: a drag past the edge stops PANEL_MINIMUM_SIZE short of it.
+    browser_post_panel_input(browser, host.seams[0].split, 6, 5, 300, (int32_t)host.seams[0].before);
+    host_run_for(&host, 50);
+    snprintf(detail, sizeof detail, "page %.1f", host.page_rect[2]);
+    check(host.page_rect[2] >= PANEL_MINIMUM_SIZE - 0.5f && host.page_rect[2] <= PANEL_MINIMUM_SIZE + 0.5f, "drag_keeps_the_minimum", detail);
+    command(&host, "panel.focus.left", "");
+    command(&host, "panel.split.right", "tab.log");
+    check(strstr(console_text(browser), "a split needs 96") != NULL, "too_small_to_split_said", console_text(browser));
+
+    // What does not close, and says so.
+    snprintf(argument, sizeof argument, "%u", page);
+    command(&host, "panel.close", argument);
+    check(strstr(console_text(browser), "is the only page") != NULL, "last_page_does_not_close", console_text(browser));
+    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
+    command(&host, "panel.close", argument);
+    check(strstr(console_text(browser), "does not close") != NULL, "toolbar_does_not_close", console_text(browser));
+    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
+    command(&host, "panel.move.left", argument);
+    check(strstr(console_text(browser), "not beside") != NULL, "toolbar_not_beside", console_text(browser));
+
+    // Closing the last view: the default layout, and no layout line left in config.txt.
+    snprintf(argument, sizeof argument, "%u", second_view);
+    command(&host, "panel.close", argument);
+    file = config_file(browser, directory);
+    check(host.panel_count == 0 && host.page_rect[2] == 1000 && host.page_rect[1] == 74 && file && !strstr(file, "panel "),
+          "closing_the_last_view_restores_the_default", file);
+    free(file);
+
+    // Moves: the tab strip to the left (a vertical list), the toolbar to the bottom, the console to the right.
+    snprintf(argument, sizeof argument, "%u", host.tabs_id);
+    command(&host, "panel.move.left", argument);
+    snprintf(detail, sizeof detail, "tabs %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.tabs_rect[0], host.tabs_rect[1], host.tabs_rect[2],
+             host.tabs_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
+    check(host.tabs_rect[0] == 0 && host.tabs_rect[2] == 200 && host.tabs_rect[3] == 700 && host.page_rect[0] == 200 && host.page_rect[1] == 40,
+          "tabs_to_the_left", detail);
+    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
+    command(&host, "panel.move.down", argument);
+    snprintf(detail, sizeof detail, "toolbar %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.toolbar_rect[0], host.toolbar_rect[1],
+             host.toolbar_rect[2], host.toolbar_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
+    check(host.toolbar_rect[1] == 660 && host.toolbar_rect[3] == 40 && host.page_rect[1] == 0 && host.page_rect[3] == 660, "toolbar_to_the_bottom",
+          detail);
+    browser_post_panel_area(browser, 1000, 700, 1);
+    host_run_for(&host, 50);
+    snprintf(argument, sizeof argument, "%u", host.console_id);
+    command(&host, "panel.move.right", argument);
+    snprintf(detail, sizeof detail, "console %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.console_rect[0], host.console_rect[1],
+             host.console_rect[2], host.console_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
+    check(host.console_rect[0] == 650 && host.console_rect[2] == 350 && host.console_rect[3] == 700 && host.page_rect[2] == 450,
+          "console_to_the_right", detail);
+    file = config_file(browser, directory);
+    check(file && strstr(file, "tabs 200px") && strstr(file, "console 0.35,240px"), "moves_written_to_config_txt", file);
+    free(file);
+
+    // about:config shows the layout in effect, line by line, and whose it is.
+    Arena *arena = arena_create(256 * 1024);
+    RowSink sink;
+    all_rows(browser, "config", 0, arena, &sink);
+    const Row *layout_row = find_row(&sink, "layout");
+    snprintf(detail, sizeof detail, "%s", layout_row ? layout_row->value : "(no layout row)");
+    check(layout_row && strstr(layout_row->value, "yours") && find_row_prefix(&sink, "panel ") != NULL, "about_config_shows_the_layout", detail);
+
+    // The layout survives a restart (tab ids do not, and no line names one).
+    stop(&host);
+    browser = start(&host, directory, 1);
+    browser_post_panel_area(browser, 1000, 700, 1);
+    host_run_for(&host, 300);
+    check(host.tabs_rect[2] == 200 && host.toolbar_rect[1] == 660 && host.console_rect[0] == 650, "edited_layout_restored", NULL);
+    command(&host, "panel.reset", "");
+    file = config_file(browser, directory);
+    check(host.tabs_rect[2] == 1000 && host.toolbar_rect[1] == 34 && host.page_rect[1] == 74 && file && !strstr(file, "panel "),
+          "reset_restores_the_default", file);
+    free(file);
+
+    // Two pages side by side, each with its own URL field: the split page's toolbar goes with it.
+    browser_post_panel_area(browser, 1000, 700, 0);
+    typed(&host, "example.com");
+    uint32_t first_tab = browser_active_tab(browser);
+    uint32_t first_page = host.page_id;
+    command(&host, "panel.split.right", "page");
+    host_run_until_loaded(&host, 10000);
+    host_run_for(&host, 300);
+    uint32_t second_tab = browser_active_tab(browser);
+    snprintf(detail, sizeof detail,
+             "tabs %u/%u; live page %u %.0f,%.0f %.0fx%.0f toolbar %.0f,%.0f %.0fx%.0f; others %u: page %u tab %u %.0f,%.0f %.0fx%.0f toolbar %.0f,%.0f "
+             "%.0fx%.0f",
+             first_tab, second_tab, host.page_id, host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3], host.toolbar_rect[0],
+             host.toolbar_rect[1], host.toolbar_rect[2], host.toolbar_rect[3], host.other_count, host.others[0].page_id, host.others[0].tab,
+             host.others[0].page.x, host.others[0].page.y, host.others[0].page.width, host.others[0].page.height, host.others[0].toolbar.x,
+             host.others[0].toolbar.y, host.others[0].toolbar.width, host.others[0].toolbar.height);
+    check(second_tab != first_tab && host.page_id != first_page && host.page_rect[0] == 500 && host.page_rect[2] == 500 && host.toolbar_rect[0] == 500 &&
+              host.toolbar_rect[1] == 34 && host.toolbar_rect[2] == 500 && host.other_count == 1 && host.others[0].page_id == first_page &&
+              host.others[0].tab == first_tab && host.others[0].page.width == 500 && host.others[0].toolbar.width == 500 &&
+              host.others[0].toolbar.x == 0,
+          "split_page_makes_a_second_page", detail);
+    check(strstr(host.url, "example.com") != NULL, "second_page_opens_the_same_address", host.url);
+    // A click into the other page makes its tab the active one.
+    browser_post_panel_input(browser, first_page, 4, 0, 0, 0);
+    host_run_for(&host, 300);
+    snprintf(detail, sizeof detail, "active %u live %u (first %u)", browser_active_tab(browser), host.page_id, first_page);
+    check(browser_active_tab(browser) == first_tab && host.page_id == first_page && host.page_rect[0] == 0 && host.other_count == 1 &&
+              host.others[0].tab == second_tab,
+          "focusing_a_page_makes_it_live", detail);
+    // The tab strip's switch to the other page's tab moves the live page there too.
+    snprintf(argument, sizeof argument, "%u", second_tab);
+    command(&host, "tab.switch", argument);
+    host_run_for(&host, 300);
+    check(host.page_rect[0] == 500 && host.others[0].tab == first_tab, "tab_switch_follows_its_page", NULL);
+    // Closing the second page gives the shipped layout back exactly: no layout lines.
+    snprintf(argument, sizeof argument, "%u", host.page_id);
+    command(&host, "panel.close", argument);
+    file = config_file(browser, directory);
+    check(host.other_count == 0 && host.page_rect[0] == 0 && host.page_rect[2] == 1000 && host.toolbar_rect[2] == 1000 && file && !strstr(file, "panel "),
+          "closing_the_second_page_restores_the_default", file);
+    free(file);
+    arena_destroy(arena);
+    stop(&host);
+
+    // A hand-edited layout with errors: the shipped layout is used and about:log says why.
+    char path[1200];
+    snprintf(path, sizeof path, "%s/config.txt", directory);
+    FILE *hand = fopen(path, "w");
+    if (hand) {
+        fputs("config 1\npanel 1 layout 0 split-x 1\npanel 2 layout 7 view 0.5 tab.log\npanel 7 layout 2 split-y 0.5\n"
+              "panel 8 layout 1 view 0.5 no.such.source\npanel 9 layout 8 page 1\n",
+              hand);
+        fclose(hand);
+    }
+    error_log_clear();
+    browser = start(&host, directory, 1);
+    browser_post_panel_area(browser, 1000, 700, 0);
+    host_run_for(&host, 300);
+    static char log[16384];
+    error_log_format(log, sizeof log);
+    snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f", host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
+    check(host.page_rect[1] == 74 && host.page_rect[2] == 1000 && host.panel_count == 0, "bad_hand_edit_uses_the_default", detail);
+    check(strstr(log, "the shipped layout is used") && strstr(log, "panel 2: not reached from the root") && strstr(log, "no source 'no.such.source'") &&
+              strstr(log, "panel 9: its parent 8 is a view"),
+          "bad_hand_edit_in_about_log", log);
+    uint32_t entries = error_log_count();
+    host_run_for(&host, 2000);
+    check(error_log_count() == entries, "reported_once_per_generation", NULL);
+    stop(&host);
+
+    // A layout naming a source that no longer exists: the panel says so, the rest works.
+    hand = fopen(path, "w");
+    if (hand) {
+        fputs("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 toolbar 40px\npanel 3 layout 1 split-x 1\npanel 4 layout 3 page 0.6\n"
+              "panel 5 layout 3 view 0.4 tab.gone-in-a-later-build\n",
+              hand);
+        fclose(hand);
+    }
+    error_log_clear();
+    browser = start(&host, directory, 1);
+    browser_post_panel_area(browser, 1000, 700, 0);
+    host_run_for(&host, 300);
+    error_log_format(log, sizeof log);
+    check(host.panel_count == 1 && host.page_rect[2] == 600 && host_panel_with(&host, "tab.gone-in-a-later-build") != NULL,
+          "unknown_source_panel_still_placed", NULL);
+    check(strstr(log, "no source 'tab.gone-in-a-later-build'") != NULL, "unknown_source_in_about_log", log);
+    stop(&host);
+    char remove_command[1100];
+    snprintf(remove_command, sizeof remove_command, "rm -rf '%s'", directory);
+    if (system(remove_command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -632,6 +935,7 @@ int main(int argument_count, char **arguments)
     source_cases();
     tree_cases();
     panel_cases();
+    edit_cases();
     free(prelude);
     for (uint32_t index = 0; index < module_count; index++)
         free((char *)modules[index].source);

@@ -417,6 +417,21 @@ static void paint(App *app)
         paint_selection(app, page_top_pixels, page_top_pixels + page_pixels);
     } else
         draw_list(app, NULL, 0, page_left_pixels, page_top_pixels, page_width_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
+    // #106: the pages that are not live show their tabs' last frames where they were scrolled.
+    for (uint32_t index = 0; index < layout->other_count; index++) {
+        const ChromeOtherPage *other = &layout->others[index];
+        ShownTab *tab = NULL;
+        for (uint32_t at = 0; at < app->tab_count && other->tab; at++) {
+            if (app->tabs[at].tab == other->tab)
+                tab = &app->tabs[at];
+        }
+        int32_t left = (int32_t)(other->page.x * app->density + 0.5f);
+        int32_t top = (int32_t)(other->page.y * app->density + 0.5f);
+        int32_t right = (int32_t)((other->page.x + other->page.width) * app->density + 0.5f);
+        int32_t bottom = (int32_t)((other->page.y + other->page.height) * app->density + 0.5f);
+        draw_list(app, tab ? tab->list : NULL, tab ? tab->length : 0, left, top, right - left, bottom - top, tab ? tab->kept_scroll_x : 0,
+                  tab ? tab->kept_scroll_y : 0, tab, 0xFFFFFFFFu);
+    }
     // The panels after the page: a selection highlight that runs past the page's right edge is
     // covered by the panel beside it.
     for (uint32_t index = 0; index < app->shown_panel_count; index++) {
@@ -708,6 +723,17 @@ static void on_click(App *app, float x, float y)
             InvalidateRect(app->window, NULL, FALSE);
             return;
         }
+        if (hit->kind == CHROME_HIT_OTHER_PAGE) {
+            // A page that is not live: its tab becomes the active one (the core answers with the
+            // layout that makes it live).
+            leave_field(app);
+            app->view.focus = CHROME_FOCUS_PAGE;
+            post(app, browser_post_panel_input(app->browser, hit->value, 4, 0, 0, 0));
+            InvalidateRect(app->window, NULL, FALSE);
+            return;
+        }
+        if (hit->kind == CHROME_HIT_SEAM)
+            return;  // the press started a drag; its release is not a click
         if (hit->kind != CHROME_HIT_URL && app->view.focus == CHROME_FOCUS_URL)
             app->view.focus = CHROME_FOCUS_PAGE;
         for (size_t index = 0; index < sizeof button_bindings / sizeof button_bindings[0]; index++) {
@@ -729,6 +755,8 @@ static void on_click(App *app, float x, float y)
         if (hit->kind == CHROME_HIT_CONSOLE_INPUT) {
             leave_field(app);
             app->view.focus = CHROME_FOCUS_CONSOLE;
+            if (layout_of(app)->console_id)
+                post(app, browser_post_panel_input(app->browser, layout_of(app)->console_id, 4, 0, 0, 0));
         }
         InvalidateRect(app->window, NULL, FALSE);
         return;
@@ -740,13 +768,23 @@ static void on_click(App *app, float x, float y)
     float panel_width = 0;
     if (panel_at(app, x, y, &panel, &panel_x, &panel_y, &panel_width)) {
         int close = panel_y < PANEL_HEADER_HEIGHT && panel_x >= panel_width - 22;
+        if (!close) {
+            // The keyboard goes with the click (the core marks the view focused too).
+            if (app->view.focus == CHROME_FOCUS_FIELD)
+                leave_field(app);
+            app->view.focus = CHROME_FOCUS_PANEL;
+            app->view.focused_panel = panel;
+        }
         post(app, browser_post_panel_input(app->browser, panel, close ? 3 : 1, panel_x, panel_y, 0));
+        InvalidateRect(app->window, NULL, FALSE);
         return;
     }
     if (!on_page(app, x, y))
         return;
-    if (app->view.focus == CHROME_FOCUS_URL || app->view.focus == CHROME_FOCUS_CONSOLE)
+    if (app->view.focus == CHROME_FOCUS_URL || app->view.focus == CHROME_FOCUS_CONSOLE || app->view.focus == CHROME_FOCUS_PANEL)
         app->view.focus = CHROME_FOCUS_PAGE;
+    if (layout_of(app)->focus != layout_of(app)->page_id && layout_of(app)->page_id)
+        post(app, browser_post_panel_input(app->browser, layout_of(app)->page_id, 4, 0, 0, 0));
     float page_x = x - page_left(app) + app->scroll_x;
     float page_y = y - page_top(app) + app->scroll_y;
     char href[4096];
@@ -858,6 +896,48 @@ static void on_key(App *app, WPARAM key)
         }
         return;
     }
+    // #106: a view has the keyboard: the keys that scroll a page scroll its rows.
+    if (app->view.focus == CHROME_FOCUS_PANEL) {
+        int32_t rows = 0;
+        float height = 0;
+        AcquireSRWLockShared(&app->lock);
+        for (uint32_t index = 0; index < app->shown_panel_count; index++) {
+            if (app->shown_panels[index].id == app->view.focused_panel)
+                height = app->shown_panels[index].height;
+        }
+        ReleaseSRWLockShared(&app->lock);
+        int32_t screen = height > PANEL_HEADER_HEIGHT + PANEL_ROW_HEIGHT ? (int32_t)((height - PANEL_HEADER_HEIGHT) / PANEL_ROW_HEIGHT) - 1 : 1;
+        switch (key) {
+        case VK_DOWN:
+            rows = 1;
+            break;
+        case VK_UP:
+            rows = -1;
+            break;
+        case VK_NEXT:
+        case VK_SPACE:
+            rows = screen;
+            break;
+        case VK_PRIOR:
+            rows = -screen;
+            break;
+        case VK_HOME:
+            rows = -1000000;
+            break;
+        case VK_END:
+            rows = 1000000;
+            break;
+        case VK_ESCAPE:
+            app->view.focus = CHROME_FOCUS_PAGE;
+            if (layout_of(app)->page_id)
+                post(app, browser_post_panel_input(app->browser, layout_of(app)->page_id, 4, 0, 0, 0));
+            InvalidateRect(app->window, NULL, FALSE);
+            return;
+        }
+        if (rows)
+            post(app, browser_post_panel_input(app->browser, app->view.focused_panel, 2, 0, 0, rows));
+        return;
+    }
     // The page has the keyboard: its selection, then scrolling.
     if (control && key == 'C') {
         selection_copy(app);
@@ -951,6 +1031,13 @@ static void on_show(App *app)
     float scroll_y = app->scroll_y;
     int scroll_changed = 0;
     if (shown && shown->tab != app->scrolled_tab) {
+        // The tab that stops being live keeps where it was: a second page draws it there (#106).
+        for (uint32_t index = 0; index < app->tab_count; index++) {
+            if (app->tabs[index].tab == app->scrolled_tab) {
+                app->tabs[index].kept_scroll_x = app->scroll_x;
+                app->tabs[index].kept_scroll_y = app->scroll_y;
+            }
+        }
         app->scrolled_tab = shown->tab;
         scroll_x = 0;
         scroll_y = 0;
@@ -983,9 +1070,15 @@ static void on_show(App *app)
             app->view.focus = CHROME_FOCUS_PAGE;
         }
     }
+    // #106: the core moved the keyboard (panel.focus.*, a split): the view follows. A page field
+    // the keyboard leaves is blurred, or its caret stays drawn beside the new one (#102).
+    ChromeFocus focus_before = app->view.focus;
+    int refocused = chrome_apply_focus(&app->view, layout_of(app), &app->chrome);
     // The window's title follows the page's (the taskbar shows it).
     wchar_t *title = app->chrome.title[0] ? utf8_to_wide(app->chrome.title, strlen(app->chrome.title)) : NULL;
     ReleaseSRWLockExclusive(&app->lock);
+    if (refocused && focus_before == CHROME_FOCUS_FIELD && app->view.focus != CHROME_FOCUS_FIELD)
+        leave_field(app);
     if (title) {
         size_t length = wcslen(title);
         wchar_t *shown_title = malloc((length + 16) * sizeof *shown_title);
@@ -1096,14 +1189,32 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
         return 0;
     }
     case WM_LBUTTONDOWN: {
-        // On the page (not the chrome, the console or a popup): a selection starts.
+        // On the page (not the chrome, the console or a popup): a selection starts. On a seam
+        // (#106): a drag of it, captured so it goes on outside the window.
         float x = (float)(short)LOWORD(long_parameter) / app->density;
         float y = (float)(short)HIWORD(long_parameter) / app->density;
-        if (!app->select.active && !chrome_hit_at(&app->view, x, y) && on_page(app, x, y))
+        const ChromeHit *hit = app->select.active ? NULL : chrome_hit_at(&app->view, x, y);
+        if (hit && hit->kind == CHROME_HIT_SEAM && hit->value < layout_of(app)->seam_count) {
+            app->dragging = 1;
+            app->drag_split = layout_of(app)->seams[hit->value].split;
+            app->drag_before = layout_of(app)->seams[hit->value].before;
+            SetCapture(window);
+            return 0;
+        }
+        if (!app->select.active && !hit && on_page(app, x, y))
             selection_press(app, x, y, (wide & MK_SHIFT) != 0);
         return 0;
     }
     case WM_LBUTTONUP: {
+        if (app->dragging) {
+            // The drag's end: the core saves the layout once, here.
+            app->dragging = 0;
+            if (GetCapture() == window)
+                ReleaseCapture();
+            post(app, browser_post_panel_input(app->browser, app->drag_split, 6, (float)(short)LOWORD(long_parameter) / app->density,
+                                               (float)(short)HIWORD(long_parameter) / app->density, (int32_t)app->drag_before));
+            return 0;
+        }
         // A drag, a double or triple click and a shift-click select; only a plain click reaches
         // the page (links, fields). Its press left a collapsed selection there (no highlight,
         // nothing to copy) that a shift-click extends from.
@@ -1118,6 +1229,7 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
     }
     case WM_CAPTURECHANGED:
         app->selecting = 0;
+        app->dragging = 0;
         return 0;
     case WM_RBUTTONUP: {
         float x = (float)(short)LOWORD(long_parameter) / app->density;
@@ -1131,6 +1243,18 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
         float y = (float)(short)HIWORD(long_parameter) / app->density;
         if (app->selecting && (wide & MK_LBUTTON))
             selection_drag(app, x, y);
+        if (app->dragging)
+            post(app, browser_post_panel_input(app->browser, app->drag_split, 5, x, y, (int32_t)app->drag_before));
+        // #106: over a seam (or dragging one), the resize cursor for its direction.
+        const ChromeHit *seam_hit = chrome_hit_at(&app->view, x, y);
+        app->hovering_seam = 0;
+        for (uint32_t index = 0; index < layout_of(app)->seam_count; index++) {
+            const ChromeSeam *seam = &layout_of(app)->seams[index];
+            int this_one = app->dragging ? seam->split == app->drag_split && seam->before == app->drag_before
+                                         : seam_hit && seam_hit->kind == CHROME_HIT_SEAM && seam_hit->value == index;
+            if (this_one)
+                app->hovering_seam = seam->vertical ? 2 : 1;
+        }
         char href[4096];
         int over = 0;
         if (on_page(app, x, y)) {
@@ -1143,7 +1267,7 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
     }
     case WM_SETCURSOR:
         if (LOWORD(long_parameter) == HTCLIENT) {
-            SetCursor(LoadCursorW(NULL, app->hovering_link ? IDC_HAND : IDC_ARROW));
+            SetCursor(LoadCursorW(NULL, app->hovering_seam == 2 ? IDC_SIZEWE : app->hovering_seam == 1 ? IDC_SIZENS : app->hovering_link ? IDC_HAND : IDC_ARROW));
             return TRUE;
         }
         break;

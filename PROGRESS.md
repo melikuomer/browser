@@ -6943,3 +6943,14 @@
   grown ChromeLayout per build (bench now passes a pointer). NOTES.md "#106" written.
 - Gate started on a frozen copy (scratchpad/frozen = HEAD 1da8997 + the diff): host suites
   [logs/233238-106-suites.log], then ASan+UBSan [logs/233238-106-asan.log].
+- Gate on the frozen tree (src identical to this commit): host suites [logs/233238-106-suites.log] "suites failed 0",
+  exit 0, clang 22.1.8: panels 131/0/0, chrome 54/0/0, browser 202/0/0, about 113/0/0, config 36/0/0,
+  windows_compile 50/0/0, macos_compile 46/0/0, linux_smoke 30/0/0, web_globals 466/0/0, wpt_fast "passed 273 failed
+  265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0
+  [logs/233238-106-asan.log]: "suites failed 0", exit 0; panels 131/0/0, chrome 54/0/0, browser 202/0/0, about
+  113/0/0; "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child
+  (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff. No TSan: no thread.
+- Speedometer [logs/003253-106-speedometer.log]: 20 "done true", 20 "no error" (fixtures symlinked from main for the
+  run, removed after; the "exit 1" is the script's final grep).
+- Final Linux dev build [logs/003413-106-build-linux-final.log]; layouts again [logs/003502-106-layouts-final.log],
+  out/panels-layouts-106 incl. 1024x700-all-three-config.txt. No release build, nothing published, redroid not touched.

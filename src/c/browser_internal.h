@@ -500,7 +500,16 @@ struct Browser {
     uint32_t panel_sent_count;
     uint32_t panel_sent_ids[PANEL_STATE_COUNT];
     uint64_t panel_sent_hashes[PANEL_STATE_COUNT];  // of each list last sent: an identical list is not sent again
-    float panel_sent_rects[16];    // the page's and the chrome pieces' rects last sent
+    uint64_t panel_sent_shape;     // hash of the rects, ids, focus, pages and seams last sent
+    // #106: the keyboard's panel (0: the live page) and which tab each page shows. Runtime only:
+    // tab ids do not survive a restart (#86), so a layout's second page takes whatever tab no
+    // other page shows when the browser starts, and the live page is always the active tab's.
+    uint32_t panel_focus;
+    uint32_t panel_live_page;      // the page showing the active tab
+    uint32_t page_panels[PANEL_PAGES];
+    uint32_t page_tabs[PANEL_PAGES];
+    uint32_t panel_reported_generation;  // the config generation whose layout problems went to the error log (+1)
+    uint8_t panel_dragging;        // a seam drag is under way: its edits are saved when it ends
 };
 
 // #104: a click or wheel in a panel, in CSS px from the panel's top left.
@@ -508,6 +517,12 @@ enum {
     PANEL_INPUT_CLICK = 1,
     PANEL_INPUT_WHEEL = 2,   // delta: rows, positive down
     PANEL_INPUT_CLOSE = 3,   // the header's close mark
+    // #106. FOCUS: the user clicked into panel (a page, the toolbar, the console); a page's tab
+    // becomes the active one. DRAG: panel is a split, delta the id of the child before the seam,
+    // x and y the pointer in window CSS px. DRAG_END: the same, and the layout is saved.
+    PANEL_INPUT_FOCUS = 4,
+    PANEL_INPUT_DRAG = 5,
+    PANEL_INPUT_DRAG_END = 6,
 };
 typedef struct PanelInput {
     uint32_t panel;
@@ -527,6 +542,22 @@ void panels_area(Browser *browser, float width, float height, int console_shown)
 // error filled in. panel.close: id's view (0: the newest) goes; -1 when there is none.
 uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *error, size_t error_capacity);
 int panels_close(Browser *browser, uint32_t id);
+// #106: the layout edits (NOTES.md "#106"). Each returns 0, or -1 with error filled in (a
+// sentence for the console); id 0 means the focused panel. side: PANEL_SIDE_*. split_with: a
+// source name, "page", or "" for the same as what is split. target 0: the window.
+enum {
+    PANEL_SIDE_LEFT = 1,
+    PANEL_SIDE_RIGHT = 2,
+    PANEL_SIDE_UP = 3,
+    PANEL_SIDE_DOWN = 4,
+    PANEL_SIDE_INTO = 5,  // into target as a stacked tab
+};
+int panels_split(Browser *browser, uint32_t id, int side, const char *split_with, char *error, size_t error_capacity);
+int panels_close_checked(Browser *browser, uint32_t id, char *error, size_t error_capacity);
+int panels_move(Browser *browser, uint32_t id, int side, uint32_t target, char *error, size_t error_capacity);
+int panels_focus_toward(Browser *browser, int side);
+int panels_focus(Browser *browser, uint32_t id, char *error, size_t error_capacity);
+void panels_reset(Browser *browser);
 // The rows of source `index` for tab into a fresh sink (tests and about: pages): capacity rows
 // from first, every row's children wanted (as an about: page).
 void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, const char *filter, BrowserTab *viewer, Arena *arena, uint32_t first,
@@ -573,6 +604,11 @@ void browser_save_cookies(Browser *browser);
 // The next config generation: entry set (or, with remove, the user's entry for its slot
 // dropped), written to config.txt. 0, or -1 when out of memory.
 int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove);
+// #106: tree (the caller's hold passes to the Browser) becomes current, written to config.txt
+// when save is set: a layout edit made of several entries is one generation, and a seam drag
+// writes the file once, when it ends (browser_config_save).
+void browser_config_install(Browser *browser, ConfigTree *tree, int save);
+void browser_config_save(Browser *browser);
 
 // browser_commands.c: an EVENT_COMMAND record, on the core thread.
 void command_handle(Browser *browser, const uint8_t *payload, size_t length);

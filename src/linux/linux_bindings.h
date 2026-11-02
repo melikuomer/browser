@@ -53,6 +53,19 @@ static const LinuxKeyBinding linux_key_bindings[] = {
     {LINUX_KEY_RIGHT, LINUX_BINDING_ALT, "forward"},
     {'p', LINUX_BINDING_CONTROL | LINUX_BINDING_SHIFT, "palette.open"},
     {'f', LINUX_BINDING_CONTROL, "find"},
+    // #106: panels. Ctrl+Alt+arrows move the keyboard between panels (as the RAD Debugger binds
+    // them); with Shift they move the focused panel to that side of the window.
+    {LINUX_KEY_LEFT, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.focus.left"},
+    {LINUX_KEY_RIGHT, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.focus.right"},
+    {LINUX_KEY_UP, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.focus.up"},
+    {LINUX_KEY_DOWN, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.focus.down"},
+    {LINUX_KEY_LEFT, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT | LINUX_BINDING_SHIFT, "panel.move.left"},
+    {LINUX_KEY_RIGHT, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT | LINUX_BINDING_SHIFT, "panel.move.right"},
+    {LINUX_KEY_UP, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT | LINUX_BINDING_SHIFT, "panel.move.up"},
+    {LINUX_KEY_DOWN, LINUX_BINDING_CONTROL | LINUX_BINDING_ALT | LINUX_BINDING_SHIFT, "panel.move.down"},
+    {'\\', LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.split.right"},
+    {'-', LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.split.down"},
+    {'w', LINUX_BINDING_CONTROL | LINUX_BINDING_ALT, "panel.close"},
 };
 
 // The chrome's clickable regions (chrome.h CHROME_HIT_*, #105) that run a command. Its argument
