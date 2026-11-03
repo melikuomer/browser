@@ -1,0 +1,2 @@
+FAIL opacity_group_holds_the_box_and_its_children: valid 1; opacity at 1 (alpha 128) end at 7; green 2 red 3 blue 4 half 5 video 4294967295 after 0
+suite layout: passed 291 failed 1 skipped 0

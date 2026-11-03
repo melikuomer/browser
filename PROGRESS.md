@@ -6897,6 +6897,98 @@
   web_globals 466/0/0, js_dom 105/0/0, error_log 20/0/0.
 - Gates green on 8fa1be9; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+## #110 half-transparent boxes: CSS group opacity (worker w-159551, 2026-10-30)
+
+- 01:3x start. claude-usage weekly all-models 77 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/layout recreated on branch layout (was f88592a, already in main); phase 0: branch
+  fast-forwarded to main 1d270a7 (no merge commit needed: layout had nothing main lacks).
+- Reading: layout.h OPACITY/OPACITY_END ops exist and raster.c draws them (begin_group/end_group: a layer the size of
+  the clip, composited at alpha, raster.c:1813); layout.c never emits them (paint_segment_open marks opacity < 1 as a
+  stacking context, layout.c:4504; opacity 0 drops ops via PaintSegment.transparent). Plan: PaintSegment.alpha;
+  paint_segment wraps paint_context of a context with 0 < alpha < 255 in synthetic OPACITY/OPACITY_END pieces;
+  DisplayList.java learns kinds 11/12 (saveLayerAlpha/restore).
+- Change: layout.c PaintSegment.alpha (paint_segment_open: 255 for opacity >= 1 or a CSS animation, else
+  round(opacity x 255)); paint_segment writes PAINT_OPACITY_BASE+alpha / PAINT_OPACITY_END pieces around
+  paint_context (both the in-flow and the deferred path), skipped inside an opacity-0 context; the byte move writes
+  them as DISPLAY_OPACITY alpha / DISPLAY_OPACITY_END. DisplayList.java parses kinds 11/12, PageView.java draws them
+  with canvas.saveLayerAlpha(null, alpha) / restore(). layout.h comment updated. test_layout links raster.c now
+  (tests/run.sh) for the painted check.
+- Red tests (tests/test_layout.c test_opacity_groups) on the base layout.c (HEAD, out/red110/layout.c), clang 22.1.8:
+  "suite layout: passed 287 failed 5 skipped 0" [logs/013538-110-opacity-red3.log]: FAIL opacity_half_writes_one_group,
+  opacity_group_holds_the_box_and_its_children, opacity_groups_nest, opacity_group_moves_with_its_box,
+  opacity_overlap_not_darker_and_half_transparent (single ff0000ff overlap ff0000ff: solid blue). Green on the change:
+  "suite layout: passed 292 failed 0 skipped 0" [logs/013548-110-opacity-green3.log]. Images: not covered by a layout
+  test (no decoded image in test_layout); raster.c draws IMAGE inside a group like any op (test_raster opacity cases).
+- tests/Screenshot.java (the Java2D reference the WPT runner paints with) draws OPACITY groups too: a transparent
+  layer per group, composited at alpha on OPACITY_END.
+- WPT: ~/tools/wpt had no css/css-color or css/compositing: `git sparse-checkout add /css/css-color/ /css/compositing/`
+  (537 + 171 files, 3.4 MB + 1.6 MB checked out). Base worktree ~/projects/browser-wt/layout-base110 at 1d270a7 (on
+  disk) for the before run; QuickJS objects copied from merge140's out/host (same vendor, same flags).
+- tests/wpt/build-lib.sh was missing text_select.c, browser_download.c and download.c (#133/#134 added them to run.sh only): every WPT test CRASHed on the first before run [logs/013851-110-wpt-before.log: 452 run, 0 passed]. Fixed in build-lib.sh (copied into the base worktree for its build).
+- WPT css/css-color + css/compositing, before (layout-base110 = 1d270a7) vs after, both with the fixed build-lib.sh and
+  the runner waiting for test-wait as for reftest-wait (WptRunner.java; the first after run had
+  root-element-opacity-change.html "newly failing" only because the runner shot it before its script set opacity 1)
+  [logs/014718-110-wpt-before3.log, logs/014757-110-wpt-after3.log, logs/014835-110-wpt-diff3.log]: before "ran 452
+  tests: 138 passed, 314 failed", after "137 passed, 315 failed"; subtests 1351/11525 both. The one difference,
+  css/compositing/mix-blend-mode/mix-blend-mode-video.html, flips on both sides: the mix-blend-mode directory run 3x
+  per side [logs/*-110-wpt-video-flake.log]: after FAIL, FAIL, PASS; before FAIL, FAIL, FAIL (and the very first pair
+  had it FAIL before, PASS after). Video frame timing, not opacity. Opacity reftests closer without passing (differing
+  pixels before -> after): clip-opacity-out-of-flow 60000 -> 50000, t32-opacity-offscreen-b 10781 -> 6301,
+  t32-opacity-offscreen-with-alpha-c 8867 -> 5987; t32-opacity-basic-0.6-a passes before and after. Reports in
+  reports/conformance/wpt-110-{before,after}.{md,json.gz}.
+- Android sources compile against android-36's android.jar (javac, out/javacheck110); not run on a device (owner's
+  phone; no emulator per JOB-RULES).
+- Layout A/B, base 1d270a7 (layout-base110) vs this tree, clang 22.1.8 -O2 (tests/measure/layout_ab.sh, style_bench, 21
+  first frames per process, 15 rounds A/B/A2, loadavg 2.1-2.4: host shared with another lane)
+  [logs/015039-110-layout-ab.log, .verdict.txt]: every row within noise: hackernews layout -2.1 % (floor +-2.8 %),
+  total -2.1 % (+-3.5 %); wikipedia layout -0.2 % (+-2.4 %), total +0.8 % (+-1.5 %); kagi layout -0.4 % (+-1.9 %),
+  total +1.1 % (+-2.3 %). The fixtures' stylesheets do declare translucent opacities (wikipedia 0.5; kagi .35 .5 .7
+  .8 .82: grep), so these pages are not all opacity-free; whether those rules match boxes on these pages was not
+  checked. Raster: raster.c is not changed (its group code is #70's). Phone: not measured.
+- Host suites + ASan+UBSan on this tree started.
+- Host suites on this tree [logs/015219-110-suites.log] (clang 22.1.8, openjdk 21.0.12.1; loadavg 5-6.6 on 2 vCPUs:
+  other lanes): "suites failed 1": every suite failed 0 (layout 292/0/0, raster 116/0/0, raster_diff 6/0/0, browser
+  200/0/0, web_globals 464/0/0, windows_compile 49/0/0, linux_smoke 30/0/0, DomTest and BrowserTest ok,
+  html5lib_tokenizer 6976/0/60) except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html (0 subtests instead of 249). Rerun alone [logs/022933-110-wpt-fast-rerun.log]: same.
+  /url/failure.html alone, 42 s, 0 subtests, on all three trees: this branch, the base (layout-base110) and main's
+  merge140 (unpatched runner, built by #140's run.sh) -> the machine's load, not this change (a URL-parsing
+  testharness page; no opacity). To rerun when the load drops.
+- ASan+UBSan [logs/022908-110-asan.log]: exit 124 with no suite run: the 3300 s timeout ran out while gcc was still
+  compiling under loadavg ~6 (2 vCPUs, other lanes). Not a result.
+- 03:25 STOPPED on the usage guard: claude-usage weekly all-models 86 % (>= 85 %). Nothing committed: the change is
+  in this worktree UNCOMMITTED (src/c/layout.c, src/c/layout.h, src/java/dev/meliksah/browser/DisplayList.java,
+  PageView.java, tests/test_layout.c, tests/run.sh, tests/Screenshot.java, tests/wpt/WptRunner.java,
+  tests/wpt/build-lib.sh, NOTES.md "#110", this file, logs/*-110-*, reports/conformance/wpt-110-*). The rule is gates
+  before a commit, and ASan has not run. Next for whoever resumes: when the load is low, ASan+UBSan (HOST_CC=gcc
+  SANITIZE=... tests/run.sh) and wpt_fast again (url/failure.html should give its 249 subtests back), then commit.
+  Base worktree ~/projects/browser-wt/layout-base110 (1d270a7, detached, patched runner/build-lib copies) can be
+  removed after.
+- 2026-11-02 22:50 resumed (worker w-c5d621): claude-usage weekly all-models 0 %; loadavg 0.02. Merged main 5cede0b
+  (NOTES.md/PROGRESS.md append conflicts, both sides kept) as the merge commit, then the WIP back on top.
+- Host suites on the merged tree, clang 22.1.8, openjdk 21.0.12.1 [logs/225041-110-suites-merged.log]: "suites failed 0";
+  layout 292/0/0, raster 116/0/0, raster_diff 6/0/0, panels 85/0/0, chrome 41/0/0, linux_smoke 30/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)" (url/failure.html back on a quiet machine);
+  html5lib_tokenizer 6976/0/60 (the standing CDATA-state and xmlViolation skips).
+- ASan+UBSan gcc 14.2.0 [logs/234214-110-asan-merged2.log, 70 min; the first try logs/231230-110-asan-merged.log hit its
+  1750 s timeout while compiling]: "suites failed 1": layout, LeakSanitizer 10880 bytes in 4 objects from
+  tests/test_layout.c parse_list: test_opacity_groups reassigned `parsed` four times without free(parsed.items).
+  Test-only leak; fixed. Every other suite 0 failures; UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is
+  test_error_log.c:140 test_crash_child (deliberate).
+- After the fix, layout alone: ASan+UBSan gcc "suite layout: passed 292 failed 0 skipped 0" [logs/001455-110-asan-layout-leakfix.log],
+  clang "passed 292 failed 0 skipped 0" [logs/001557-110-clang-layout-leakfix.log]. TSan not run: no thread code changed.
+- A/B stays the 2026-10-30 one (base 1d270a7, all within noise); main's merge does not touch the paint path.
+- Committed. Base worktree layout-base110 removed.
+- #142 2026-11-03: main fast-forwarded 5cede0b -> layout 5f499ae (#110 group opacity; the branch held main already). Gate on that
+  tree (worktree browser-wt/merge142): host suites, clang 22.1.8 [logs/003612-142-suites.log]: "suites failed 1" — linux_smoke
+  26/4/0 (input_url, input_select_all_copy, input_select_word, input_copy: timing, under load); linux_smoke alone on 5f499ae then
+  29/1, 30/0, 30/0 and on main 5cede0b 30/0 x3 [logs/0136*-142-linux-smoke-*.log, logs/014*-142-linux-smoke-merge14*-*.log]: a flake,
+  not a regression; full suites re-run [logs/014236-142-suites-rerun.log]: "suites failed 0", layout 292/0/0, raster 116/0/0,
+  raster_diff 6/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)",
+  html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan, gcc 14.2.0 [logs/003612-142-asan.log]: "suites failed 0", exit 0,
+  "runtime error" 0, the one SEGV is test_error_log.c:140 test_crash_child (deliberate); the first full ASan run on #110's final
+  tree. Speedometer [logs/003612-142-speedometer.log]: 20 done true, 20 no error. Layout A/B not redone (no paint-path conflict:
+  a fast-forward). No release build, nothing published.
 
 ## #106: panels, phase 3 of 4: editing the layout (worker w-542317, 2026-11-02)
 
@@ -6954,3 +7046,10 @@
   run, removed after; the "exit 1" is the script's final grep).
 - Final Linux dev build [logs/003413-106-build-linux-final.log]; layouts again [logs/003502-106-layouts-final.log],
   out/panels-layouts-106 incl. 1024x700-all-three-config.txt. No release build, nothing published, redroid not touched.
+- #143 2026-11-03: viz 6fcfe3e (#106 panels phase 3, layout editing) merged into main as 260ce3d (NOTES/PROGRESS append conflicts
+  kept both; no code conflict, so no chrome-screens / chrome A/B rerun). Gate on 260ce3d (worktree browser-wt/merge143): host suites,
+  clang 22.1.8 [logs/014746-143-suites.log]: "suites failed 0"; panels 131/0/0, chrome 54/0/0, layout 292/0/0, raster 116/0/0,
+  browser 202/0/0, about 113/0/0, windows_compile 50/0/0, linux_smoke 30/0/0, raster_diff 6/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0
+  [logs/014746-143-asan.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/014746-143-speedometer.log]: 20 done true, 20 no error. No release build, nothing published.

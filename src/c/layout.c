@@ -375,8 +375,12 @@ typedef struct PaintSegment {
     uint8_t deferred;
     // opacity: 0. The context composites to nothing: paint_reorder drops its drawing ops and
     // keeps its links, clips and layers (#99: YouTube's touch feedback layers, always present,
-    // opacity 0 until a finger is down). Other opacities still paint opaque.
+    // opacity 0 until a finger is down).
     uint8_t transparent;
+    // 0 < opacity < 1 (#110): the context is painted as one group, OPACITY alpha ... OPACITY_END
+    // around it, so overlapping children inside it do not darken each other (CSS Color 4,
+    // "opacity"). 255: no group.
+    uint8_t alpha;
 } PaintSegment;
 
 typedef struct PositionedBox {
@@ -4505,6 +4509,10 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
                        translated;
     segment->deferred = (uint8_t)always;
     segment->transparent = computed->opacity <= 0 && !computed->animated;
+    // A box with a CSS animation keeps painting opaque, as the opacity-0 rule above lets it: the
+    // animation does not run here, and pages fade content in from a low opacity to 1.
+    float opacity = computed->opacity;
+    segment->alpha = computed->animated || opacity >= 1 ? 255 : opacity <= 0 ? 0 : (uint8_t)(opacity * 255.0f + 0.5f);
     return layout->segment_count++;
 }
 
@@ -8208,14 +8216,20 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
 // whole is balanced (a box's content between its own clip push and pop), so only the few ops
 // at a context's edges (its layer and clip ops) are looked at one by one.
 
-// One run of the new order: `size` bytes of the old list from `source`, or (source SIZE_MAX) a
-// CLIP_POP written again. The pass plans the order as pieces first and moves bytes once at
+// One run of the new order: `size` bytes of the old list from `source`, or an op the pass writes
+// itself: (source SIZE_MAX) a CLIP_POP written again, PAINT_OPACITY_END, or PAINT_OPACITY_BASE +
+// alpha for an OPACITY that opens a group (#110). Every source at or above PAINT_WRITTEN is one
+// of those; no list comes near that size. The pass plans the order as pieces first and moves bytes once at
 // the end, and only from the first byte that moves: a list whose boxes all stay put is not
 // copied at all, and one whose fixed boxes go to the end copies just its tail.
 typedef struct PaintPiece {
     size_t source;
     size_t size;
 } PaintPiece;
+
+#define PAINT_OPACITY_END (SIZE_MAX - 1)
+#define PAINT_OPACITY_BASE (SIZE_MAX - 512)
+#define PAINT_WRITTEN PAINT_OPACITY_BASE
 
 typedef struct PaintWriter {
     Arena *frame;
@@ -8269,9 +8283,9 @@ static void paint_piece(PaintWriter *writer, size_t source, size_t size)
     if (writer->failed || size == 0)
         return;
     writer->length += size;
-    if (source != SIZE_MAX && writer->piece_count > 0) {
+    if (source < PAINT_WRITTEN && writer->piece_count > 0) {
         PaintPiece *last = &writer->pieces[writer->piece_count - 1];
-        if (last->source != SIZE_MAX && last->source + last->size == source) {
+        if (last->source < PAINT_WRITTEN && last->source + last->size == source) {
             last->size += size;
             return;
         }
@@ -8421,10 +8435,21 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         order->open[order->open_top++] = clip;
     }
     writer->transparent += segment->transparent;
+    // The group sits inside the clips the segment paints in and around everything the context
+    // paints, its own clip push and pop included, so groups and clips nest.
+    int group = order->contexts[index] && segment->alpha < 255 && !writer->transparent;
     if (!segment->deferred) {
-        if (order->contexts[index])
+        if (order->contexts[index]) {
+            if (group) {
+                paint_piece(writer, PAINT_OPACITY_BASE + segment->alpha, 8);
+                writer->inserted++;
+            }
             paint_context(writer, order, index);
-        else
+            if (group) {
+                paint_piece(writer, PAINT_OPACITY_END, 8);
+                writer->inserted++;
+            }
+        } else
             paint_own(writer, order, index, segment->start, segment->end, 0);
         writer->transparent -= segment->transparent;
         return;
@@ -8442,9 +8467,17 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         memcpy(reopen, writer->clips, (size_t)depth * sizeof *reopen);
     for (uint32_t level = 0; level < depth; level++)
         paint_pop(writer);
-    if (order->contexts[index])
+    if (order->contexts[index]) {
+        if (group) {
+            paint_piece(writer, PAINT_OPACITY_BASE + segment->alpha, 8);
+            writer->inserted++;
+        }
         paint_context(writer, order, index);
-    else
+        if (group) {
+            paint_piece(writer, PAINT_OPACITY_END, 8);
+            writer->inserted++;
+        }
+    } else
         paint_own(writer, order, index, segment->start, segment->end, 0);
     writer->transparent -= segment->transparent;
     for (uint32_t level = 0; level < depth && !writer->failed; level++) {
@@ -8670,7 +8703,7 @@ static void paint_reorder(Layout *layout, size_t root_content)
     for (uint32_t index = first_moved; index < writer.piece_count; index++) {
         const PaintPiece *piece = &writer.pieces[index];
         aside += piece->size;
-        if (piece->source != SIZE_MAX && (largest == UINT32_MAX || piece->size > writer.pieces[largest].size))
+        if (piece->source < PAINT_WRITTEN && (largest == UINT32_MAX || piece->size > writer.pieces[largest].size))
             largest = index;
     }
     if (largest != UINT32_MAX)
@@ -8688,6 +8721,12 @@ static void paint_reorder(Layout *layout, size_t root_content)
         if (piece->source == SIZE_MAX) {
             put_u32(scratch_bytes + at, DISPLAY_CLIP_POP);
             put_u32(scratch_bytes + at + 4, 0);
+        } else if (piece->source == PAINT_OPACITY_END) {
+            put_u32(scratch_bytes + at, DISPLAY_OPACITY_END);
+            put_u32(scratch_bytes + at + 4, 0);
+        } else if (piece->source >= PAINT_OPACITY_BASE) {
+            put_u32(scratch_bytes + at, DISPLAY_OPACITY);
+            put_u32(scratch_bytes + at + 4, (uint32_t)(piece->source - PAINT_OPACITY_BASE));
         } else {
             memcpy(scratch_bytes + at, layout->bytes + piece->source, piece->size);
         }

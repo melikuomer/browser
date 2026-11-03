@@ -15,6 +15,7 @@
 
 #include "check.h"
 #include "dom.h"
+#include "raster.h"
 #include "selector.h"
 #include "form.h"
 #include "layout.h"
@@ -137,7 +138,7 @@ static Parsed parse_list(const char *bytes, size_t length)
             for (uint32_t index = 0; index < float_count && index < 64; index++)
                 item->path[index] = read_f32(bytes + position + 32 + index * 4);
             position += 32 + (size_t)float_count * 4;
-        } else if (item->kind == DISPLAY_CLIP_POP || item->kind == DISPLAY_LAYER) {
+        } else if (item->kind == DISPLAY_CLIP_POP || item->kind == DISPLAY_LAYER || item->kind == DISPLAY_OPACITY || item->kind == DISPLAY_OPACITY_END) {
             if (position + 8 > length)
                 return parsed;
             item->flags = read_u32(bytes + position + 4);
@@ -2384,6 +2385,123 @@ static void test_positioned_percent_width(void)
 // opacity, so they painted solid. A box with opacity 0 composites to nothing: it and
 // everything in it, positioned descendants and children that say visibility: visible included.
 // It still takes taps (browsers hit-test it), so its links stay in the list.
+// #110: 0 < opacity < 1 paints the box as one group (CSS Color 4 "opacity": the element and its
+// descendants are rendered offscreen and composited at the alpha). Before, layout never wrote
+// OPACITY and such boxes painted solid.
+static uint32_t opacity_index(const Parsed *parsed, uint32_t kind, uint32_t nth_one)
+{
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        if (parsed->items[index].kind == kind && nth_one-- == 0)
+            return index;
+    }
+    return UINT32_MAX;
+}
+
+static uint32_t first_rect_of_color(const Parsed *parsed, uint32_t color)
+{
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_RECT && parsed->items[index].color == color)
+            return index;
+    }
+    return UINT32_MAX;
+}
+
+static void test_opacity_groups(void)
+{
+    char detail[256];
+    // The group wraps the box's own background, its children's rects, its text and a video. It
+    // is a stacking context, so it paints after the flow's text ("after"), as CSS orders it.
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#00ff00'>"
+                                "<div style='height:20px;background:#ff0000'></div>"
+                                "<div style='height:20px;margin-top:-10px;background:#0000ff'></div>"
+                                "half <video width=40 height=20></video></div><p>after</p>",
+                                400);
+    uint32_t open = opacity_index(&parsed, DISPLAY_OPACITY, 0);
+    uint32_t close = opacity_index(&parsed, DISPLAY_OPACITY_END, 0);
+    uint32_t green = first_rect_of_color(&parsed, 0xFF00FF00u);
+    uint32_t red = first_rect_of_color(&parsed, 0xFFFF0000u);
+    uint32_t blue = first_rect_of_color(&parsed, 0xFF0000FFu);
+    const Item *half = text_item(&parsed, "half");
+    const Item *after = text_item(&parsed, "after");
+    uint32_t half_index = half ? (uint32_t)(half - parsed.items) : UINT32_MAX;
+    uint32_t after_index = after ? (uint32_t)(after - parsed.items) : UINT32_MAX;
+    // A video with no decoded frame yet is its black box (test_media_boxes); a frame would be a
+    // VIDEO item in the same place.
+    uint32_t video = first_rect_of_color(&parsed, 0xFF000000u);
+    snprintf(detail, sizeof detail, "valid %d; opacity at %u (alpha %u) end at %u; green %u red %u blue %u half %u video %u after %u", parsed.valid, open,
+             open != UINT32_MAX ? parsed.items[open].flags : 0, close, green, red, blue, half_index, video, after_index);
+    check(parsed.valid && count_kind(&parsed, DISPLAY_OPACITY) == 1 && count_kind(&parsed, DISPLAY_OPACITY_END) == 1 && open != UINT32_MAX &&
+              parsed.items[open].flags == 128,
+          "opacity_half_writes_one_group", detail);
+    check(open < green && green < red && red < blue && blue < close && half_index < close && video < close && open < half_index && open < video &&
+              after_index < open,
+          "opacity_group_holds_the_box_and_its_children", detail);
+
+    free(parsed.items);
+
+    // Nested: two groups, the inner inside the outer.
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5'><div style='opacity:0.25;background:#ff0000;height:10px'></div></div>",
+                         400);
+    uint32_t outer = opacity_index(&parsed, DISPLAY_OPACITY, 0);
+    uint32_t inner = opacity_index(&parsed, DISPLAY_OPACITY, 1);
+    uint32_t inner_end = opacity_index(&parsed, DISPLAY_OPACITY_END, 0);
+    uint32_t outer_end = opacity_index(&parsed, DISPLAY_OPACITY_END, 1);
+    snprintf(detail, sizeof detail, "%u (%u) %u (%u) %u %u", outer, outer != UINT32_MAX ? parsed.items[outer].flags : 0, inner,
+             inner != UINT32_MAX ? parsed.items[inner].flags : 0, inner_end, outer_end);
+    check(parsed.valid && outer < inner && inner < inner_end && inner_end < outer_end && outer_end != UINT32_MAX && parsed.items[outer].flags == 128 &&
+              parsed.items[inner].flags == 64,
+          "opacity_groups_nest", detail);
+
+    free(parsed.items);
+
+    // No group: opacity 1, and a box with a CSS animation (it fades in; animations do not run).
+    parsed = layout_html("<style>body{margin:0} .in{opacity:0.2;animation:appear 1s forwards} @keyframes appear{to{opacity:1}}</style>"
+                         "<div style='opacity:1;background:#ff0000'>one</div><div class=in>fading</div>",
+                         400);
+    check(parsed.valid && count_kind(&parsed, DISPLAY_OPACITY) == 0, "opacity_one_and_animated_write_no_group", NULL);
+
+    free(parsed.items);
+
+    // A positioned translucent box keeps its place in paint order and its group.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative'><div style='position:absolute;top:0;left:0;width:50px;"
+                         "height:50px;opacity:0.5;background:#0000ff;z-index:2'></div><div style='background:#ff0000;height:50px'></div></div>",
+                         400);
+    open = opacity_index(&parsed, DISPLAY_OPACITY, 0);
+    close = opacity_index(&parsed, DISPLAY_OPACITY_END, 0);
+    red = first_rect_of_color(&parsed, 0xFFFF0000u);
+    blue = first_rect_of_color(&parsed, 0xFF0000FFu);
+    snprintf(detail, sizeof detail, "red %u, opacity %u blue %u end %u", red, open, blue, close);
+    check(parsed.valid && red < open && open < blue && blue < close && close != UINT32_MAX, "opacity_group_moves_with_its_box", detail);
+
+    free(parsed.items);
+
+    // Painted: the overlap of two children inside a 0.5 group is no darker than either alone,
+    // and the group is half transparent over the white page (raster.c draws the list).
+    const char *html = "<style>body{margin:0}</style><div style='opacity:0.5'>"
+                       "<div style='height:20px;width:40px;background:#0000ff'></div>"
+                       "<div style='height:20px;width:40px;margin-top:-10px;background:#0000ff'></div></div>";
+    Document *document = html_parse(html, strlen(html));
+    size_t length = 0;
+    char *bytes = layout_document(document, &test_metrics, 100, test_frame, &length);
+    static uint32_t pixels[100 * 40];
+    RasterTarget target = {pixels, 100, 40, 100};
+    RasterView view = {1, 0, 0, 0xFFFFFFFFu};
+    RasterPlatform platform = {NULL, NULL, NULL, NULL};
+    RasterStats stats;
+    memset(&stats, 0, sizeof stats);
+    Arena *raster_frame = arena_create(1 << 20);
+    int whole = bytes && raster_draw(&target, &view, &platform, bytes, length, raster_frame, &stats);
+    uint32_t single = pixels[5 * 100 + 20];    // y 5: the first child only
+    uint32_t overlap = pixels[15 * 100 + 20];  // y 15: both
+    uint32_t outside = pixels[5 * 100 + 70];
+    snprintf(detail, sizeof detail, "whole %d; single %08x overlap %08x outside %08x", whole, single, overlap, outside);
+    check(whole && single == overlap && outside == 0xFFFFFFFFu && (single & 0xFF) == 0xFF && ((single >> 16) & 0xFF) >= 126 && ((single >> 16) & 0xFF) <= 129,
+          "opacity_overlap_not_darker_and_half_transparent", detail);
+    arena_destroy(raster_frame);
+    arena_reset(test_frame);
+    document_destroy(document);
+}
+
 static void test_opacity_zero(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:48px;height:48px'>"
@@ -2962,6 +3080,7 @@ int main(int argument_count, char **arguments)
     test_positioned_percent_width();
     test_hit_pointer_events();
     test_opacity_zero();
+    test_opacity_groups();
     test_video_op_walked();
     test_youtube_watch_fixture(fixtures);
     test_svg_empty_mask();

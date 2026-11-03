@@ -1,0 +1,1 @@
+(host cc: gcc (Debian 14.2.0-19) 14.2.0; sanitize: -fsanitize=address,undefined -fno-sanitize-recover=undefined)

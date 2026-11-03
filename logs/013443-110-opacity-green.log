@@ -1,0 +1,14 @@
+PASS paint_order_opacity_context
+PASS hit_opacity_zero_still_takes_taps
+PASS opacity_zero_absolute_paints_nothing
+PASS opacity_zero_subtree_paints_nothing
+PASS opacity_zero_link_still_tappable
+PASS opacity_zero_with_animation_still_paints
+PASS opacity_half_still_paints
+PASS opacity_half_writes_one_group
+FAIL opacity_group_holds_the_box_and_its_children: valid 1; opacity at 1 (alpha 128) end at 8; green 2 red 3 blue 4 half 5 image 4294967295 after 0
+PASS opacity_groups_nest
+PASS opacity_one_and_animated_write_no_group
+PASS opacity_group_moves_with_its_box
+PASS opacity_overlap_not_darker_and_half_transparent
+suite layout: passed 291 failed 1 skipped 0

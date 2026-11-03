@@ -1,0 +1,6 @@
+after: [('mix-blend-mode-video-sibling.html', 'FAIL', 0), ('mix-blend-mode-video.html', 'FAIL', 0)]
+before: [('mix-blend-mode-video-sibling.html', 'FAIL', 0), ('mix-blend-mode-video.html', 'FAIL', 0)]
+after: [('mix-blend-mode-video-sibling.html', 'FAIL', 0), ('mix-blend-mode-video.html', 'FAIL', 0)]
+before: [('mix-blend-mode-video-sibling.html', 'FAIL', 0), ('mix-blend-mode-video.html', 'FAIL', 0)]
+after: [('mix-blend-mode-video-sibling.html', 'PASS', 81108), ('mix-blend-mode-video.html', 'PASS', 45000)]
+before: [('mix-blend-mode-video-sibling.html', 'FAIL', 0), ('mix-blend-mode-video.html', 'FAIL', 0)]

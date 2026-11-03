@@ -1,0 +1,6 @@
+FAIL opacity_half_writes_one_group: valid 1; opacity at 4294967295 (alpha 0) end at 4294967295; green 1 red 2 blue 3 half 4 video 4294967295 after 0
+FAIL opacity_group_holds_the_box_and_its_children: valid 1; opacity at 4294967295 (alpha 0) end at 4294967295; green 1 red 2 blue 3 half 4 video 4294967295 after 0
+FAIL opacity_groups_nest: 4294967295 (0) 4294967295 (0) 4294967295 4294967295
+FAIL opacity_group_moves_with_its_box: red 0, opacity 4294967295 blue 1 end 4294967295
+FAIL opacity_overlap_not_darker_and_half_transparent: whole 1; single ff0000ff overlap ff0000ff outside ffffffff
+suite layout: passed 287 failed 5 skipped 0
