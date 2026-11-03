@@ -7443,3 +7443,20 @@
   no reports [logs/170937-149-linux-http-asan-tsan.log].
 - Result: branch eyeballs ready for /browser-merge. Not done: a page load through the Linux skin A/B (see the
   loopback cost above), anything on Windows or a phone. No release build, nothing published.
+
+## #152 merge eyeballs e56181e (#149: RFC 8305 Happy Eyeballs, WinHTTP IPv6 fast fallback) into main (worker w-0cb734, 2026-11-03)
+
+- start 19:23: claude-usage weekly all-models 29 % (18:10, same worker session); INBOX unchanged. Disk / 7777 MB free.
+  Worktree ~/projects/browser-wt/merge152 (detached) from main 50e49fe (after #150); `git merge --no-ff e56181e` -> 81168b2.
+  Conflicts only in NOTES.md and PROGRESS.md: both sides appended at the end (#150 on main, #149 on the branch). Kept main's
+  then the branch's, blank line at each seam; every line of both sides present (comm: 0 missing each), no duplicated heading.
+  No code conflict. main fast-forwarded 50e49fe -> 81168b2.
+- Host suites on 81168b2, clang 22.1.8, openjdk 21.0.12.1 [logs/192356-152-suites.log]: "suites failed 0"; linux_http
+  12/0/0, linux_smoke 30/0/0, network 34/0/0, browser 209/0/0, windows_compile 53/0/0, kagi_stream 2/0/0, web_globals
+  496/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60
+  (standing skips). 47 suite lines, none with failures other than wpt_fast's baseline.
+- ASan+UBSan: deferred (owner 2026-11-03).
+- Speedometer on 81168b2, PORT 8152 [logs/195249-152-speedometer.log]: 20 "done true", 20 "no error"; own server stopped
+  (2 processes before, 0 after).
+- Accepted cost (owner 2026-11-03, from #149's A/B): +0.2 ms per new loopback connection (1161 -> 1369 us) against
+  5.68 s -> 0.61 s TTFB on this VM. No new A/B at merge (item did not ask). Not run: release build (skill).
