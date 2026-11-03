@@ -7288,3 +7288,77 @@
 - Speedometer on 77afc63 [logs/111911-147-speedometer.log]: 20 "done true", 20 "no error" (PORT 8147, own server, stopped
   after: 2 -> 0; mirror copied in from main since it is gitignored).
 - Result: main fast-forwarded to this tree, contains viz cddb0e0. No release build, nothing published.
+
+## #148 (worker w-d87724): claude.ai stops on Cloudflare's "Performing security verification" (2026-11-03)
+
+- Start: claude-usage weekly all-models 26 % (< 85 %). INBOX read up to 2026-10-28 (#131), nothing newer. Worktree
+  ~/projects/browser-wt/turnstile, branch turnstile from main cdd1996. Disk / 9.8 GB free.
+- Linux dev binary built [logs/*-148-build-linux-dev.log]. Diagnostic copies (never in the tree) under out/c148/diagtree:
+  a QuickJS that logs each distinct failed property read / `in` (owner constructor + name) to $QJS_MISS_LOG, a
+  js_worker.c that dumps worker sources and worker<->page messages to $DIAG_DIR, a prelude whose crypto.subtle is a
+  logging Proxy. Live loads so far: 6 (out/c148/live-loads.txt), each one page load, 45-100 s, no loop.
+- Step 1 reproduced (live 1, honest UA, out/c148/honest-50s.png, HAR out/c148/honest-1.har): 403, orchestrate, api.js,
+  fo POST, widget frame (663 KB), widget fo POST (2 MB), eb POST, then the GET to brunhild.challenges.cloudflare.com/.../i/
+  made by a worker: **it does not stall, it fails to connect** ("ConnectException: Failed to connect", 5.1 s).
+  brunhild.challenges.cloudflare.com has AAAA records only (dig @1.1.1.1: no A, SOA only) and this VM has no IPv6
+  route; `curl https://brunhild.challenges.cloudflare.com/` fails the same way (exit 7, 5.1 s). Environment, not ours.
+  Side observation: every new connection here costs ~5.7 s (claude.ai, api.js, favicon) because linux_http.c tries
+  getaddrinfo's order, IPv6 first, with no Happy Eyeballs (RFC 8305), and v6 connects hang ~5 s on this VM.
+- The probe's worker (dumped, out/c148/diag2/worker-*.js and worker-messages.txt): a blob worker that evals what the
+  frame posts; the frame posts `fetch(brunhild/.../i/..., {mode:'cors', credentials:'omit', cache:'no-store'})` and the
+  worker posts back status+headers or String(error). Ours posted "TypeError: Failed to fetch: ConnectException: ...".
+  So the fetch rejects as Fetch says (test_browser worker_fetch_connect_failure_rejects, passes today, kept as guard).
+  Other worker probes: navigator fields, performance.now() resolution (ours 5 us; HR Time coarsens to 100 us when not
+  cross-origin isolated: a deviation, not shown to matter), timers.
+- Live 2 (honest, parent message log): init, requestExtraParams, translationInit, food 1..2, overrunBegin at ~34 s,
+  food to 54, then api.js says "Turnstile Widget seem to have crashed", the page goes to /login (403 again, new
+  challenge). Live 5 (`config.set site claude.ai ua chrome`): the same, overrunBegin at ~29 s, same crash and reload.
+  Neither UA gets further.
+- Failed reads seen in the widget's run (out/c148/diag2/miss.txt): `?.getExtentOfChar` followed by `Object.subtle` (the
+  page's crypto is a plain frozen object, no Crypto/SubtleCrypto interfaces), plus HTMLScriptElement.nonce,
+  EventTarget.baseURI, Navigator.plugins, Storage/Performance prototype members. Live 6 with a logging subtle:
+  the widget calls crypto.subtle.digest('SHA-256', <2 bytes>) and digest('SHA-256', <1 byte>).
+- crypto.subtle (src/c/webcrypto.{c,h}, src/js/webcrypto.js; natives in js_web.c, shared with workers; module listed in
+  browser.c, Browser.java, js_test_util.h; webcrypto.c added to every build/test list next to js_worker.c). Cross-check
+  against OpenSSL 3.5 via a scratch harness: 0 mismatches (hashes, HMAC, 60 AES-GCM shapes, 25 P-256 keys and ECDH).
+  Red on HEAD 1c5372b [logs/163755-148-webcrypto-red.log]: web_globals "passed 468 failed 23"; green
+  [logs/164016-148-webcrypto-green.log] "passed 491 failed 0" (one test bug fixed first: the tamper copy aliased the
+  ciphertext). Worker: red [logs/164123-148-browser-worker-digest-red.log] browser 208/1 (worker_subtle_digest: error
+  ErrorEvent), green [logs/164031-148-browser-worker-digest.log] 209/0/0. Page isSecureContext now counts loopback and
+  file: (secure_context_loopback_is_trustworthy).
+- Live 7 (real digest): digest('SHA-256', 724 B) ok, still overrunBegin. Live 8 (diag SVG text shim): the frame measures
+  emoji and 64-hex strings with getComputedTextLength at 150 px, getExtentOfChar on an emoji, then more digests (1, 14,
+  18, 34240, 2 B); still overrunBegin. Live 9/11 (listener and postMessage logs): parent<->frame messages all delivered
+  (init, params, "cs" stacks, "meow" heartbeats); nothing dropped. Live 10 (CPU samples, out/c148/cpu-samples.txt):
+  busy ~12-35 s, then ~5 % to the end: idle while it stalls. Live 12 (diag: plain "Failed to fetch"): no change.
+  Live 13/14: frame DOM dumps, inconclusive. 14 live loads in all (out/c148/live-loads.txt).
+- Found, not fixed (NOTES "#148"): images in iframes never fire load/error, and an http image stops that frame's timers
+  (out/c148/www/t4.html); no Happy Eyeballs in linux_http.c (~5 s per connection on this VM).
+- nonce / Node.baseURI / navigator.plugins+mimeTypes: red [logs/*-148-challenge-reads-red.log] 5 new failures on HEAD;
+  green [logs/*-148-challenge-reads-green.log] web_globals 496/0/0.
+- Gate 1 (logs/164526-148-suites-1.log) was stopped: the tree changed under it. Gate 2 on a frozen copy
+  (~/projects/browser-wt/turnstile-frozen) started.
+- Coordinator 2026-11-03 ~17:10 (owner's evidence): the owner's Windows network has no IPv6 either (`curl -6
+  https://api6.ipify.org`: could not resolve host) and claude.ai passes there in a mainstream browser, so the brunhild
+  probe's failure is tolerated by the widget and is not the blocker. Kept as an observation only; the "environment,
+  not ours" wording above is withdrawn for the stall. Already tested against it: live 12 posted exactly
+  "TypeError: Failed to fetch" (String() of Chrome's TypeError for a network error) from the probe: no change; real
+  digest (live 7, 11-14): no change; diagnostic getExtentOfChar/getComputedTextLength (live 8): no change; no
+  uncaught error and no dropped message seen near the crash. Next: whether the frame's timers die when food stops.
+- Live 15 (diag: frame timer tick every 2 s plus food log): the frame's timers and food keep running to the end
+  (food 53 at 80.5 s, tick at 80.8 s); then api.js logs "seem to have crashed" and the page reloads into /login. So the
+  frame does not die and food is not capped: the reload is what stops it. My reading: api.js gives up on a widget that
+  produced no result within its window (~60 s after init); the frame never produces one while idle. Still not
+  identified what the frame waits for.
+- Gate 2 host suites on the frozen tree (src identical to this worktree) [logs/170414-148-suites.log]: "suites failed 0",
+  exit 0; clang 22.1.8, openjdk 21.0.12.1; web_globals 496/0/0, browser 209/0/0, js_workers 55/0/0, linux_smoke 30/0/0,
+  windows_compile 53/0/0, macos_compile 49/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)",
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0. ASan+UBSan running.
+- Gate 2 ASan+UBSan (gcc 14.2.0) on the same frozen tree [logs/170414-148-asan.log]: "suites failed 0", exit 0;
+  web_globals 496/0/0, browser 209/0/0, js_workers 55/0/0, script_cache 27/0/0; "runtime error" 0; the AddressSanitizer
+  SEGV lines are test_error_log.c's deliberate crash child. Skipped under SANITIZE by design: linux_smoke, DomTest,
+  BrowserTest, raster_diff. Not run: an A/B of page load (the prelude now builds Crypto's prototype and three small
+  interfaces per page; not measured) and Speedometer (merge gate).
+- Commit on turnstile: crypto.subtle, Crypto interface, loopback secure contexts, nonce, Node.baseURI,
+  navigator.plugins/mimeTypes. claude.ai still stops at "Performing security verification"; blocker not identified
+  (NOTES "#148"). No release build, nothing published.

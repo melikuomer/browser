@@ -25,7 +25,7 @@ for name in quickjs libregexp libunicode dtoa; do
 done
 ENGINE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$D") | sha256sum | cut -c1-16)
 timeout 600 gcc -O2 -shared -fPIC $D -DBROWSER_ENGINE_ID=\"$ENGINE_ID\" -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-    "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/js_worker.c" "$C/error_log.c" "$C/cookie.c" "$C/script_cache.c" "$C/media.c" "$C/media_mp4.c" "$C/media_webm.c" "$C/media_player.c" "$C/media_fake.c" "$C/arena.c" \
+    "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/js_worker.c" "$C/webcrypto.c" "$C/error_log.c" "$C/cookie.c" "$C/script_cache.c" "$C/media.c" "$C/media_mp4.c" "$C/media_webm.c" "$C/media_player.c" "$C/media_fake.c" "$C/arena.c" \
     "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" "$C/form.c" "$C/image.c" "$C/css.c" "$C/style.c" \
     "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -lpthread -o "$B/libbrowser.so"
 SRC=$ROOT/src/java/dev/meliksah/browser

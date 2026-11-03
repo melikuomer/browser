@@ -858,6 +858,23 @@
         }
         return hex;
     });
+    // crypto.subtle: src/js/webcrypto.js, read on first use (#148); [SecureContext], as on a page.
+    var webcryptoExports = null;
+    function webcryptoModule() {
+        if (webcryptoExports === null)
+            webcryptoExports = native.module('webcrypto')(native, { domError: domError, queueTask: function (task) { intrinsics.setTimeout(task, 0); } });
+        return webcryptoExports;
+    }
+    Object.defineProperty(Crypto.prototype, 'subtle', {
+        get: function () {
+            if (this !== crypto)
+                throw new TypeError('Illegal invocation');
+            return global.isSecureContext ? webcryptoModule().subtle : undefined;
+        },
+        enumerable: true, configurable: true
+    });
+    lazy(global, 'SubtleCrypto', function () { return webcryptoModule().SubtleCrypto; });
+    lazy(global, 'CryptoKey', function () { return webcryptoModule().CryptoKey; });
     define(global, 'Crypto', Crypto);
     Object.defineProperty(global, 'crypto', { get: function () { return crypto; }, enumerable: true, configurable: true });
     var Performance = illegalConstructor('Performance');

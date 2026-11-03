@@ -94,7 +94,7 @@
         });
     }
     ['Location', 'History', 'Navigator', 'Screen', 'Performance', 'Storage', 'MediaQueryList', 'VisualViewport', 'DOMStringMap',
-     'DOMImplementation', 'Clipboard'].forEach(function (name) { exposeInterface(name); });
+     'DOMImplementation', 'Clipboard', 'PluginArray', 'MimeTypeArray', 'Plugin', 'MimeType'].forEach(function (name) { exposeInterface(name); });
     // window is a Window: the global's prototype (EventTarget's goes under it once a page
     // names EventTarget, eventtarget.js).
     // QuickJS tags its global object "global" with an own Symbol.toStringTag; browsers say
@@ -396,6 +396,18 @@
         webdriver: false,
         pdfViewerEnabled: false,
     };
+    // NavigatorPlugins (HTML): with no inline PDF viewer, plugins and mimeTypes are empty arrays,
+    // the same object on every read; refresh() does nothing.
+    var pluginArray = Object.create(interfacePrototype('PluginArray'));
+    var mimeTypeArray = Object.create(interfacePrototype('MimeTypeArray'));
+    [interfacePrototype('PluginArray'), interfacePrototype('MimeTypeArray')].forEach(function (arrayPrototype) {
+        getter(arrayPrototype, 'length', function () { return 0; });
+        define(arrayPrototype, 'item', function item(index) { return null; });
+        define(arrayPrototype, 'namedItem', function namedItem(name) { return null; });
+    });
+    define(interfacePrototype('PluginArray'), 'refresh', function refresh() {});
+    navigatorValues.plugins = pluginArray;
+    navigatorValues.mimeTypes = mimeTypeArray;
     var prototype = interfacePrototype('Navigator');
     define(prototype, 'javaEnabled', function javaEnabled() { return false; });
     // net.js does the work.
@@ -498,7 +510,12 @@
     define(global, 'opener', null);
     define(global, 'closed', false);
     define(global, 'name', '');
-    getter(global, 'isSecureContext', function () { return /^https:/.test(native.url()); });
+    // Secure Contexts' "potentially trustworthy" origins: https/wss, file, and loopback hosts
+    // (127.0.0.0/8, [::1], localhost and *.localhost). Ancestor frames are not consulted.
+    getter(global, 'isSecureContext', function () {
+        return /^(https|wss|file):/.test(native.url()) ||
+            /^(http|ws):\/\/([^\/?#@]*@)?(localhost|[^\/?#:]*\.localhost|127\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])(:\d*)?([\/?#]|$)/i.test(native.url());
+    });
     getter(global, 'origin', function () { return new (urlModule().URL)(native.url()).origin; });
 
     // ---- time and frames ---------------------------------------------------------------
@@ -1287,6 +1304,42 @@
         Object.defineProperty(nodePrototype, Symbol.toStringTag, { get: toStringTag, configurable: true });
         illegalConstructor('Node', nodePrototype, true);
         illegalConstructor('Element', elementPrototype, true);
+        // Node.baseURI (DOM): the node document's base URL, which is the first <base href>
+        // resolved against the document's URL, or that URL. (about:blank and srcdoc documents
+        // inheriting their creator's base URL are not modelled: they answer their own URL.)
+        getter(nodePrototype, 'baseURI', function () {
+            var owner = this.nodeType === 9 ? this : this.ownerDocument;
+            var address = owner && owner.URL ? owner.URL : native.url();
+            var base = owner && owner.querySelector ? owner.querySelector('base[href]') : null;
+            if (base) {
+                try {
+                    return new (urlModule().URL)(base.getAttribute('href'), address).href;
+                } catch (error) {
+                    // An href that does not parse leaves the fallback base URL, as HTML's
+                    // "set the frozen base URL" does.
+                }
+            }
+            return address;
+        });
+        // nonce (HTML, HTMLOrSVGElement): an internal slot, not the attribute. Setting or changing
+        // the content attribute sets the slot; setting the IDL attribute sets only the slot. The
+        // slot is kept here with the attribute value it was set against, so an attribute change
+        // after an IDL set wins again. One gap: the attribute set again to that same value is not
+        // seen as a change. No CSP, so the attribute is never hidden on insertion.
+        var nonceSlots = new WeakMap();
+        Object.defineProperty(elementPrototype, 'nonce', {
+            get: function () {
+                var attribute = this.getAttribute('nonce');
+                var slot = nonceSlots.get(this);
+                if (slot && slot.attribute === attribute)
+                    return slot.value;
+                return attribute === null ? '' : attribute;
+            },
+            set: function (value) {
+                nonceSlots.set(this, { value: String(value), attribute: this.getAttribute('nonce') });
+            },
+            enumerable: true, configurable: true
+        });
         // HTMLElement: illegal to construct, except as the super() of a custom element class,
         // which customelements.js answers (construct is set when that module loads).
         var customConstruct = null;
@@ -1738,39 +1791,61 @@
                 image.addEventListener('error', settle, { once: true });
             });
         });
-        // crypto: random numbers from the platform CSPRNG (native.random). No crypto.subtle:
-        // feature checks for it fail cleanly.
+        // crypto: a Crypto (Web Cryptography API), its operations on Crypto.prototype as WebIDL
+        // puts them. Random numbers come from the platform CSPRNG (native.random); crypto.subtle
+        // is src/js/webcrypto.js, read on first use (#148).
         var quota = function () {
             var error = new Error('getRandomValues: more than 65536 bytes asked for');
             error.name = 'QuotaExceededError';
             return error;
         };
-        var cryptoObject = {
-            getRandomValues: function (array) {
-                var integer = array instanceof Int8Array || array instanceof Uint8Array || array instanceof Uint8ClampedArray ||
-                    array instanceof Int16Array || array instanceof Uint16Array || array instanceof Int32Array || array instanceof Uint32Array ||
-                    (typeof BigInt64Array !== 'undefined' && (array instanceof BigInt64Array || array instanceof BigUint64Array));
-                if (!integer) {
-                    var mismatch = new TypeError('getRandomValues: an integer typed array is required');
-                    mismatch.name = 'TypeMismatchError';
-                    throw mismatch;
-                }
-                if (array.byteLength > 65536) throw quota();
-                return native.random(array);
-            },
-            randomUUID: function () {
-                var bytes = native.random(new Uint8Array(16));
-                bytes[6] = (bytes[6] & 0x0f) | 0x40;
-                bytes[8] = (bytes[8] & 0x3f) | 0x80;
-                var hex = '';
-                for (var index = 0; index < 16; index++) {
-                    hex += (bytes[index] < 16 ? '0' : '') + bytes[index].toString(16);
-                    if (index === 3 || index === 5 || index === 7 || index === 9) hex += '-';
-                }
-                return hex;
-            }
+        var cryptoPrototype = interfacePrototype('Crypto');
+        var cryptoObject = Object.create(cryptoPrototype);
+        var checkCrypto = function (object) {
+            if (object !== cryptoObject)
+                throw new TypeError('Illegal invocation');
         };
-        define(global, 'crypto', Object.freeze(cryptoObject));
+        define(cryptoPrototype, 'getRandomValues', function getRandomValues(array) {
+            checkCrypto(this);
+            var integer = array instanceof Int8Array || array instanceof Uint8Array || array instanceof Uint8ClampedArray ||
+                array instanceof Int16Array || array instanceof Uint16Array || array instanceof Int32Array || array instanceof Uint32Array ||
+                (typeof BigInt64Array !== 'undefined' && (array instanceof BigInt64Array || array instanceof BigUint64Array));
+            if (!integer) {
+                var mismatch = new TypeError('getRandomValues: an integer typed array is required');
+                mismatch.name = 'TypeMismatchError';
+                throw mismatch;
+            }
+            if (array.byteLength > 65536) throw quota();
+            return native.random(array);
+        });
+        define(cryptoPrototype, 'randomUUID', function randomUUID() {
+            checkCrypto(this);
+            var bytes = native.random(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 0x0f) | 0x40;
+            bytes[8] = (bytes[8] & 0x3f) | 0x80;
+            var hex = '';
+            for (var index = 0; index < 16; index++) {
+                hex += (bytes[index] < 16 ? '0' : '') + bytes[index].toString(16);
+                if (index === 3 || index === 5 || index === 7 || index === 9) hex += '-';
+            }
+            return hex;
+        });
+        var webcryptoExports = null;
+        var webcryptoModule = function () {
+            if (webcryptoExports === null)
+                webcryptoExports = native.module('webcrypto')(native, { domError: domError, queueTask: function (task) { intrinsics.setTimeout(task, 0); } });
+            return webcryptoExports;
+        };
+        // subtle is [SecureContext]: undefined on an insecure page. Decided on each read rather
+        // than when the prelude runs, since a frame's URL can be settled after that.
+        getter(cryptoPrototype, 'subtle', function () {
+            checkCrypto(this);
+            return global.isSecureContext ? webcryptoModule().subtle : undefined;
+        });
+        exposeInterface('Crypto');
+        lazy(global, 'SubtleCrypto', function () { return webcryptoModule().SubtleCrypto; });
+        lazy(global, 'CryptoKey', function () { return webcryptoModule().CryptoKey; });
+        define(global, 'crypto', cryptoObject);
         // getElementsByTagName / getElementsByClassName as selector queries. They return
         // snapshot arrays like querySelectorAll, not live HTMLCollections: a loop that removes
         // what it finds still sees the removed ones (no site in the logs depends on liveness).

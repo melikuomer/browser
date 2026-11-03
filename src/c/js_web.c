@@ -21,6 +21,7 @@
 #include "layout.h"
 #include "style.h"
 #include "timing.h"
+#include "webcrypto.h"
 
 #define REQUEST_NAVIGATE 1
 #define REQUEST_HISTORY_PUSH 2
@@ -2032,6 +2033,137 @@ JSValue js_native_random(JSContext *context, JSValueConst this_value, int argume
     return JS_DupValue(context, arguments[0]);
 }
 
+// ---- crypto.subtle's natives (#148): src/js/webcrypto.js checks every argument and hands these
+// Uint8Arrays it made itself; the arithmetic is src/c/webcrypto.c. Shared with workers.
+
+// The bytes a Uint8Array (or any typed array) views, or NULL with a TypeError pending.
+static const uint8_t *crypto_bytes(JSContext *context, JSValueConst value, size_t *length)
+{
+    size_t offset;
+    size_t element_size;
+    JSValue buffer = JS_GetTypedArrayBuffer(context, value, &offset, length, &element_size);
+    if (JS_IsException(buffer))
+        return NULL;
+    size_t size;
+    uint8_t *bytes = JS_GetArrayBuffer(context, &size, buffer);
+    JS_FreeValue(context, buffer);
+    if (!bytes || offset > size || *length > size - offset) {
+        JS_ThrowTypeError(context, "detached buffer");
+        return NULL;
+    }
+    return bytes + offset;
+}
+
+// native.cryptoDigest(hash index, bytes) -> ArrayBuffer
+JSValue js_native_crypto_digest(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    uint32_t hash;
+    size_t length;
+    if (argument_count < 2 || JS_ToUint32(context, &hash, arguments[0]) != 0 || hash > WEBCRYPTO_SHA512)
+        return JS_ThrowTypeError(context, "cryptoDigest: a hash index and bytes are required");
+    const uint8_t *data = crypto_bytes(context, arguments[1], &length);
+    if (!data)
+        return JS_EXCEPTION;
+    uint8_t out[WEBCRYPTO_HASH_MAXIMUM_BYTES];
+    webcrypto_digest((WebCryptoHash)hash, data, length, out);
+    return JS_NewArrayBufferCopy(context, out, webcrypto_hash_bytes((WebCryptoHash)hash));
+}
+
+// native.cryptoHmac(hash index, key bytes, data bytes) -> ArrayBuffer
+JSValue js_native_crypto_hmac(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    uint32_t hash;
+    size_t key_length;
+    size_t length;
+    if (argument_count < 3 || JS_ToUint32(context, &hash, arguments[0]) != 0 || hash > WEBCRYPTO_SHA512)
+        return JS_ThrowTypeError(context, "cryptoHmac: a hash index, a key and bytes are required");
+    const uint8_t *key = crypto_bytes(context, arguments[1], &key_length);
+    if (!key)
+        return JS_EXCEPTION;
+    const uint8_t *data = crypto_bytes(context, arguments[2], &length);
+    if (!data)
+        return JS_EXCEPTION;
+    uint8_t out[WEBCRYPTO_HASH_MAXIMUM_BYTES];
+    webcrypto_hmac((WebCryptoHash)hash, key, key_length, data, length, out);
+    return JS_NewArrayBufferCopy(context, out, webcrypto_hash_bytes((WebCryptoHash)hash));
+}
+
+// native.cryptoAesGcm(encrypting, key, iv, additional data, data, tag bytes) -> ArrayBuffer, or
+// null when decryption's tag does not match (or the sizes are refused).
+JSValue js_native_crypto_aes_gcm(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 6)
+        return JS_ThrowTypeError(context, "cryptoAesGcm: six arguments are required");
+    int encrypting = JS_ToBool(context, arguments[0]);
+    uint32_t tag_length;
+    if (JS_ToUint32(context, &tag_length, arguments[5]) != 0)
+        return JS_EXCEPTION;
+    size_t key_length;
+    size_t iv_length;
+    size_t additional_length;
+    size_t length;
+    const uint8_t *key = crypto_bytes(context, arguments[1], &key_length);
+    if (!key)
+        return JS_EXCEPTION;
+    const uint8_t *iv = crypto_bytes(context, arguments[2], &iv_length);
+    if (!iv)
+        return JS_EXCEPTION;
+    const uint8_t *additional = crypto_bytes(context, arguments[3], &additional_length);
+    if (!additional)
+        return JS_EXCEPTION;
+    const uint8_t *data = crypto_bytes(context, arguments[4], &length);
+    if (!data)
+        return JS_EXCEPTION;
+    if (!encrypting && length < tag_length)
+        return JS_NULL;
+    size_t out_length = encrypting ? length + tag_length : length - tag_length;
+    uint8_t *out = js_malloc(context, out_length + 16);
+    if (!out)
+        return JS_EXCEPTION;
+    int status = encrypting ? webcrypto_aes_gcm_encrypt(key, key_length, iv, iv_length, additional, additional_length, data, length, tag_length, out)
+                            : webcrypto_aes_gcm_decrypt(key, key_length, iv, iv_length, additional, additional_length, data, length, tag_length, out);
+    JSValue result = status == 0 ? JS_NewArrayBufferCopy(context, out, out_length) : JS_NULL;
+    js_free(context, out);
+    return result;
+}
+
+// native.cryptoP256(operation, a, b):
+//   0: a = private scalar -> its public point (ArrayBuffer, 65 bytes), or null when a is not in [1, n-1]
+//   1: a = public point   -> whether it is on the curve
+//   2: a = private scalar, b = peer's public point -> the shared X (ArrayBuffer, 32 bytes) or null
+JSValue js_native_crypto_p256(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    uint32_t operation;
+    size_t a_length;
+    if (argument_count < 2 || JS_ToUint32(context, &operation, arguments[0]) != 0)
+        return JS_ThrowTypeError(context, "cryptoP256: an operation and bytes are required");
+    const uint8_t *a = crypto_bytes(context, arguments[1], &a_length);
+    if (!a)
+        return JS_EXCEPTION;
+    if (operation == 0) {
+        uint8_t point[65];
+        if (a_length != 32 || webcrypto_p256_public_key(a, point) != 0)
+            return JS_NULL;
+        return JS_NewArrayBufferCopy(context, point, sizeof point);
+    }
+    if (operation == 1)
+        return JS_NewBool(context, a_length == 65 && webcrypto_p256_check_public(a) == 0);
+    size_t b_length;
+    if (operation != 2 || argument_count < 3)
+        return JS_ThrowTypeError(context, "cryptoP256: unknown operation");
+    const uint8_t *b = crypto_bytes(context, arguments[2], &b_length);
+    if (!b)
+        return JS_EXCEPTION;
+    uint8_t shared[32];
+    if (a_length != 32 || b_length != 65 || webcrypto_p256_ecdh(a, b, shared) != 0)
+        return JS_NULL;
+    return JS_NewArrayBufferCopy(context, shared, sizeof shared);
+}
+
 static JSValue native_cookie(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -3175,6 +3307,7 @@ void js_web_install(JsPage *page)
         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
+        {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
