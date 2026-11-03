@@ -7096,3 +7096,21 @@
   total +2.8 % (floor +-7.3 %), style +6.5 % (floor +-10.6 %); kagi total -2.9 % (floor +-9.8 %), style -1.1 % (floor +-3.9 %).
   The hackernews and wikipedia-layout floors are too wide to say much; a re-run on a quiet host would tighten them. No release
   build, nothing published.
+
+## #139 window error event for uncaught exceptions (worker w-c5d621, 2026-11-03)
+
+- start: claude-usage weekly all-models 7 %. Worktree ~/projects/browser-wt/errorevent, branch errorevent from main 5cede0b.
+- Red [logs/014710-139-red2.log]: "suite js_events: passed 46 failed 5 skipped 0" (test_error_event: listener and
+  onerror see the ErrorEvent; true return and preventDefault keep it off the console; a timer's error too). The
+  first red [logs/014416-139-red-test-had-no-prelude.log] ran the test on a process without the prelude. It was fixed
+  to use js_test_process_with_prelude; logs/014639-139-green-test-had-no-prelude.log is that same mistake.
+  Green [logs/014702-139-green2.log]: "passed 51 failed 0 skipped 0".
+- Host suites, clang 22.1.8, openjdk 21.0.12.1, loadavg ~6 from other lanes [logs/014739-139-suites.log]: "suites
+  failed 1". Every suite failed 0 (js_events 51/0/0, js_workers 55/0/0, web_globals 466/0/0, browser 202/0/0,
+  error_log 20/0/0) except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html 249 -> 0 subtests, the known load hang (#110, #141). wpt_fast alone after
+  [logs/022023-139-wpt-fast-rerun.log]: "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", the same as main.
+  html5lib_tokenizer 6976/0/60 (the standing skips).
+- ASan+UBSan gcc 14.2.0 [logs/022317-139-asan.log]: "suites failed 0", 41 suite lines, js_events 51/0/0, UBSan
+  "runtime error" 0; the one SEGV is test_error_log.c:140 test_crash_child (deliberate). TSan not run: no thread code.
+- Committed on branch errorevent. No build, nothing published.

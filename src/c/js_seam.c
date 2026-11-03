@@ -512,6 +512,32 @@ static JSValue console_log(JSContext *context, JSValueConst this_value, int argu
 void js_report_exception(JsPage *page, const char *prefix)
 {
     JSValue exception = JS_GetException(page->context);
+    // HTML "report an exception" (#139): an ErrorEvent at the window first; a handler that
+    // cancels it (onerror returning true, preventDefault) keeps it off the console and the
+    // error log. Unhandled rejections are another event (unhandledrejection, not modelled) and
+    // the prelude's own failures have no window to fire at. An error thrown while the event
+    // is out (a listener's own) is logged without a second event, as HTML's guard says.
+    int fires = strcmp(prefix, "Uncaught ") == 0 || strcmp(prefix, "Uncaught (in job) ") == 0;
+    if (fires && !page->reporting && JS_IsObject(page->hooks)) {
+        JSValue hook = JS_GetPropertyStr(page->context, page->hooks, "reportException");
+        int cancelled = 0;
+        if (JS_IsFunction(page->context, hook)) {
+            page->reporting = 1;
+            JSValue answer = JS_Call(page->context, hook, JS_UNDEFINED, 1, (JSValueConst *)&exception);
+            page->reporting = 0;
+            if (JS_IsException(answer)) {
+                JS_FreeValue(page->context, JS_GetException(page->context));
+            } else {
+                cancelled = JS_ToBool(page->context, answer) > 0;
+            }
+            JS_FreeValue(page->context, answer);
+        }
+        JS_FreeValue(page->context, hook);
+        if (cancelled) {
+            JS_FreeValue(page->context, exception);
+            return;
+        }
+    }
     size_t length = 0;
     char *text = js_display_string(page->context, page->document->arena, exception, &length);
     js_console_append(page->tab, prefix, strlen(prefix));

@@ -398,6 +398,60 @@ static void test_fragment_link_tap(const char *fixtures)
     process = saved;
 }
 
+// #139: an uncaught exception is reported as HTML "report an exception" says: an ErrorEvent
+// at the window (message, filename, lineno, colno, error), window.onerror called with those five,
+// and a true return or preventDefault() keeps it off the console. Before, it was only logged.
+static int console_mentions(JsTab *tab, const char *needle)
+{
+    size_t length = 0;
+    const char *text = js_tab_console(tab, &length);
+    return text && strstr(text, needle) != NULL;
+}
+
+static void test_error_event(const char *fixtures)
+{
+    // ErrorEvent, window.onerror and dispatch live in the prelude.
+    JsProcess *with_prelude = js_test_process_with_prelude(fixtures);
+    JsTab *tab = js_tab_create(with_prelude);
+    js_tab_navigate(tab, html_parse(page_html, sizeof page_html - 1), "https://events.example/");
+    run(tab, "window.seen = []; window.cancel = false;"
+             "window.addEventListener('error', function (e) {"
+             "  seen.push(['listener', e instanceof ErrorEvent, e.cancelable, /app\\.js$/.test(e.filename), e.lineno, e.colno > 0,"
+             "             e.error instanceof TypeError || (e.error && e.error.message)].join('|'));"
+             "  if (String(e.message).indexOf('prevented') >= 0) e.preventDefault(); });"
+             "window.onerror = function (message, source, lineno, colno, error) {"
+             "  seen.push(['onerror', String(message).indexOf('TypeError') >= 0 || String(message).indexOf('Error') >= 0, /app\\.js$/.test(source), lineno,"
+             "             colno > 0, !!error, arguments.length].join('|'));"
+             "  return window.cancel; };");
+    static const char thrower[] = "var a = 1;\nnull.x = a;";
+    js_tab_run_script(tab, thrower, sizeof thrower - 1, "https://events.example/app.js");
+    char *seen = evaluate(tab, "seen.join(' ; ')", &(int){0});
+    check(strstr(seen, "listener|true|true|true|2|true|true") != NULL, "uncaught_fires_error_event_at_window", seen);
+    check(strstr(seen, "onerror|true|true|2|true|true|5") != NULL, "onerror_gets_five_arguments", seen);
+    check(console_mentions(tab, "TypeError"), "uncancelled_error_still_logged", seen);
+    free(seen);
+
+    run(tab, "seen = []; window.cancel = true;");
+    static const char quiet[] = "throw new Error('quiet one');";
+    js_tab_run_script(tab, quiet, sizeof quiet - 1, "https://events.example/app.js");
+    static const char prevented[] = "throw new Error('prevented one');";
+    run(tab, "window.cancel = false;");
+    js_tab_run_script(tab, prevented, sizeof prevented - 1, "https://events.example/app.js");
+    seen = evaluate(tab, "seen.join(' ; ')", &(int){0});
+    check(!console_mentions(tab, "quiet one") && strstr(seen, "onerror|true|true|1") != NULL, "onerror_true_suppresses_report", seen);
+    check(!console_mentions(tab, "prevented one"), "prevent_default_suppresses_report", seen);
+    free(seen);
+
+    // A timer's uncaught error goes the same way (#111's probe).
+    run(tab, "seen = []; setTimeout(function () { null.y = 1; }, 0);");
+    js_tab_run_timers(tab);
+    seen = evaluate(tab, "seen.length + ' ' + seen.join(' ; ')", &(int){0});
+    check(strncmp(seen, "2 ", 2) == 0, "timer_error_fires_error_event", seen);
+    free(seen);
+    js_tab_destroy(tab);
+    js_process_destroy(with_prelude);
+}
+
 int main(int argc, char **argv)
 {
     process = js_process_create();
@@ -410,6 +464,7 @@ int main(int argc, char **argv)
     test_details_summary();
     test_tap_after_viewport_change();
     test_fragment_link_tap(argc > 1 ? argv[1] : "tests/fixtures");
+    test_error_event(argc > 1 ? argv[1] : "tests/fixtures");
     js_process_destroy(process);
     return check_summary("js_events");
 }

@@ -3561,6 +3561,43 @@
     // ---- what C calls back ----------------------------------------------------------------
 
     return {
+        // HTML "report an exception" (#139): js_report_exception (js_seam.c) hands every uncaught
+        // error of this realm here first. An ErrorEvent goes to the window; window.onerror
+        // sees its five values through the handler slot (js_dom.c handler_listener). Returns
+        // true when a handler cancelled it, and C then leaves it off the console and the error
+        // log. filename/lineno/colno: the first frame with a URL in the error's stack, else the
+        // document. (The worker scope has its own copy in workerscope.js: another realm.)
+        reportException: function (error) {
+            var message;
+            try {
+                message = 'Uncaught ' + String(error);
+            } catch (failure) {
+                message = 'Uncaught exception';
+            }
+            var filename = global.location ? global.location.href : '';
+            var lineno = 0;
+            var colno = 0;
+            var stack = null;
+            try {
+                stack = error && typeof error === 'object' && typeof error.stack === 'string' ? error.stack : null;
+            } catch (failure) {
+                stack = null;
+            }
+            var lines = stack ? stack.split('\n') : [];
+            for (var index = 0; index < lines.length; index++) {
+                var match = /\((.*):(\d+):(\d+)\)\s*$/.exec(lines[index]) || /at (\S+):(\d+):(\d+)\s*$/.exec(lines[index]);
+                if (match && /^[a-z][a-z0-9+.\-]*:/i.test(match[1])) {
+                    filename = match[1];
+                    lineno = +match[2];
+                    colno = +match[3];
+                    break;
+                }
+            }
+            var event = new (buildEventClasses().ErrorEvent)('error', { message: message, filename: filename, lineno: lineno, colno: colno,
+                                                                         error: error, cancelable: true });
+            native.trustEvent(event);
+            return !global.dispatchEvent(event);
+        },
         // ShadowRoot.adoptedStyleSheets (a C accessor): get with one argument, set with two.
         adoptedStyleSheets: function (root, sheets) {
             if (arguments.length < 2)

@@ -3635,3 +3635,23 @@ out/panels-layouts-106 (looked at).
   the rows holding their floats the overlap is gone. detectIncognito's throw is flashb.id's ad script; unrelated.
 - Seen on the way, not fixed: the subject bar (#subtopnav, `white-space: nowrap` with inline-block links) wraps to
   four rows instead of one scrolling row; `Node.insertRow is not a function` from Google CSE on w3schoolsua.
+
+## #139: uncaught exceptions fire the window's error event (2026-11-03)
+
+- Found by #111: js_report_exception (js_seam.c) only logged an uncaught error. HTML "report an exception"
+  (webappapis.html#report-an-exception) fires an ErrorEvent at the global (message, filename, lineno, colno, error,
+  cancelable), and when it is cancelled, the user agent does not report the error to the developer console.
+- Now js_report_exception (src/c/js_seam.c:512) first calls the prelude hook reportException (src/js/prelude.js:3564).
+  The hook builds the ErrorEvent: message "Uncaught " + the error, and filename/lineno/colno from the first stack frame with
+  a URL, else the document's URL. It dispatches the event trusted and returns whether it was cancelled. A cancelled one
+  is left out of the console and the error log. window.onerror's five-argument form and its `return true` already came
+  from handler_listener (js_dom.c), which until now had only been reached by worker errors re-fired at the window.
+- Only plain uncaught errors and job errors fire. Unhandled promise rejections are HTML's unhandledrejection event,
+  which is not modelled, and they keep only the log. The prelude's own failures have no window to fire at.
+  JsPage.reporting (src/c/js_page.h:236) is the spec's guard against re-entry: an error thrown while the event is
+  dispatching (a listener's own) is logged, not fired again.
+- Workers already did this (workerscope.js reportException, #83); unchanged. self.reportError() on the window goes
+  through the same path and now fires too, as HTML says.
+- WPT: html/webappapis/scripting/processing-model-2 is not in the sparse checkout or in wpt_fast. In wpt_fast,
+  /dom/events/event-global-is-still-set-when-reporting-exception-onerror.html still fails on "cannot read property
+  'Function' of undefined" in its setup (another gap; not traced).
