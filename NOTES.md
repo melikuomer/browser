@@ -3599,3 +3599,39 @@ panel.reset (a new command) in its rows. tests/panels-layouts.sh [logs/232534-10
 the bottom, the console on the right, a vertical tab list on the left, all three at once, two pages, views split
 and stacked, a seam dragged with the mouse (tests/linux_input.c drag) and the reset; PNGs in
 out/panels-layouts-106 (looked at).
+
+## #113 (7) and (8): HTML run as script, and w3schools' covered video (2026-11-03)
+
+- (7) What ran the doubleclick output=html answers as script. Reproduced on Linux with a local server
+  (scratch, not committed): the m51 line's shape, "<frame or page URL> native | SyntaxError: unexpected token in
+  expression: '<'", comes from two paths, both inside the document whose URL the line names: a script-inserted
+  `<script src>` whose answer is HTML (prelude's scriptInserted -> net.js fetchScriptText -> evalScript, the stack's
+  only frame is "evalScript (native)"), and a `document.write('<script type="text/html">...')` template, which
+  documentWrite evaluated whatever its type. A parser-inserted `<script src>` with an HTML answer throws the same
+  error, logged without the "native" source. The live AdSense page on 2026-11-03 did not throw it (ads differ per
+  request); the ad answer fetched once (text/html, X-Content-Type-Options: nosniff, 425 KB, 7 inline scripts) runs
+  without a SyntaxError in tests/probe_page. So which script fetched an output=html URL in m51 is not known; what is
+  known is that nothing stopped it.
+- What the standards say. Fetch's main fetch blocks a script-destination answer whose MIME type is audio/*, image/*,
+  video/* or text/csv ("should response to request be blocked due to MIME type?"), and, under
+  X-Content-Type-Options: nosniff (first value), any type that is not a JavaScript MIME type ("... due to nosniff?").
+  A blocked answer is a network error: the element gets `error`, nothing runs. doubleclick sends nosniff with its
+  text/html, so this alone stops the m51 case. Without nosniff an HTML answer still runs and throws, as the spec
+  says; Chrome's ORB would block cross-origin HTML there too; ORB is not modelled here.
+- Done: browser_load.c script_blocked_by_type (parser scripts, main page and frames); net.js fetchScriptText's
+  isJavaScript argument (script-inserted scripts; the prelude passes its javascriptTypes list; link stylesheets pass
+  none and are unchanged: style's nosniff rule (text/css) is not applied anywhere yet); documentWrite runs only a
+  classic-typed script. Still open: document.write'd `<script src>` and modules are not loaded at all, and a write
+  into another document (a frame's `document.open(); document.write(...)`, which this ad does) is dropped.
+- (8) w3schools.com/html/html5_video.asp "does not play". On Linux the video decodes (readyState 4, mp4 H.264) and
+  plays to its end on a click; the page around it was the problem: everything under the subject bar was the
+  footer's dark #282A35. w3.css lays the page out with floated columns in rows that hold them by the clearfix idiom
+  (`.w3-row:after{content:"";display:table;clear:both}`). layout_pseudo dropped a pseudo with empty content, so
+  the rows were 0 px tall and #footerwrapper (its dark background 6344 px tall) started at the page's top, under
+  the sidebar and main column; its background ended up over them. Fix: a block-level ::before/::after with clear
+  moves the line below the floats on its sides, as a block with clear does (layout.c layout_pseudo); the pseudo
+  still gets no box of its own. Why the footer's background painted above the floats rather than below them (CSS
+  paints block backgrounds before floats) was not traced: a 3-element version paints in the right order, and with
+  the rows holding their floats the overlap is gone. detectIncognito's throw is flashb.id's ad script; unrelated.
+- Seen on the way, not fixed: the subject bar (#subtopnav, `white-space: nowrap` with inline-block links) wraps to
+  four rows instead of one scrolling row; `Node.insertRow is not a function` from Google CSE on w3schoolsua.
