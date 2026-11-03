@@ -1240,7 +1240,7 @@ static int install_scope(WorkerThread *thread)
         {"module", js_native_module, 1},  {"platformPrototype", js_native_platform_prototype, 1},
         {"structuredClone", js_native_structured_clone, 2}, {"random", js_native_random, 1},
         {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
-        {"decodeUtf8", js_native_decode_utf8, 1}, {"evalScript", js_native_eval_script, 2},
+        {"decodeUtf8", js_native_decode_utf8, 1}, {"atob", js_native_atob, 1}, {"evalScript", js_native_eval_script, 2},
         {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
         {"workerTerminate", js_native_worker_terminate, 1},
     };

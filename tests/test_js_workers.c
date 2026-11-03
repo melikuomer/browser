@@ -187,6 +187,10 @@ static void test_scope(JsProcess *process)
                       " lo.onmessage = function (e) { workerOrigin = e.data; };",
                       "workerOrigin === 'https://example.com https://example.com blob:https://example.com/'", "blob_worker_location_has_page_origin");
     expect_eventually(tab,
+                      "var decoded = null; var dc = " WORKER("'var e; try { atob(\\\"a\\\"); } catch (x) { e = x.name; } postMessage([atob(\\\"SGk=\\\"), atob(\\\"/w\\\").charCodeAt(0), e].join())'") ";"
+                      " dc.onmessage = function (e) { decoded = e.data; };",
+                      "decoded === 'Hi,255,InvalidCharacterError'", "atob_in_worker");
+    expect_eventually(tab,
                       "var timed = null; var tm = " WORKER("'var seen = []; setTimeout(function () { seen.push(\"b\"); }, 20);"
                       " setTimeout(function () { seen.push(\"a\"); }, 0); var n = 0; var i = setInterval(function () { if (++n === 3)"
                       " { clearInterval(i); postMessage(seen.join() + \":\" + n); } }, 25);'") ";"

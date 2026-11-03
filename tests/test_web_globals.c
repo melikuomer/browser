@@ -180,6 +180,19 @@ static void test_time_frames_microtasks(JsProcess *process, const char *fixtures
     EXPECT(tab, "atob('SGVsbG8sIGT8bnlh') === 'Hello, d\\u00fcnya' && atob(' SGk = ') === 'Hi'", "true", "atob");
     check(throws_with(tab, "btoa('\\u015f')", "InvalidCharacterError"), "btoa_rejects_non_latin1", NULL);
     check(throws_with(tab, "atob('a')", "InvalidCharacterError"), "atob_rejects_bad_length", NULL);
+    // HTML's forgiving-base64 decode, case by case (the WPT base64 cases): whitespace anywhere,
+    // '=' only as one or two at the end of a multiple of 4, leftover bits dropped, every byte
+    // value back as one Latin-1 code unit.
+    EXPECT(tab, "[atob(''), atob('YQ'), atob('YR'), atob('YWI'), atob('YQ=='), atob('YWI='), atob(' Y\\tW\\nJ\\fj\\r '), atob('Y Q = =')].join('|')",
+           "|a|a|ab|a|ab|abc|a", "atob_forgiving_cases");
+    EXPECT(tab, "[['YQ='], ['YQ==='], ['Y=Q='], ['=YQ'], ['YQ=a'], ['YQ\\v'], ['YQ\\u00a0'], ['YWJj\\u00ff'], ['YWJj\\u0100'], ['YQ-_'], [undefined]]"
+                ".map(function (c) { try { atob(c[0]); return 'ok'; } catch (e) { return e.name; } }).join()",
+           "InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,"
+           "InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,InvalidCharacterError,InvalidCharacterError",
+           "atob_rejects");
+    EXPECT(tab, "var bytes = ''; for (var b = 0; b < 256; b++) bytes += String.fromCharCode(b); var big = ''; for (var r = 0; r < 400; r++) big += bytes;"
+                "[atob(btoa(bytes)) === bytes, atob(btoa(big)) === big, atob(btoa(big)).length, atob(null).length, atob(btoa(bytes) + '\\n').charCodeAt(255)].join()",
+           "true,true,102400,3,255", "atob_round_trips_every_byte");
     // IntersectionObserver: the paragraph is on screen at scroll 0, off it at 5000.
     js_tab_set_viewport(tab, 400, 600, 0, 0);
     EXPECT(tab, "var seen = []; new IntersectionObserver(function(entries){ entries.forEach(function(e){ seen.push(e.target.id + ':' + e.isIntersecting); }); })"

@@ -476,6 +476,7 @@ JSValue js_native_crypto_hmac(JSContext *context, JSValueConst this_value, int a
 JSValue js_native_crypto_aes_gcm(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 JSValue js_native_crypto_p256(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 JSValue js_native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_atob(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 JSValue js_native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 
 // js_seam.c, shared with the workers' console and module loader.

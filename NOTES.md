@@ -4009,3 +4009,46 @@ Neither is a small change.
 
 **Seen, not changed.** img.width reflects the content attribute (js_dom.c reflected table) and answers 0 for an
 unsized image; HTML's getter answers the rendered width, else the natural width.
+
+## #154: the Turnstile widget's long run, measured; cf_clearance; atob in C (2026-11-03)
+
+**The stretch is not a diagnostic-build artifact.** On the plain -O2 dev build (no debugger, no diagnostic engine;
+per-thread CPU read from /proc every 50 ms, which does not stop the process the way gdb does), from the widget's fo
+answer to the core thread going idle: 15.15 s, 8.70 s and 10.45 s wall (core CPU 14.46, 7.86, 9.96 s) in three live
+loads, host load 1.1-1.75 from another worker. overrunBegin fired in all three. The work differs per challenge, so
+one live load says little about a speed change; the profile share is the steadier number.
+
+**cf_clearance is fine.** It arrives on the parent's POST .../challenge-platform/h/g/fo/... answer as
+`HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=claude.ai; Expires=+1 y`; the jar stores it and sends
+it on GET /login (unredacted HAR every 2 s, out/c154/c1-load2). cookie.c ignores Partitioned (no partition keys at
+all); that is harmless here because the cookie is set and read in claude.ai's own top-level context. A /login 403 with
+cf_clearance attached is Cloudflare's decision, not a missing cookie. Two of three plain loads reached claude.ai's own
+sign-in page, each only after overrun, the widget "crash" and ~78 s.
+
+**Where the time goes** (sampler: LD_PRELOAD, a CLOCK_THREAD_CPUTIME_ID timer per thread, PC + frame-pointer chain;
+JS frames from a diagnostic copy of quickjs.c that exports its current stack frames, out/c154/jsprof, never in the
+tree). Before the fix: the widget's own code 80 %, our prelude.js 17 % (all of it atob), stylesheets.js 1.7 %; by C
+self time quickjs.c 92 %, our src/c 0.3 %, GC cycle collector 0.6 %. After the fix the widget is 96 % of the run:
+interpreter self 52 %, interpreter helpers 41 % (JS_FreeValueRT 8, JS_ValueToAtom 7, JS_NewArray 3, JS_GetProperty
+2.3, allocation ~6), builtins 6 %. No other page shares the thread in a way that matters (orchestrate page 0.4 %).
+
+**atob moved to C** (js_web.c js_native_atob, windows and workers). The script atob did BASE64.indexOf and a string
+concatenation per character, and the widget decodes its challenge program with it. atob A/B on 256 KB: faster by 98 %
+(new/base 0.0195, A/A floor [-0.6 %, +1.5 %], 15 rounds, tests/measure/atob_ab.sh, logs/205624-154-atob-ab.log);
+prelude.js's share of the widget run 17.2 % -> 1.0 %. Page-load A/B within noise (B/A first paint 1.022 [0.991,
+1.063] vs floor 1.004 [0.978, 1.044], logs/*-154-load-ab.log; B was the slower side on 10 of 12 sites, unexplained,
+not re-run on a quiet host). Speedometer 20/20.
+
+**What is left is the engine, and only the engine helps.** The overrun is the widget comparing Date.now() against its
+own 10 s budget, inside its own frame: running the frame off the core thread would keep the top page responsive but
+would not shorten the widget's run, so it does not fix the overrun. The run needs roughly 1.2-1.6x faster
+interpretation to stay under 10 s across the challenges seen (8-15 s). Measured options: QuickJS -O3 instead of -O2,
+micro.js rows close to the widget's profile, 9 rounds: geomean B/A 1.011 (A/A 1.002, range 0.980-1.025): no gain
+(logs/*-154-quickjs-O3-ab.log, out/c154/flags_ab.sh). PGO was refuted on this host in milestone 12 (above). Computed
+goto dispatch is already on (DIRECT_DISPATCH). What remains are engine designs, not flags: a cache for computed
+string keys (JS_ValueToAtom 7 %: each obj[string] hashes the string into an atom), cheaper refcount release and small
+allocations (~14 %), and the dispatch itself (~14 % of samples land on dispatch lines). Each needs a design written
+before vendor/quickjs-ng is touched.
+
+**Seen, not changed.** CSSStyleSheet.cssRules builds a new array of new rule objects on every read (stylesheets.js
+ruleObject, 1.5-1.9 % of the widget run); CSSOM says [SameObject] CSSRuleList.

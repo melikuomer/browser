@@ -539,6 +539,101 @@ JSValue js_native_decode_utf8(JSContext *context, JSValueConst this_value, int a
     return JS_NewStringLen(context, (const char *)bytes, size);
 }
 
+static int is_base64_space(unsigned char character)
+{
+    return character == '\t' || character == '\n' || character == '\f' || character == '\r' || character == ' ';
+}
+
+// native.atob(string) -> its forgiving-base64 decode (HTML) as a Latin-1 string, or undefined
+// when it is not base64 (the caller throws InvalidCharacterError). In C because the script
+// version paid an indexOf over the alphabet and a string concatenation per character:
+// Cloudflare's Turnstile widget decodes its challenge program with atob, and that one call
+// was 17 % of the widget's 12 s synchronous run, pushing it past the widget's own 10 s budget
+// (#154, NOTES). Shared by windows and workers.
+JSValue js_native_atob(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1)
+        return JS_UNDEFINED;
+    size_t length = 0;
+    const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!text)
+        return JS_EXCEPTION;
+    // Whitespace goes first; then, when what is left divides by 4, one or two trailing '='.
+    // A character outside the alphabet is any byte JS_ToCStringLen did not give as ASCII
+    // too, so no Latin-1 or wider character gets through.
+    size_t significant = 0;
+    for (size_t index = 0; index < length; index++) {
+        if (!is_base64_space((unsigned char)text[index]))
+            significant++;
+    }
+    size_t padding = 0;
+    if (significant % 4 == 0) {
+        for (size_t index = length; index > 0 && padding < 2; index--) {
+            unsigned char character = (unsigned char)text[index - 1];
+            if (is_base64_space(character))
+                continue;
+            if (character != '=')
+                break;
+            padding++;
+        }
+    }
+    size_t keep = significant - padding;
+    if (keep % 4 == 1) {
+        JS_FreeCString(context, text);
+        return JS_UNDEFINED;
+    }
+    // A byte >= 0x80 is written as two UTF-8 bytes; JS_NewStringLen turns each pair back
+    // into one Latin-1 code unit, and the result stays an 8-bit string.
+    char *output = malloc((keep / 4 + 1) * 6);
+    if (!output) {
+        JS_FreeCString(context, text);
+        return JS_ThrowOutOfMemory(context);
+    }
+    size_t written = 0;
+    size_t seen = 0;
+    uint32_t buffer = 0;
+    int bits = 0;
+    for (size_t index = 0; index < length && seen < keep; index++) {
+        unsigned char character = (unsigned char)text[index];
+        if (is_base64_space(character))
+            continue;
+        int value = -1;
+        if (character >= 'A' && character <= 'Z')
+            value = character - 'A';
+        else if (character >= 'a' && character <= 'z')
+            value = character - 'a' + 26;
+        else if (character >= '0' && character <= '9')
+            value = character - '0' + 52;
+        else if (character == '+')
+            value = 62;
+        else if (character == '/')
+            value = 63;
+        if (value < 0) {
+            free(output);
+            JS_FreeCString(context, text);
+            return JS_UNDEFINED;
+        }
+        seen++;
+        buffer = ((buffer << 6) | (uint32_t)value) & 0xFFFF;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            unsigned char byte = (unsigned char)(buffer >> bits);
+            if (byte < 0x80) {
+                output[written++] = (char)byte;
+            } else {
+                output[written++] = (char)(0xC0 | (byte >> 6));
+                output[written++] = (char)(0x80 | (byte & 0x3F));
+            }
+        }
+    }
+    JS_FreeCString(context, text);
+    JSValue result = JS_NewStringLen(context, output, written);
+    free(output);
+    return result;
+}
+
 static void put_bytes(char *output, size_t *at, const void *bytes, uint32_t length)
 {
     memcpy(output + *at, &length, 4);
@@ -3309,7 +3404,7 @@ void js_web_install(JsPage *page)
         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
         {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
-        {"timing", native_timing, 0},
+        {"atob", js_native_atob, 1}, {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
         {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1},
