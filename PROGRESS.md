@@ -7385,3 +7385,61 @@
   (both), wikipedia-portal (both), facebook complete. Hypothesis, not measured beyond the floor: B/A min ratios are
   >= 1.0 on 19 of 24 rows (1.000-1.036, facebook first paint 1.106), consistent with a small per-page cost.
 - Not run: release build (skill), ASan+UBSan (deferred, above).
+
+## #149 (worker w-edb1f7): Happy Eyeballs for the Linux skin's HTTP client (2026-11-03)
+
+- Start: claude-usage weekly all-models 27 % (< 85 %). INBOX read (newest entry 2026-10-28 #131). Worktree
+  ~/projects/browser-wt/eyeballs, branch eyeballs from main cdd1996. Disk / 8.9 GB free.
+- #148's diagnosis does not hold on this VM [logs/170421-149-dns-probe.log]: IPv6 connects do not hang, they fail in
+  0 ms (ENETUNREACH: no v6 default route), and getaddrinfo already sorts IPv4 first here. The ~5 s is getaddrinfo
+  itself: the FIRST AF_UNSPEC lookup on each thread takes 5127-5138 ms (claude.ai, example.com), the second on the
+  same thread 125-132 ms. glibc sends A and AAAA in parallel from one socket, one answer is lost on this network,
+  it waits RES_TIMEOUT (5 s), then switches that thread's resolver state to single-request mode. linux_http.c runs
+  each exchange on a new thread (pthread_create, src/linux/linux_http.c:1215), so every new connection pays it.
+  One getaddrinfo per family, concurrently on two fresh threads: 60-65 ms each, no stall.
+- Plan: RFC 8305 whole, not only section 5: section 3 (separate AAAA and A lookups, concurrently; start on AAAA at
+  once, on A after a 50 ms Resolution Delay) fixes this VM; section 4/5 (interleave families, 250 ms Connection
+  Attempt Delay, first connect wins, losers closed) fixes networks where v6 connects blackhole.
+- Red [logs/170651-149-red-linux-http.log]: new suite tests/test_linux_http.c (linux_http.c included whole, getaddrinfo
+  faked, real loopback sockets; "never answers" = a listener with backlog 0 and a full accept queue, so the SYN is
+  dropped) -> "passed 6 failed 6 skipped 0": blackholed first address 3000 ms (its whole timeout), v6 holes x2 then
+  v4 4001 ms, all-blackholed 1601 ms for an 800 ms timeout, stalling AF_UNSPEC 1500 ms, slow AAAA not raced, cancel
+  during lookup 2000 ms.
+- Fix src/linux/linux_http.c ("name lookup and connection racing" section, connection_open): Lookup shared by the
+  exchange and two detached lookup threads (refcount, eventfd wake), one getaddrinfo per family; Race interleaves
+  families from IPv6, 250 ms Connection Attempt Delay or at once on failure, 50 ms Resolution Delay, one deadline
+  (timeout_ms) over lookup + race, losers closed, TLS on the winner only. Old file in snapshots/linux_http.c.pre-149.
+- Green: "passed 12 failed 0 skipped 0" x5 [logs/*-149-green-linux-http.log, logs/*-149-green-repeat5.log]; measured
+  in-suite: blackhole then good 252 ms, interleave 252 ms, refused then good 0 ms, all-blackholed 800 ms, slow AAAA
+  50 ms (the Resolution Delay), cancel 201 ms. gcc ASan+UBSan x3 and TSan x3: 12/0/0 each, no reports
+  [logs/*-149-linux-http-asan-tsan.log]. Suite wired into tests/run.sh (build + "== suite linux_http").
+- TTFB A/B on this VM [logs/171227-149-ttfb-ab.log, -verdict.log]: tests/measure/ttfb_ab.sh (new; harness
+  tests/measure/ttfb_bench.c includes linux_http.c whole, A = cdd1996's file, B = this tree, same clang 22 -O2,
+  one fresh thread per sample as in the browser, lookup+connect+TLS+GET+first byte), 12 rounds A/B/A2 rotated,
+  load ~1.1. example.com median A 5678 ms, B 618 ms, A2 5672 ms: B/A 0.109 (min 0.114), floor -0.3..+0.1 %.
+  claude.ai median A 5680, B 608, A2 5669 ms: B/A 0.107 (min 0.111), floor -0.5..+0.3 %. Faster by 89 %.
+- Loopback connection-setup A/B [logs/171746-149-loopback-ab.log, -verdict.log]: same harness, plain HTTP to a local
+  python http.server (IPv4 only), median of 40 setups per process, 15 rounds. "localhost": A 1161 us, B 1369 us,
+  A2 1147 us: slower by 18 % (+~210 us per new connection; floor -6.9..+5.8 %): two lookup threads and two
+  getaddrinfo calls instead of one. "127.0.0.1" (no lookup threads): A 837, B 894, A2 848 us: B/A 1.068, floor
+  -7.2..+3.7 %, so slower by ~7 % (+~57 us) at the edge of the floor. The existing page-load benches
+  (tests/measure/load_bench.sh and friends) answer from an in-process fixture network and never reach linux_http.c,
+  so they cannot see this change; a page load through the Linux skin was not run (needs a Linux binary build).
+- Windows: src/win32/win32_platform.c:652 WinHttpConnect, WinHTTP resolves and connects itself; set
+  WINHTTP_OPTION_IPV6_FAST_FALLBACK (140, in zig's mingw winhttp.h:176) on the session after WinHttpOpen. Not run on
+  Windows. Android: src/java/dev/meliksah/browser/Browser.java:948 HttpURLConnection, :954 setConnectTimeout per
+  connect; addresses come from Android's resolver and the platform's okhttp tries routes one by one (not verified
+  on a device); changing that means owning the connect, not a small fix: left, reported.
+- Host suites [logs/171828-149-host-suites.log]: every suite through raster_diff "failed 0" (linux_http 12/0/0,
+  windows_compile 52/0/0, html5lib_tokenizer 6976/0/60 skipped = the standing known list, wpt_fast 273/265/0 with
+  "regressions 0, improved 16" = its known failures); the run hit my outer 1750 s timeout inside linux_smoke.
+  Re-run of the tail [logs/174800-149-host-suites-rest.log]: about 113/0/0, panels 137/0/0, network 34/0/0, chrome
+  99/0/0, ShellTest 14/0/0. linux_smoke alone [logs/174828-149-linux-smoke.log]: "passed 30 failed 0 skipped 0"
+  (dev binary out/browser-dev-linux, local http/https and example.com live through the new connect path).
+- ASan+UBSan (gcc) [logs/174934-149-asan.log]: "suites failed 0"; 45 suites "failed 0" incl. linux_http 12/0/0;
+  html5lib_tokenizer 6976/0/60 (standing known list); the one AddressSanitizer report is test_error_log.c:140
+  test_crash_child (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff
+  (printed), wpt_fast and kagi_stream (not printed). TSan on the new suite only (the thread added is there): 12/0/0 x3,
+  no reports [logs/170937-149-linux-http-asan-tsan.log].
+- Result: branch eyeballs ready for /browser-merge. Not done: a page load through the Linux skin A/B (see the
+  loopback cost above), anything on Windows or a phone. No release build, nothing published.

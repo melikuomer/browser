@@ -1,0 +1,24 @@
+  (blackholed_first_address_loses_to_the_second: 252 ms)
+PASS blackholed_first_address_loses_to_the_second
+PASS race_losers_are_closed
+  (families_interleave: 252 ms)
+PASS families_interleave
+  (refused_address_moves_on_at_once: 0 ms)
+PASS refused_address_moves_on_at_once
+  (all_blackholed_time_out_once: 800 ms)
+PASS all_blackholed_time_out_once
+  (lookups_are_made_per_family: 20 ms)
+PASS lookups_are_made_per_family
+  (resolution_delay_prefers_a_prompt_aaaa: 26 ms)
+PASS resolution_delay_prefers_a_prompt_aaaa
+  (resolution_delay_does_not_wait_for_a_slow_aaaa: 50 ms)
+PASS resolution_delay_does_not_wait_for_a_slow_aaaa
+  (no_address_is_unknown_host: 0 ms)
+PASS no_address_is_unknown_host
+  (ipv4_only_host_connects: 0 ms)
+PASS ipv4_only_host_connects
+  (cancel_during_lookup: 201 ms)
+PASS cancel_during_lookup
+  (cancel_while_connecting: 201 ms)
+PASS cancel_while_connecting
+suite linux_http: passed 12 failed 0 skipped 0

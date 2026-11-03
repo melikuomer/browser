@@ -1,0 +1,10 @@
+localhost: n A 15 B 15 A2 15; errors A 0 B 0 A2 0
+  median A 1161 us  B 1369 us  A2 1147 us
+  min    A 1039 us  B 1282 us  A2 942 us;  max A 1304  B 1471  A2 1426
+  B/A median 1.179  min 1.234
+  A/A floor (A2/A median, 95 % bootstrap) 0.931 .. 1.058  = -6.9 % .. +5.8 %
+127.0.0.1: n A 15 B 15 A2 15; errors A 0 B 0 A2 0
+  median A 837 us  B 894 us  A2 848 us
+  min    A 746 us  B 808 us  A2 682 us;  max A 934  B 1101  A2 1254
+  B/A median 1.068  min 1.083
+  A/A floor (A2/A median, 95 % bootstrap) 0.928 .. 1.037  = -7.2 % .. +3.7 %

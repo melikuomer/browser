@@ -1185,6 +1185,13 @@ int platform_start(App *app)
     // HTTP/2 where the system's WinHTTP has it (Windows 10 1607 and later); refused quietly before.
     DWORD protocol = 0x1 /* WINHTTP_PROTOCOL_FLAG_HTTP2 */;
     WinHttpSetOption(app->session, 133 /* WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL */, &protocol, sizeof protocol);
+    // IPv6 fast fallback (Happy Eyeballs): WinHTTP connects for us, so this option is the only way
+    // to have IPv4 tried while a slow IPv6 attempt is still out (#149; the Linux skin races the
+    // addresses itself, linux_http.c). Session handles only, newer Windows 10 and later; a system
+    // that does not know it refuses it and keeps its old behaviour. Not verified on Windows: the
+    // windows_compile suite only proves it builds.
+    BOOL fast_fallback = TRUE;
+    WinHttpSetOption(app->session, 140 /* WINHTTP_OPTION_IPV6_FAST_FALLBACK */, &fast_fallback, sizeof fast_fallback);
     // TLS 1.2 and 1.3 where the system has them.
     DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | 0x00002000 /* WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 */;
     if (!WinHttpSetOption(app->session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) {

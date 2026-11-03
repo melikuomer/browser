@@ -23,9 +23,11 @@
 //   cancel       shutdown() on the exchange's socket, so a read blocked on a silent stream returns
 //                now. Every request still ends with exactly one answer (platform.h, #81).
 //
-// Not here: proxies (HTTP_PROXY is not read), HTTP/2, TLS session resumption, Happy Eyeballs
-// (addresses are tried in getaddrinfo's order), and a cancel cannot interrupt a DNS lookup (the
-// answer comes when getaddrinfo returns).
+//   connect      RFC 8305 (Happy Eyeballs v2): AAAA and A looked up separately and concurrently,
+//                attempts raced across families 250 ms apart, first connect wins (#149, below).
+//
+// Not here: proxies (HTTP_PROXY is not read), HTTP/2, TLS session resumption, and a cancelled
+// exchange cannot stop its lookups (it stops waiting for them; they finish on their own).
 #include "browser.h"
 #include "url.h"
 
@@ -40,6 +42,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -388,63 +391,299 @@ static int is_ip_literal(const char *host)
     return inet_pton(AF_INET, host, address) == 1 || inet_pton(AF_INET6, host, address) == 1;
 }
 
-// A new connection: DNS, TCP with a connect timeout (polled in slices so a cancel is seen), TLS.
-// 0, or -1 with the error text in error.
-static int connection_open(App *app, HttpJob *job, const char *host, const char *port, int secure, Connection *connection, char *error,
-                           size_t error_capacity)
+// ---- name lookup and connection racing (RFC 8305, Happy Eyeballs v2) ---------------------------------
+//
+// AAAA and A are looked up separately, at the same time, each on its own short-lived thread. One
+// getaddrinfo(AF_UNSPEC) would send both queries in parallel from one socket, and on a network
+// that loses one of the two answers glibc waits its whole 5 s retry timeout before falling back
+// to one query at a time. That fallback is remembered per thread, and every exchange here is a
+// new thread, so on such a network (the VM this was written on, #149: 5.1 s per new connection)
+// every new connection paid it. One family per call is one query per socket, which never trips it.
+//
+// Connecting starts as soon as AAAA has answered, or 50 ms (the Resolution Delay) after A
+// answered first. Attempts alternate families starting with IPv6, a new one starts every 250 ms
+// (the Connection Attempt Delay) or at once when one fails, all of them in flight together; the
+// first to connect wins and the rest are closed. A family whose lookup answers late joins the
+// race when it answers.
+//
+// The sharp edge: getaddrinfo cannot be interrupted. An exchange that won (or was cancelled, or
+// timed out) before a lookup answered leaves that lookup's thread running until the resolver
+// gives up; the thread then frees what it shares with nobody. Those threads touch nothing but
+// their Lookup, so http_stop does not wait for them.
+
+#define RESOLUTION_DELAY_MS 50
+#define CONNECTION_ATTEMPT_DELAY_MS 250
+#define RACE_ADDRESS_LIMIT 16  // per family; a host with more is tried on its first 16
+
+enum {
+    LOOKUP_INET6 = 0,
+    LOOKUP_INET = 1,
+};
+
+// Shared by an exchange thread and its two lookup threads (Lookup.lock); the last of them to let
+// go frees it.
+typedef struct Lookup {
+    pthread_mutex_t lock;
+    int holders;
+    int next_family;               // which family the next lookup thread to start takes
+    char *host;
+    char port[16];
+    struct addrinfo *answers[2];   // [LOOKUP_INET6], [LOOKUP_INET]; NULL when that family has none
+    int done[2];
+    int64_t done_at[2];
+    int wake;                      // eventfd: written by a lookup thread when it answers
+} Lookup;
+
+static void lookup_release(Lookup *lookup)
+{
+    pthread_mutex_lock(&lookup->lock);
+    int last = --lookup->holders == 0;
+    pthread_mutex_unlock(&lookup->lock);
+    if (!last)
+        return;
+    for (int family = 0; family < 2; family++) {
+        if (lookup->answers[family])
+            freeaddrinfo(lookup->answers[family]);
+    }
+    if (lookup->wake >= 0)
+        close(lookup->wake);
+    pthread_mutex_destroy(&lookup->lock);
+    free(lookup->host);
+    free(lookup);
+}
+
+static void lookup_family(Lookup *lookup, int family)
 {
     struct addrinfo hints;
     memset(&hints, 0, sizeof hints);
-    hints.ai_family = AF_UNSPEC;
+    hints.ai_family = family == LOOKUP_INET6 ? AF_INET6 : AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    struct addrinfo *addresses = NULL;
-    if (getaddrinfo(host, port, &hints, &addresses) != 0 || !addresses) {
-        snprintf(error, error_capacity, "UnknownHostException: Unable to resolve host \"%s\": No address associated with hostname", host);
+    struct addrinfo *answers = NULL;
+    if (getaddrinfo(lookup->host, lookup->port, &hints, &answers) != 0)
+        answers = NULL;
+    pthread_mutex_lock(&lookup->lock);
+    lookup->answers[family] = answers;
+    lookup->done[family] = 1;
+    lookup->done_at[family] = now_ms();
+    pthread_mutex_unlock(&lookup->lock);
+    uint64_t one = 1;
+    ssize_t written = write(lookup->wake, &one, sizeof one);
+    (void)written;  // the counter cannot overflow at two writes; a full one would still be readable
+}
+
+static void *lookup_main(void *argument)
+{
+    Lookup *lookup = argument;
+    pthread_mutex_lock(&lookup->lock);
+    int family = lookup->next_family++;
+    pthread_mutex_unlock(&lookup->lock);
+    lookup_family(lookup, family);
+    lookup_release(lookup);
+    return NULL;
+}
+
+// One address in the race, and where it stands.
+typedef struct RaceAddress {
+    struct sockaddr_storage address;
+    socklen_t length;
+} RaceAddress;
+
+typedef struct Race {
+    RaceAddress addresses[2][RACE_ADDRESS_LIMIT];  // per family, in getaddrinfo's order
+    int count[2];
+    int taken[2];                                  // how many of each have been attempted
+    int copied[2];                                 // that family's answers are in addresses
+    int next_family;                               // the family the next attempt prefers
+    int sockets[2 * RACE_ADDRESS_LIMIT];           // attempts still connecting
+    int socket_count;
+    int attempted;
+} Race;
+
+static void race_copy(Race *race, int family, const struct addrinfo *answers)
+{
+    race->copied[family] = 1;
+    for (const struct addrinfo *answer = answers; answer && race->count[family] < RACE_ADDRESS_LIMIT; answer = answer->ai_next) {
+        if (answer->ai_addrlen > sizeof(struct sockaddr_storage))
+            continue;
+        RaceAddress *slot = &race->addresses[family][race->count[family]];
+        memcpy(&slot->address, answer->ai_addr, answer->ai_addrlen);
+        slot->length = answer->ai_addrlen;
+        race->count[family]++;
+    }
+}
+
+// A new connection: lookups and connection racing as above, then TLS on the winner only. One
+// deadline, the request's timeout, covers the lookups and the race together. 0, or -1 with the
+// error text in error.
+static int connection_open(App *app, HttpJob *job, const char *host, const char *port, int secure, Connection *connection, char *error,
+                           size_t error_capacity)
+{
+    int64_t deadline = now_ms() + job->timeout_ms;
+    Lookup *lookup = calloc(1, sizeof *lookup);
+    if (!lookup) {
+        snprintf(error, error_capacity, "IOException: out of memory");
         return -1;
     }
-    int socket_descriptor = -1;
-    int timed_out = 0;
-    for (struct addrinfo *address = addresses; address && socket_descriptor < 0; address = address->ai_next) {
-        int candidate = socket(address->ai_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, address->ai_protocol);
-        if (candidate < 0)
-            continue;
-        int connected = connect(candidate, address->ai_addr, address->ai_addrlen) == 0;
-        if (!connected && errno == EINPROGRESS) {
-            int64_t deadline = now_ms() + job->timeout_ms;
-            for (;;) {
-                if (is_cancelled(app, job))
-                    break;
-                int64_t left = deadline - now_ms();
-                if (left <= 0) {
-                    timed_out = 1;
-                    break;
-                }
-                struct pollfd waiting = {candidate, POLLOUT, 0};
-                int ready = poll(&waiting, 1, left < 100 ? (int)left : 100);
-                if (ready < 0 && errno == EINTR)
-                    continue;
-                if (ready != 0) {
-                    int socket_error = 0;
-                    socklen_t size = sizeof socket_error;
-                    getsockopt(candidate, SOL_SOCKET, SO_ERROR, &socket_error, &size);
-                    connected = ready > 0 && socket_error == 0;
-                    break;
-                }
+    pthread_mutex_init(&lookup->lock, NULL);
+    lookup->holders = 1;
+    lookup->host = strdup(host);
+    snprintf(lookup->port, sizeof lookup->port, "%s", port);
+    lookup->wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (!lookup->host || lookup->wake < 0) {
+        lookup_release(lookup);
+        snprintf(error, error_capacity, "IOException: out of memory");
+        return -1;
+    }
+    if (is_ip_literal(host)) {
+        // No query goes out for a literal; one numeric getaddrinfo fills in the family.
+        struct addrinfo hints;
+        memset(&hints, 0, sizeof hints);
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_flags = AI_NUMERICHOST;
+        struct addrinfo *answers = NULL;
+        if (getaddrinfo(host, port, &hints, &answers) != 0)
+            answers = NULL;
+        int family = answers && answers->ai_family == AF_INET6 ? LOOKUP_INET6 : LOOKUP_INET;
+        lookup->answers[family] = answers;
+        lookup->done[LOOKUP_INET6] = 1;
+        lookup->done[LOOKUP_INET] = 1;
+    } else {
+        // Same stack size as the exchange threads, for the same reason: glibc carves the core's
+        // 332 KB of static TLS out of every thread's stack.
+        pthread_attr_t attributes;
+        pthread_attr_init(&attributes);
+        pthread_attr_setstacksize(&attributes, 1u << 20);
+        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+        for (int family = 0; family < 2; family++) {
+            pthread_mutex_lock(&lookup->lock);
+            lookup->holders++;
+            pthread_mutex_unlock(&lookup->lock);
+            pthread_t thread;
+            if (pthread_create(&thread, &attributes, lookup_main, lookup) != 0) {
+                // No thread: this family is looked up here, before the race starts.
+                pthread_mutex_lock(&lookup->lock);
+                lookup->holders--;
+                int next = lookup->next_family++;
+                pthread_mutex_unlock(&lookup->lock);
+                lookup_family(lookup, next);
             }
         }
-        if (connected) {
-            socket_descriptor = candidate;
-            break;
-        }
-        close(candidate);
+        pthread_attr_destroy(&attributes);
+    }
+
+    Race race;
+    memset(&race, 0, sizeof race);
+    race.next_family = LOOKUP_INET6;
+    int64_t next_attempt_at = 0;
+    int socket_descriptor = -1;
+    int lookups_done = 0;
+    for (;;) {
         if (is_cancelled(app, job))
             break;
+        int64_t now = now_ms();
+        if (now >= deadline)
+            break;
+        int64_t inet_done_at = 0;
+        pthread_mutex_lock(&lookup->lock);
+        for (int family = 0; family < 2; family++) {
+            if (lookup->done[family] && !race.copied[family])
+                race_copy(&race, family, lookup->answers[family]);
+        }
+        lookups_done = lookup->done[LOOKUP_INET6] && lookup->done[LOOKUP_INET];
+        inet_done_at = lookup->done_at[LOOKUP_INET];
+        pthread_mutex_unlock(&lookup->lock);
+        int64_t may_start_at = -1;  // -1: nothing to connect to yet
+        if (race.count[LOOKUP_INET6] > 0 || (race.copied[LOOKUP_INET] && race.copied[LOOKUP_INET6]))
+            may_start_at = 0;
+        else if (race.count[LOOKUP_INET] > 0)
+            may_start_at = inet_done_at ? inet_done_at + RESOLUTION_DELAY_MS : 0;
+        int pending = race.taken[0] < race.count[0] || race.taken[1] < race.count[1];
+        if (pending && may_start_at >= 0 && now >= may_start_at && now >= next_attempt_at) {
+            int family = race.taken[race.next_family] < race.count[race.next_family] ? race.next_family : 1 - race.next_family;
+            RaceAddress *target = &race.addresses[family][race.taken[family]++];
+            race.next_family = 1 - family;
+            race.attempted++;
+            int candidate = socket(target->address.ss_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, IPPROTO_TCP);
+            if (candidate < 0) {
+                next_attempt_at = 0;  // no socket for this family (out of descriptors, or no IPv6 in this kernel)
+                continue;
+            }
+            if (connect(candidate, (struct sockaddr *)&target->address, target->length) == 0) {
+                socket_descriptor = candidate;
+                break;
+            }
+            if (errno != EINPROGRESS) {
+                close(candidate);  // refused, unreachable: the next one starts now
+                next_attempt_at = 0;
+                continue;
+            }
+            race.sockets[race.socket_count++] = candidate;
+            next_attempt_at = now + CONNECTION_ATTEMPT_DELAY_MS;
+            continue;
+        }
+        if (!pending && race.socket_count == 0 && lookups_done)
+            break;  // every address failed, or there were none
+        // Sleep until an attempt connects or fails, a lookup answers, the next attempt is due, or
+        // 100 ms pass (a cancel is only seen between polls).
+        int64_t wait = deadline - now;
+        if (wait > 100)
+            wait = 100;
+        if (pending && may_start_at >= 0) {
+            int64_t due = (may_start_at > next_attempt_at ? may_start_at : next_attempt_at) - now;
+            if (due < wait)
+                wait = due < 0 ? 0 : due;
+        }
+        struct pollfd waiting[2 * RACE_ADDRESS_LIMIT + 1];
+        for (int index = 0; index < race.socket_count; index++) {
+            waiting[index].fd = race.sockets[index];
+            waiting[index].events = POLLOUT;
+            waiting[index].revents = 0;
+        }
+        waiting[race.socket_count].fd = lookup->wake;
+        waiting[race.socket_count].events = POLLIN;
+        waiting[race.socket_count].revents = 0;
+        int ready = poll(waiting, (nfds_t)race.socket_count + 1, (int)wait);
+        if (ready <= 0)
+            continue;
+        if (waiting[race.socket_count].revents) {
+            uint64_t count;
+            ssize_t drained = read(lookup->wake, &count, sizeof count);
+            (void)drained;
+        }
+        int kept = 0;
+        for (int index = 0; index < race.socket_count; index++) {
+            int candidate = race.sockets[index];
+            if (!waiting[index].revents || socket_descriptor >= 0) {
+                race.sockets[kept++] = candidate;
+                continue;
+            }
+            int socket_error = 0;
+            socklen_t size = sizeof socket_error;
+            getsockopt(candidate, SOL_SOCKET, SO_ERROR, &socket_error, &size);
+            if (socket_error == 0) {
+                socket_descriptor = candidate;
+                continue;
+            }
+            close(candidate);
+            next_attempt_at = 0;
+        }
+        race.socket_count = kept;
+        if (socket_descriptor >= 0)
+            break;
     }
-    freeaddrinfo(addresses);
+    for (int index = 0; index < race.socket_count; index++)
+        close(race.sockets[index]);
+    int resolved = race.count[LOOKUP_INET6] + race.count[LOOKUP_INET] > 0;
+    lookup_release(lookup);
     if (socket_descriptor < 0) {
         if (is_cancelled(app, job))
             snprintf(error, error_capacity, CANCELLED);
-        else if (timed_out)
+        else if (!resolved && lookups_done)
+            snprintf(error, error_capacity, "UnknownHostException: Unable to resolve host \"%s\": No address associated with hostname", host);
+        else if (!resolved)
+            snprintf(error, error_capacity, "UnknownHostException: Unable to resolve host \"%s\": timed out after %ums", host, job->timeout_ms);
+        else if (now_ms() >= deadline)
             snprintf(error, error_capacity, "SocketTimeoutException: failed to connect to %s (port %s) after %ums", host, port, job->timeout_ms);
         else
             snprintf(error, error_capacity, "ConnectException: Failed to connect to %s/%s", host, port);

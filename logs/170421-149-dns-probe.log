@@ -1,0 +1,28 @@
+fresh thread AF_UNSPEC       AF_UNSPEC claude.ai           5134 ms ['160.79.104.10', '2607:6bc0::10']
+fresh thread AF_UNSPEC       AF_UNSPEC claude.ai           5133 ms ['160.79.104.10', '2607:6bc0::10']
+fresh thread AF_UNSPEC       AF_UNSPEC claude.ai           5127 ms ['160.79.104.10', '2607:6bc0::10']
+same thread, 1st             AF_UNSPEC claude.ai           5136 ms ['160.79.104.10', '2607:6bc0::10']
+same thread, 2nd             AF_UNSPEC claude.ai            125 ms ['160.79.104.10', '2607:6bc0::10']
+fresh threads, per family    AF_INET   claude.ai             64 ms ['160.79.104.10']
+fresh threads, per family    AF_INET6  claude.ai             65 ms ['2607:6bc0::10']
+fresh threads, per family    AF_INET   claude.ai             60 ms ['160.79.104.10']
+fresh threads, per family    AF_INET6  claude.ai             61 ms ['2607:6bc0::10']
+fresh threads, per family    AF_INET   claude.ai             61 ms ['160.79.104.10']
+fresh threads, per family    AF_INET6  claude.ai             62 ms ['2607:6bc0::10']
+fresh thread AF_UNSPEC       AF_UNSPEC example.com         5128 ms ['172.66.147.243', '104.20.23.154', '2606:4700:10::ac42:93f3', '2606:4700:10::6814:179a']
+fresh thread AF_UNSPEC       AF_UNSPEC example.com         5132 ms ['104.20.23.154', '172.66.147.243', '2606:4700:10::6814:179a', '2606:4700:10::ac42:93f3']
+fresh thread AF_UNSPEC       AF_UNSPEC example.com         5138 ms ['172.66.147.243', '104.20.23.154', '2606:4700:10::6814:179a', '2606:4700:10::ac42:93f3']
+same thread, 1st             AF_UNSPEC example.com         5128 ms ['172.66.147.243', '104.20.23.154', '2606:4700:10::6814:179a', '2606:4700:10::ac42:93f3']
+same thread, 2nd             AF_UNSPEC example.com          132 ms ['172.66.147.243', '104.20.23.154', '2606:4700:10::ac42:93f3', '2606:4700:10::6814:179a']
+fresh threads, per family    AF_INET6  example.com           64 ms ['2606:4700:10::6814:179a', '2606:4700:10::ac42:93f3']
+fresh threads, per family    AF_INET   example.com           65 ms ['172.66.147.243', '104.20.23.154']
+fresh threads, per family    AF_INET   example.com           62 ms ['104.20.23.154', '172.66.147.243']
+fresh threads, per family    AF_INET6  example.com           65 ms ['2606:4700:10::6814:179a', '2606:4700:10::ac42:93f3']
+fresh threads, per family    AF_INET   example.com           60 ms ['172.66.147.243', '104.20.23.154']
+fresh threads, per family    AF_INET6  example.com           64 ms ['2606:4700:10::ac42:93f3', '2606:4700:10::6814:179a']
+connect 160.79.104.10                   64 ms connected
+connect 2607:6bc0::10                    0 ms OSError(101, 'Network is unreachable')
+connect 104.20.23.154                   63 ms connected
+connect 172.66.147.243                  60 ms connected
+connect 2606:4700:10::ac42:93f3          0 ms OSError(101, 'Network is unreachable')
+connect 2606:4700:10::6814:179a          0 ms OSError(101, 'Network is unreachable')

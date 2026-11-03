@@ -1,0 +1,24 @@
+  (blackholed_first_address_loses_to_the_second: 3000 ms)
+FAIL blackholed_first_address_loses_to_the_second: connected to the second address in under 500 ms; got result 0 after 3000 ms, peer port 38577, error ""
+PASS race_losers_are_closed
+  (families_interleave: 4001 ms)
+FAIL families_interleave: connected to the IPv4 address as the second attempt, under 500 ms; got result 0 after 4001 ms, peer port 55143, error ""
+  (refused_address_moves_on_at_once: 1 ms)
+PASS refused_address_moves_on_at_once
+  (all_blackholed_time_out_once: 1601 ms)
+FAIL all_blackholed_time_out_once: SocketTimeoutException after the one 800 ms deadline; got result -1 after 1601 ms, peer port -1, error "SocketTimeoutException: failed to connect to racer.test (port 80) after 800ms"
+  (lookups_are_made_per_family: 1500 ms)
+FAIL lookups_are_made_per_family: connected in under 400 ms, without waiting on the stalling AF_UNSPEC lookup; got result 0 after 1500 ms, peer port 46405, error ""
+  (resolution_delay_prefers_a_prompt_aaaa: 0 ms)
+PASS resolution_delay_prefers_a_prompt_aaaa
+  (resolution_delay_does_not_wait_for_a_slow_aaaa: 0 ms)
+FAIL resolution_delay_does_not_wait_for_a_slow_aaaa: connected over IPv4 in under 300 ms (AAAA takes 600 ms); got result 0 after 0 ms, peer port 50257, error ""
+  (no_address_is_unknown_host: 0 ms)
+PASS no_address_is_unknown_host
+  (ipv4_only_host_connects: 1 ms)
+PASS ipv4_only_host_connects
+  (cancel_during_lookup: 2000 ms)
+FAIL cancel_during_lookup: Canceled in under 500 ms; got result -1 after 2000 ms, peer port -1, error "IOException: Canceled"
+  (cancel_while_connecting: 201 ms)
+PASS cancel_while_connecting
+suite linux_http: passed 6 failed 6 skipped 0

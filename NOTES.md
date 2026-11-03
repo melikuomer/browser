@@ -3935,3 +3935,30 @@ Merged with the cost accepted as unmeasurable at this floor: load_bench A/B cdd1
 slower beyond its A/A floor, 17/24 rows within noise (floors ±4.6-19.7 %), 7 rows with floors over 20 % (host under load
 from another lane, loadavg 1.05-1.97). Min ratios lean slightly slower (>= 1.0 on 19/24 rows), so a quiet-machine rerun
 is the way to find a 1-3 % cost if one exists. Log: logs/185115-150-load-ab.log and .verdict.txt.
+
+## #149: name lookup and connection racing in the Linux skin (RFC 8305)
+
+**What was slow.** #148 saw ~5.7 s on every new connection and blamed IPv6 connects. Measured here
+[logs/170421-149-dns-probe.log]: IPv6 connects fail in 0 ms (ENETUNREACH, no v6 route) and getaddrinfo already
+puts IPv4 first. The time is getaddrinfo(AF_UNSPEC) itself: the first one on a thread takes 5.13 s, the next on the
+same thread 0.13 s. glibc sends A and AAAA in parallel from one socket, one answer is lost on this network, it waits
+its 5 s timeout and then switches that thread's resolver to one query at a time. Every HTTP exchange here is a new
+thread, so every new connection paid it. One lookup per family: 60-65 ms on a fresh thread.
+
+**Decision.** linux_http.c's connection_open does RFC 8305: AAAA and A on two detached lookup threads, connecting
+starts on AAAA at once or 50 ms after A (Resolution Delay), attempts alternate families from IPv6, 250 ms apart
+(Connection Attempt Delay) or at once after a failure, first connect wins, losers closed, TLS on the winner only.
+One deadline (the request's timeout) now covers lookup plus race; before, each address had its own. A cancel is now
+seen during the lookup (the lookup thread itself runs on until getaddrinfo returns, then frees its share).
+
+**Measured.** TTFB through the harness tests/measure/ttfb_bench.c (fresh thread per sample), 12 rounds A/B/A2,
+load ~1.1 [logs/171227-149-ttfb-ab.log]: example.com 5678 -> 618 ms (floor -0.3..+0.1 %), claude.ai 5680 -> 608 ms
+(floor -0.5..+0.3 %): faster by 89 %. Cost on loopback, 15 rounds, median of 40 setups per process
+[logs/171746-149-loopback-ab.log]: a name ("localhost") 1161 -> 1369 us, slower by 18 % (floor +-7 %), +~0.2 ms per
+new connection for two thread creations and two getaddrinfo calls; an IP literal 837 -> 894 us (+7 %, at the floor's
+edge). Accepted: a new connection to a real host costs a DNS round trip plus a TCP and TLS handshake (600 ms here),
+and keep-alive reuse skips all of it. Not measured: a full page load through the Linux skin (the fixture page-load
+benches never reach linux_http.c), and the phone.
+
+**Other skins.** Windows: WinHTTP connects for us; the session asks for WINHTTP_OPTION_IPV6_FAST_FALLBACK (140),
+unverified on Windows. Android: HttpURLConnection (Browser.java:948) is left as it is.
