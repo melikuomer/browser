@@ -7649,3 +7649,46 @@
 - Speedometer on 7b67505, PORT 8156 [logs/225012-156-speedometer.log]: 20 "done true", 20 "no error" (exit 1 is the
   script's last-line grep under pipefail, as before). Server stopped by PID (1 listener on 8156 before, 0 after).
 - ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill; the Windows exe is the next queue item).
+
+## #155 myanimelist.net layout (branch mal from 6c40c38, worktree ~/projects/browser-wt/mal, worker w-758b73)
+- Usage at start: 34 % weekly all-models. df: 6.9 GB free. Dev build on main [logs/*-155-build-dev-main.log], copied
+  to out/browser-main-linux. Live page under DRIVE=out/mal-drive (own profile), screenshot out/mal-before-1.png.
+- (1) carousel captions escape: span.title is position:absolute in a.link (relative, no overflow) inside
+  li/ul/.widget-slide-outer/.widget-slide-block, all overflow:hidden. layout_deferred (src/c/layout.c ~5919) pushes only
+  the containing block's own clip; ancestors' clips between the containing block and the root are lost. CSS 2.1 11.1.1.
+- (2) images: (a) getElementsByClassName returns a snapshot (src/js/prelude.js ~1862); lazysizes keeps
+  P = getElementsByClassName('lazyload') for life, so it re-unveils loaded images forever: 971 GETs each for the first
+  three cards in ~2 min (trace.log), and its in-flight count stays high so later images (sidebar) never unveil.
+  (b) Windows: MAL serves .webp URLs when the document request's Accept has image/webp (curl: 0 vs 64 .webp URLs);
+  the Windows skin has no decode_image (src/win32/win32_platform.c:1019), so every cover is broken there.
+- (4) dark band: Quantcast's overlay (.qc-cmp-cleanslate, fixed) has z-index:99999999999999; style.c cast the float to
+  int32_t (x86: INT32_MIN), so it painted under the page. Fixed 8c80d2c (clamp; CSS Values 4), test_style
+  z_index_out_of_range_clamped red -> green (style 100/0/0).
+- (1) fixed 3252eda: layout_deferred pushes the intersection of the containing block's clip and every clip record open
+  where that block was laid out (PositionedBox.outer_clip). test_layout 296/0/0 (2 red before).
+- (2a) fixed 8f34e02: live getElementsByClassName/TagName (Proxy over the querySelectorAll array, refilled when
+  native.treeGeneration moves; document_append_child bumps layout_generation). web_globals 497/0/0 (red before).
+- (2b) fixed 6c3145b: Accept names avif/webp only with platform.decode_image. browser 215/0/0 (red before).
+- (3) episode cards: two `a.di-b` (display:block) per card in the absolute .title, i.e. two lines by MAL's CSS; arrows
+  are 30 px wide windows on a 60 px circle sprite (background-position -30px for the left one): half circles by design.
+- (4b) black box: left ad rail measured 160 instead of its 300 px wrapper; fixed 714b173 (a definite-width block
+  counts at that width in a measure). test_layout 298/0/0, 2 red before.
+- (seen) grey band at the first viewport's bottom: fragment.textContent='' was ignored, so jQuery 3's
+  $('<div id=fancybox-wrap>') lost its id; fixed 5ddf565. web_globals 498/0/0, red before.
+- Host suites run 1 on 856f57e (clang 22.1.8) [logs/212548-155-host-suites.log]: `suites failed 1`; wpt_fast
+  `passed 272 failed 266 skipped 0 (regressions 1, improved 16)`: REGRESSION css-position/position-relative-010.
+  Cause: relative top:% resolved against the width; masked before because the table measured 0 wide. Fixed 9307cf4
+  (percent of the containing height, auto when not definite); test_layout 300/0/0, 2 red before. Run 2 started.
+- Host suites run 2 on 9307cf4+PROGRESS (clang 22.1.8, openjdk 21.0.12.1) [logs/215056-155-host-suites-2.log]:
+  `suites failed 0`; layout 300/0/0, style 100/0/0, web_globals 498/0/0, browser 215/0/0, js_dom 105/0/0;
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)` (fast-expected.json not updated);
+  html5lib_tokenizer 60 skipped (the standing skips); everything else 0 failed 0 skipped.
+- Speedometer, PORT 8155 [logs/220002-155-speedometer.log]: 20 "done true", 20 "no error"; script exit 1 is the
+  trailing grep, as in #153. Own server killed after (0 left).
+- Layout A/B, clang (zig cc 22.1.8) -O2, base 6c40c38 (worktree browser-wt/mal-base) vs 9307cf4, 15 rounds x 21
+  first frames, A/B/A2, load 1.9 [logs/220058-155-layout-ab.log, -verdict.log]: style, layout and total within noise
+  on hackernews (-0.4 % total, floor +-3.7 %), wikipedia (-0.0 %, +-4.3 %), kagi (+0.3 %, +-2.1 %). The live
+  collections are prelude JS: not in this bench; Speedometer ran 20/20 with them. Phone: not measured.
+- ASan/UBSan: deferred (owner 2026-11-03). No release build.
+- Screenshots (1920x1010, the owner's width): reports/myanimelist/155-before-{top,scrolled}-1920.png (main 6c40c38),
+  155-after-top-1920.png (consent dialog on top, ad rail in place), 155-after-scrolled-agreed-1920.png.

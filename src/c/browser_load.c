@@ -18,7 +18,14 @@
 #include "url.h"
 
 // What Chrome sends for a document (minus signed exchanges, which this browser cannot read).
-static const char accept_document[] = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+// image/avif and image/webp only when the platform decodes them (decode_image; image.c routes
+// exactly those two there): servers pick image URLs by this header, and myanimelist.net sent
+// the Windows skin, which has no decoder, .webp covers it could not draw (#155).
+static const char *accept_document(const Browser *browser)
+{
+    return browser->platform.decode_image ? "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+                                          : "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+}
 
 static char *load_copy(PageLoad *load, const char *text, size_t length)
 {
@@ -583,7 +590,7 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
     spec.frame = frame;
     spec.version = load->frame_serial;
     spec.url = load->url;
-    spec.accept = accept_document;
+    spec.accept = accept_document(browser);
     if (fetch_start(browser, &spec) == 0) {
         tab->frame_loads = load->next;
         load_destroy(load);
@@ -939,7 +946,7 @@ static void start_network(Browser *browser, BrowserTab *tab, const char *url, in
     spec.tab = tab->id;
     spec.generation = load->generation;
     spec.url = load->url;
-    spec.accept = accept_document;
+    spec.accept = accept_document(browser);
     spec.body = load->post_body;
     spec.body_length = load->post_body_length;
     if (fetch_start(browser, &spec) == 0) {

@@ -1085,7 +1085,12 @@ static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32
     pthread_mutex_unlock(&worker->lock);
 }
 
-static const char accept_image[] = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
+// avif and webp only when the platform decodes them, as for documents (browser_load.c
+// accept_document, #155).
+static const char *accept_image(const Browser *browser)
+{
+    return browser->platform.decode_image ? "image/avif,image/webp,image/apng,image/*,*/*;q=0.8" : "image/apng,image/*,*/*;q=0.8";
+}
 
 static void start_image_fetches(Browser *browser, BrowserTab *tab)
 {
@@ -1132,7 +1137,7 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
         spec.version = version;
         spec.url = url;
         spec.site = tab_current(tab) ? tab_current(tab)->url : NULL;
-        spec.accept = accept_image;
+        spec.accept = accept_image(browser);
         if (fetch_start(browser, &spec) == 0) {
             js_tab_image_broken(tab->js, serial, request.index);
             continue;
@@ -1211,7 +1216,7 @@ uint32_t tab_pump_frame_images(Browser *browser, BrowserTab *tab)
         spec.version = request->version;
         spec.url = url;
         spec.site = request->base;
-        spec.accept = accept_image;
+        spec.accept = accept_image(browser);
         if (!url || fetch_start(browser, &spec) == 0)
             js_tab_frame_image_settled(tab->js, request->realm, request->request.index, request->version, NULL, NULL);
     }

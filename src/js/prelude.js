@@ -1834,23 +1834,49 @@
         lazy(global, 'SubtleCrypto', function () { return webcryptoModule().SubtleCrypto; });
         lazy(global, 'CryptoKey', function () { return webcryptoModule().CryptoKey; });
         define(global, 'crypto', cryptoObject);
-        // getElementsByTagName / getElementsByClassName as selector queries. They return
-        // snapshot arrays like querySelectorAll, not live HTMLCollections: a loop that removes
-        // what it finds still sees the removed ones (no site in the logs depends on liveness).
-        // facebook's inline script reads getElementsByTagName("html")[0]; jQuery's ready path
-        // and wikipedia's scripts call it too.
+        // getElementsByTagName / getElementsByClassName as selector queries, live as
+        // HTMLCollection is (#155): lazysizes keeps getElementsByClassName('lazyload') for the
+        // page's life and unveils whatever is still in it; a snapshot kept every loaded image
+        // there, and myanimelist's covers were fetched again on every check. The list is the
+        // querySelectorAll array behind a Proxy that fills it again, in place, on any read after
+        // the document changed (native.treeGeneration moves on every tree or attribute change),
+        // so array methods, Array.from and the list's prototype work as before. Each read
+        // costs one native call; a query runs only after a change. facebook's inline script
+        // reads getElementsByTagName("html")[0]; jQuery's ready path and wikipedia's scripts
+        // call it too.
         var documentPrototype = Object.getPrototypeOf(global.document);
+        var liveList = function (root, selector) {
+            var owner = root.nodeType === 9 ? root : root.ownerDocument;
+            var items = root.querySelectorAll(selector);
+            var generation = native.treeGeneration(owner);
+            var refresh = function () {
+                var now = native.treeGeneration(owner);
+                if (now === generation)
+                    return;
+                generation = now;
+                var fresh = root.querySelectorAll(selector);
+                items.length = fresh.length;
+                for (var index = 0; index < fresh.length; index++)
+                    items[index] = fresh[index];
+            };
+            return new Proxy(items, {
+                get: function (target, key) { refresh(); return target[key]; },
+                has: function (target, key) { refresh(); return key in target; },
+                ownKeys: function (target) { refresh(); return Reflect.ownKeys(target); },
+                getOwnPropertyDescriptor: function (target, key) { refresh(); return Reflect.getOwnPropertyDescriptor(target, key); }
+            });
+        };
         var getElementsByTagName = function (name) {
             name = String(name);
-            if (name === '*') return this.querySelectorAll('*');
+            if (name === '*') return liveList(this, '*');
             // Namespaced or odd names select nothing in an HTML document here.
             if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(name)) return [];
-            return this.querySelectorAll(name);
+            return liveList(this, name);
         };
         var getElementsByClassName = function (names) {
             var list = String(names).split(/[ \t\n\f\r]+/).filter(function (name) { return name.length > 0; });
             if (list.length === 0) return [];
-            return this.querySelectorAll(list.map(function (name) {
+            return liveList(this, list.map(function (name) {
                 // CSS.escape's job for the characters a class can hold but a selector cannot.
                 return '.' + name.replace(/[^A-Za-z0-9_\-\u0080-\uFFFF]/g, function (character) {
                     return '\\' + character.charCodeAt(0).toString(16) + ' ';

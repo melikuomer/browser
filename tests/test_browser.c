@@ -210,6 +210,7 @@ typedef struct Server {
     int hits[64];
     int path_count;
     char last_cookie[512];
+    char last_image_accept[256];  // the Accept of the last /accept-image request
 } Server;
 
 static Server server;
@@ -331,6 +332,16 @@ static void *serve_connection(void *argument)
         respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
     } else if (strcmp(path, "/sorry/index") == 0) {
         respond(connection, 429, "Content-Type: text/html\r\n", "<p>unusual traffic</p>", 22);
+    } else if (strcmp(path, "/accept") == 0) {
+        request_header(request, "Accept", value[0], sizeof value[0]);
+        snprintf(answer, sizeof answer, "<title>%s</title><img src='/accept-image'>", value[0]);
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/accept-image") == 0) {
+        request_header(request, "Accept", value[0], sizeof value[0]);
+        pthread_mutex_lock(&server.lock);
+        snprintf(server.last_image_accept, sizeof server.last_image_accept, "%s", value[0]);
+        pthread_mutex_unlock(&server.lock);
+        respond(connection, 404, "", "", 0);
     } else if (strcmp(path, "/headers") == 0) {
         request_header(request, "Sec-Fetch-Dest", value[0], sizeof value[0]);
         request_header(request, "Sec-Fetch-Mode", value[1], sizeof value[1]);
@@ -687,6 +698,70 @@ static void go(HostPlatform *host, const char *path)
 static const char *title_of(Browser *browser)
 {
     return browser_tab_title(browser, browser_active_tab(browser));
+}
+
+// A platform WebP/AVIF decoder that is never asked: only its presence matters below.
+static int decode_image_stub(void *context, const uint8_t *bytes, size_t length, uint32_t maximum_width, uint32_t maximum_height,
+                             PlatformImage *image)
+{
+    (void)context;
+    (void)bytes;
+    (void)length;
+    (void)maximum_width;
+    (void)maximum_height;
+    (void)image;
+    return -1;
+}
+
+// #155: myanimelist.net picks .webp cover URLs when the document request's Accept names
+// image/webp. Every request said image/avif,image/webp, while the Windows skin has no
+// decode_image (src/win32/win32_platform.c): every cover there was broken. Accept names those
+// two only when the platform can decode them; the host platform has no decoder, like Windows.
+static void accept_follows_decoders(void)
+{
+    HostPlatform host;
+    start(&host, 0, NULL);
+    go(&host, "/accept");
+    host_run_for(&host, 1000);
+    char document_accept[256];
+    snprintf(document_accept, sizeof document_accept, "%s", title_of(host.browser));
+    pthread_mutex_lock(&server.lock);
+    char image_accept[256];
+    snprintf(image_accept, sizeof image_accept, "%s", server.last_image_accept);
+    pthread_mutex_unlock(&server.lock);
+    char detail[600];
+    snprintf(detail, sizeof detail, "document '%s', image '%s'", document_accept, image_accept);
+    check(strcmp(document_accept, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8") == 0 &&
+              strcmp(image_accept, "image/apng,image/*,*/*;q=0.8") == 0,
+          "accept_without_platform_decoder_names_no_webp", detail);
+    stop(&host);
+
+    host_platform_init(&host, 0);
+    BrowserConfig config;
+    memset(&config, 0, sizeof config);
+    config.platform = host_platform_interface(&host);
+    config.platform.decode_image = decode_image_stub;
+    config.user_agent = "Mozilla/5.0";
+    config.prelude = prelude;
+    config.prelude_length = prelude_length;
+    config.modules = modules;
+    config.module_count = module_count;
+    config.open_tab = 1;
+    config.viewport_width = 412;
+    config.viewport_height = 780;
+    config.device_pixel_ratio = 1;
+    host.browser = browser_create(&config);
+    go(&host, "/accept");
+    host_run_for(&host, 1000);
+    snprintf(document_accept, sizeof document_accept, "%s", title_of(host.browser));
+    pthread_mutex_lock(&server.lock);
+    snprintf(image_accept, sizeof image_accept, "%s", server.last_image_accept);
+    pthread_mutex_unlock(&server.lock);
+    snprintf(detail, sizeof detail, "document '%s', image '%s'", document_accept, image_accept);
+    check(strcmp(document_accept, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8") == 0 &&
+              strcmp(image_accept, "image/avif,image/webp,image/apng,image/*,*/*;q=0.8") == 0,
+          "accept_with_platform_decoder_names_webp", detail);
+    stop(&host);
 }
 
 static void network_cases(void)
@@ -2438,6 +2513,7 @@ int main(int argument_count, char **arguments)
         frame_image_cases();
         script_mime_cases();
         download_cases();
+        accept_follows_decoders();
     } else
         check(0, "loopback_server_starts", NULL);
     free(prelude);

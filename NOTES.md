@@ -4052,3 +4052,53 @@ before vendor/quickjs-ng is touched.
 
 **Seen, not changed.** CSSStyleSheet.cssRules builds a new array of new rule objects on every read (stylesheets.js
 ruleObject, 1.5-1.9 % of the widget run); CSSOM says [SameObject] CSSRuleList.
+
+## #155: myanimelist.net's front page (owner's Windows screenshot, 2026-11-03; branch mal)
+
+Evidence: reports/myanimelist/2026-11-03-owner-windows.png. Reproduced on the Linux dev build at the owner's width
+(1920x1010, own Xvfb and profile under out/). Six causes, each with a red test first:
+
+- **Carousel captions past the carousel** (owner's 1). `span.title` is absolute inside a relative `a.link`, inside
+  `li`, `ul`, `.widget-slide-outer` and `.widget-slide-block`, all `overflow:hidden`. layout_deferred applied only the
+  containing block's own clip. CSS 2.1 11.1.1: overflow clips every descendant whose containing block is inside the
+  clipping box. PositionedBox.outer_clip keeps the ClipRecord open where the containing block was laid out; the
+  deferred box pushes one rect, the intersection of its block's clip and that chain (layout.c layout_deferred). The
+  flow's clip pushes are final by then (heights written when their blocks ended). Hit tests are unchanged (they never
+  had clip records). A clip ancestor inside the containing block still does not clip (test ..._escapes_...).
+- **Covers missing / reloading forever** (owner's 2, Linux and Windows). lazysizes keeps
+  `getElementsByClassName('lazyload')` for the page's life and unveils whatever is still in it. Ours was a snapshot,
+  so loaded images stayed in it: every check set their src again (971 GETs each for the first three covers in two
+  minutes), and lazysizes' in-flight count stayed near its cap of 8, so the sidebar's images were never unveiled. The
+  two getElementsBy* now return the querySelectorAll array behind a Proxy that refills it in place on any read after
+  native.treeGeneration (Document.layout_generation) moved. document_append_child bumps it too (the parser's path),
+  which makes selector.c's existing claim "moves on every attribute or tree change" true.
+- **Covers broken on Windows** (owner's 2). myanimelist picks .webp URLs when the document request's Accept names
+  image/webp (curl: 64 .webp URLs with it, 0 without). The Windows skin has no decode_image. Accept (documents and
+  images) names image/avif and image/webp only when platform.decode_image is set. Windows now gets JPEGs; a WIC WebP
+  decoder is still not there (#68 note).
+- **Dark band down the left** (owner's 4). Quantcast's consent overlay is `position:fixed; z-index:99999999999999`.
+  style.c cast the float straight to int32_t: undefined, INT32_MIN on x86, so the overlay painted under the whole
+  page and showed only beside it. Clamped now (CSS Values 4). The consent dialog shows on top, as in browsers.
+- **Small black box top left** (owner's 4). The left ad rail (`right:1065px`, absolute) holds a `width:300px!important`
+  wrapper (min-width 1670 px query) with a right-aligned 160 px image. In a shrink-to-fit measure a nested block's
+  extent was where its content ended, so the rail measured 160 while the wrapper laid out at 300 and the image sat
+  140 px right of its place, under the page; 20 px of it showed. A block with a definite width now counts at that
+  width in a measure (layout.c layout_block, measures_frame).
+- **A grey band across the page at the first viewport's bottom** (seen on the way; the owner's "top strip" is most
+  likely this or plain scrolling, not confirmed). jQuery 3's buildFragment empties its fragment with
+  `fragment.textContent = ''`; document_set_text_content ignored non-elements, so the stale wrapper stayed first and
+  `$('<div id="fancybox-wrap"></div>')` came back as a bare div. The fancybox wrapper lost `display:none` and its
+  20 px shadow images drew at viewport height. Fragments (and shadow roots) now have their children replaced.
+- **Not bugs** (owner's 3). Each episode card's `.title` holds two `a.di-b` (display:block) links, the two latest
+  episodes, so two lines is MAL's design. The arrows are 30 px windows on a 60 px circle sprite
+  (`background-position:-30px 0` for the left one): half circles by design.
+- **Seen, not fixed**: `text-indent` is not implemented at all (no field in style.c/layout.c), so image-replacement
+  text shows (`.btn-play{text-indent:-9999px}` draws "play" over the trailer cards). getBoundingClientRect of a fixed
+  box reports a scrolled top; getComputedStyle(...).zIndex is "". Out of scope per the brief: cmp.inmobi.com console
+  errors, reCAPTCHA's DataCloneError.
+- **Relative top/bottom percentages** (found by wpt_fast after the measure fix): they resolved against the width;
+  now of the containing block's height, auto when that is not definite (position-relative-010 passes on its merits).
+- **Cost**: layout A/B, clang -O2, base 6c40c38 vs 9307cf4, 15 rounds x 21 first frames, A/B/A2, host load 1.9
+  [logs/220058-155-layout-ab-verdict.log]: total within noise on hackernews (-0.4 %, floor +-3.7 %), wikipedia
+  (-0.0 %, +-4.3 %), kagi (+0.3 %, +-2.1 %). The live collections cost one native call per read and a query only after
+  a change; not benched separately (Speedometer 20/20 with them). Phone: not measured. Kept.

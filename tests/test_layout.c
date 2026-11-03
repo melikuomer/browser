@@ -1927,6 +1927,40 @@ static int clip_depth_at(const Parsed *parsed, uint32_t position, float *innermo
     return depth;
 }
 
+// The part of rect item `position` left visible by every clip open around it (nested clips
+// intersect): its area in px^2, 0 when clipped away whole.
+static float visible_area_at(const Parsed *parsed, uint32_t position)
+{
+    float clips[64][4];
+    int depth = 0;
+    for (uint32_t index = 0; index < position && index < parsed->count; index++) {
+        const Item *item = &parsed->items[index];
+        if (item->kind == DISPLAY_CLIP_PUSH && depth < 64) {
+            clips[depth][0] = item->x;
+            clips[depth][1] = item->y;
+            clips[depth][2] = item->x + item->size;
+            clips[depth][3] = item->y + item->height;
+            depth++;
+        } else if (item->kind == DISPLAY_CLIP_POP && depth > 0) {
+            depth--;
+        }
+    }
+    if (position >= parsed->count)
+        return 0;
+    const Item *rect = &parsed->items[position];
+    float left = rect->x;
+    float top = rect->y;
+    float right = rect->x + rect->size;
+    float bottom = rect->y + rect->height;
+    for (int level = 0; level < depth; level++) {
+        left = clips[level][0] > left ? clips[level][0] : left;
+        top = clips[level][1] > top ? clips[level][1] : top;
+        right = clips[level][2] < right ? clips[level][2] : right;
+        bottom = clips[level][3] < bottom ? clips[level][3] : bottom;
+    }
+    return right > left && bottom > top ? (right - left) * (bottom - top) : 0;
+}
+
 // Whether item `position` is drawn in a fixed layer.
 static int in_fixed_layer(const Parsed *parsed, uint32_t position)
 {
@@ -2066,6 +2100,52 @@ static void test_paint_order(void)
     snprintf(detail, sizeof detail, "green at %d, clip depth %d (innermost width %.1f), red before green %d, balanced %d", (int)green, depth, clip_width,
              ordered, list_balanced(&parsed));
     check(ordered && depth == 0 && list_balanced(&parsed), "paint_order_fixed_escapes_fixed_parent_clip", detail);
+    free(parsed.items);
+
+    // An overflow:hidden box clips an absolute descendant whose containing block is inside it,
+    // however many boxes lie between (CSS 2.1 11.1.1). myanimelist's carousel (#155): each
+    // card's caption is absolute in a relative link inside li, ul and two divs that all clip;
+    // only the link's own (absent) clip was applied, so the later cards' captions painted over
+    // the sidebar and past the page's edge.
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow:hidden;width:100px;height:40px'>"
+                         "<div style='position:relative;height:40px'><div style='position:absolute;left:150px;top:0;width:50px;height:20px;"
+                         "background:#00ff00'></div></div></div>",
+                         400);
+    green = rect_position(&parsed, 0xFF00FF00u);
+    float green_area = green != UINT32_MAX ? visible_area_at(&parsed, green) : -1;
+    snprintf(detail, sizeof detail, "green at %d, visible area %.1f, balanced %d", (int)green, green_area, list_balanced(&parsed));
+    check(green != UINT32_MAX && green_area == 0 && list_balanced(&parsed), "paint_order_absolute_clipped_by_clipping_ancestor", detail);
+    free(parsed.items);
+
+    // The carousel's shape: clipping ancestors two and three levels up, the card floated.
+    parsed = layout_html("<style>body{margin:0} .outer{overflow:hidden;position:relative;width:300px;height:60px}"
+                         " ul{overflow:hidden;width:3000px;margin:0;padding:0} li{float:left;width:160px;height:60px;overflow:hidden;position:relative;margin-right:6px}"
+                         " a{display:block;position:relative;height:60px} span{position:absolute;bottom:0;left:0;width:150px;height:10px;background:#00ff00}"
+                         "</style><div class=outer><ul><li><a><span></span></a></li><li><a><span></span></a></li><li><a><span></span></a></li></ul></div>",
+                         800);
+    uint32_t captions_seen = 0;
+    float third_area = -1;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        if (parsed.items[index].kind != DISPLAY_RECT || parsed.items[index].color != 0xFF00FF00u)
+            continue;
+        captions_seen++;
+        if (captions_seen == 3)
+            third_area = visible_area_at(&parsed, index);
+    }
+    snprintf(detail, sizeof detail, "%u captions, the third's visible area %.1f (past the 300 px box), balanced %d", captions_seen, third_area,
+             list_balanced(&parsed));
+    check(captions_seen == 3 && third_area == 0 && list_balanced(&parsed), "paint_order_absolute_clipped_through_nested_clips", detail);
+    free(parsed.items);
+
+    // Not clipped when its containing block is outside the clipping box: it escapes.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative'><div style='overflow:hidden;width:100px;height:40px'>"
+                         "<div style='position:absolute;left:150px;top:0;width:50px;height:20px;background:#00ff00'></div></div></div>",
+                         400);
+    green = rect_position(&parsed, 0xFF00FF00u);
+    green_area = green != UINT32_MAX ? visible_area_at(&parsed, green) : -1;
+    snprintf(detail, sizeof detail, "green at %d, visible area %.1f, balanced %d", (int)green, green_area, list_balanced(&parsed));
+    check(green != UINT32_MAX && near(green_area, 1000) && list_balanced(&parsed), "paint_order_absolute_escapes_clip_inside_its_containing_block",
+          detail);
     free(parsed.items);
 
     // z-index applies to a flex item that is not positioned (WPT flexbox-items-as-stacking-contexts-001,
@@ -2389,6 +2469,48 @@ static void test_positioned_percent_width(void)
                          400);
     const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
     check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
+    free(parsed.items);
+    // A child block with a set width is that wide in the box's shrink-to-fit measure, whatever
+    // it holds (its max-content contribution is its outer width). myanimelist's left ad rail
+    // (#155): an absolute box with right:1065px around a width:300px wrapper measured as wide
+    // as the 160 px image inside, so the right-aligned image sat 140 px right of its place,
+    // under the page, and showed as a 20 px black box beside it.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:1000px;height:50px'>"
+                         "<div style='position:absolute;right:10px;top:0;background:#00ff00'><div style='width:300px;height:5px'></div></div></div>",
+                         1200);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, 690) && near(drawer->size, 300), "absolute_shrink_to_fit_counts_fixed_width_child", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;margin-left:400px;width:1000px;height:50px'>"
+                         "<div style='position:absolute;right:1005px;top:0;background:#00ff00'><div style='width:300px;height:5px;padding:0 5px'></div>"
+                         "</div></div>",
+                         1600);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, 85) && near(drawer->size, 310), "absolute_shrink_to_fit_fixed_width_child_past_containing_block", detail);
+    free(parsed.items);
+    // A relative box's top/bottom percentages are of its containing block's height, and act as
+    // auto when that height is not definite (WPT css-position/position-relative-010; they were
+    // resolved against the width). Found when #155's measure change gave this table its width.
+    parsed = layout_html("<style>body{margin:0}</style><table style='border-spacing:0;background:#ff0000'><tbody><tr>"
+                         "<td style='position:relative;top:100%;padding:0'><div style='width:100px;height:100px;background:#00ff00'></div>"
+                         "</td></tr></tbody></table>",
+                         800);
+    drawer = rect_position(&parsed, 0xFF00FF00u) != UINT32_MAX ? &parsed.items[rect_position(&parsed, 0xFF00FF00u)] : NULL;
+    if (drawer)
+        snprintf(detail, sizeof detail, "green at y %.2f", drawer->y);
+    check(drawer && near(drawer->y, 0), "relative_top_percent_of_indefinite_height_is_auto", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:200px;width:400px'>"
+                         "<div style='position:relative;top:50%;height:10px;background:#00ff00'></div></div>",
+                         800);
+    drawer = rect_position(&parsed, 0xFF00FF00u) != UINT32_MAX ? &parsed.items[rect_position(&parsed, 0xFF00FF00u)] : NULL;
+    if (drawer)
+        snprintf(detail, sizeof detail, "green at y %.2f", drawer->y);
+    check(drawer && near(drawer->y, 100), "relative_top_percent_of_containing_height", detail);
     free(parsed.items);
 }
 

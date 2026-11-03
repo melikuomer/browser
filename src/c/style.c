@@ -3903,7 +3903,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         size_t used;
         float number = parse_number_prefix(value, length, &used);
         if (used == length && used > 0) {
-            style->z_index = (int32_t)number;
+            // Clamped, not cast: CSS Values 4 clamps an integer outside the supported range, and
+            // a float past int32 cast to int32_t is undefined (x86 gives INT32_MIN, which put
+            // myanimelist's consent overlay at z-index 99999999999999 under the whole page, #155).
+            style->z_index = number >= 2147483647.0f ? INT32_MAX : number <= -2147483648.0f ? INT32_MIN : (int32_t)number;
             style->z_index_auto = 0;
         }
         return;
