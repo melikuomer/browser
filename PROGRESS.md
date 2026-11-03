@@ -7570,3 +7570,11 @@
 - (2b) fixed 6c3145b: Accept names avif/webp only with platform.decode_image. browser 215/0/0 (red before).
 - (3) episode cards: two `a.di-b` (display:block) per card in the absolute .title, i.e. two lines by MAL's CSS; arrows
   are 30 px wide windows on a 60 px circle sprite (background-position -30px for the left one): half circles by design.
+- (4b) black box: left ad rail measured 160 instead of its 300 px wrapper; fixed 714b173 (a definite-width block
+  counts at that width in a measure). test_layout 298/0/0, 2 red before.
+- (seen) grey band at the first viewport's bottom: fragment.textContent='' was ignored, so jQuery 3's
+  $('<div id=fancybox-wrap>') lost its id; fixed 5ddf565. web_globals 498/0/0, red before.
+- Host suites run 1 on 856f57e (clang 22.1.8) [logs/212548-155-host-suites.log]: `suites failed 1`; wpt_fast
+  `passed 272 failed 266 skipped 0 (regressions 1, improved 16)`: REGRESSION css-position/position-relative-010.
+  Cause: relative top:% resolved against the width; masked before because the table measured 0 wide. Fixed 9307cf4
+  (percent of the containing height, auto when not definite); test_layout 300/0/0, 2 red before. Run 2 started.
