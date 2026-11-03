@@ -7053,3 +7053,35 @@
   skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0
   [logs/014746-143-asan.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
   Speedometer [logs/014746-143-speedometer.log]: 20 done true, 20 no error. No release build, nothing published.
+
+## #107: panels, phase 4 of 4: Android (worker w-a39bf3, 2026-11-03)
+
+- Start: claude-usage weekly all-models 14 % (guard 85 %). INBOX read (viz = main copy): nothing newer than the
+  2026-10-28 #131 entry. NOTES "#104", "#105", "#106" read. ~/scratch/raddbg-ref/READING.md: see below.
+- Phase 0: `git merge --no-ff main` -> 0615c2c (brings #110 group opacity and #143's merge of #106).
+- Design (before code):
+  - Key `android.chrome native|core` (global, default native). The core sends the resolved value in
+    PlatformChrome.chrome_panels; desktop skins ignore it. The Android skin switches mode when it changes.
+  - The phone's shipped layout: BrowserConfig.phone picks config_shipped_phone (same settings text, other layout
+    lines, same ids per piece): root split-y: page 0.6 (5), console 0.4,140px (6), tabs 40px (3), toolbar 48px (4).
+    The tab strip takes room only while the skin shows it (browser_post_panel_area's flags: bit 1 tabs hidden), as
+    the console's room already works; desktop never sets the bit.
+  - chrome.c: a phone toolbar (ChromeFrame.phone): back (long press: forward), the URL field (title at rest, the
+    address while edited, selection and IME composition drawn), the tab count (toggles the strip), the console
+    button; the progress bar on its top edge. chrome_phone_layout = the phone's shipped arithmetic for the first
+    paint (held equal to the core's by a test, as chrome_default_layout).
+  - chrome_phone.c (new, platform-free, host-tested): what a touch on the chrome means. A tap, a long press or a
+    swipe (start point, travel) -> ChromeAction {command + argument to post | focus the URL/console editor (show
+    the keyboard) | page | toggle tabs | panel input}. Swipes on the toolbar as the native BottomBar: up (48 px,
+    more vertical than sideways) focuses the URL field, left/right the next/previous tab without wrapping; off while
+    the URL field is edited. The IME's edits arrive whole (text, selection, composition, from an EditText mirror
+    as page fields do) through chrome_editor_mirror.
+  - JNI (jni_browser.c): one process-lifetime PhoneChrome (a mutex; ChromeShown and the panels' rects and lists
+    copied on the core thread; ChromeView on the UI thread). Java: chromeBuild -> list bytes (DisplayList.parse),
+    chromePanels, chromeTouch -> action, chromeMirror, chromeEnter. Platform.panels set on Android.
+  - PageView: in core mode draws the page inside the page rect (clipped, offset), then the panels' lists and the
+    chrome list at density; touches outside the page (or on a chrome hit over it) go to the chrome. Native mode:
+    the same draw path as before (one branch).
+  - Tests: test_config (key), test_panels (phone tree, tabs flag), test_chrome (phone toolbar hits, layout
+    equality), test_chrome_phone cases in test_chrome (taps, swipes, long press, mirror), BrowserTest (JNI end to
+    end on the host JVM). APK: dev build + static checks only; no emulator.
