@@ -1086,6 +1086,162 @@ static void test_intl_and_timing(JsProcess *process)
 // The answers below are what ECMA-402 requires of an implementation whose only data is
 // English: DisplayNames has no names, so of() returns the canonical code (fallback "code")
 // or undefined (fallback "none").
+// crypto.subtle (#148): Cloudflare's challenge widget calls crypto.subtle.digest('SHA-256', ...)
+// and found no subtle at all. Vectors: FIPS 180-4's "abc" examples, RFC 4231 test case 2, the
+// GCM spec's test case 4, and a P-256 ECDH pair whose answers came from OpenSSL 3.5.
+static void settle(JsTab *tab)
+{
+    for (int round = 0; round < 4; round++)
+        js_tab_run_timers(tab);
+}
+
+static void test_web_crypto(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://challenges.example/");
+    run_source(tab, "var hex = function (buffer) { return Array.prototype.map.call(new Uint8Array(buffer), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); };"
+                    " var bytes = function (text) { return new TextEncoder().encode(text); };"
+                    " var fromHex = function (text) { var out = new Uint8Array(text.length / 2); for (var i = 0; i < out.length; i++) out[i] = parseInt(text.substr(2 * i, 2), 16); return out; };"
+                    " var got = {}; var keep = function (name) { return function (value) { got[name] = value; }; };"
+                    " var fail = function (name) { return function (error) { got[name] = 'rejected ' + error.name; }; };");
+    EXPECT(tab, "[crypto instanceof Crypto, Object.prototype.toString.call(crypto.subtle), crypto.subtle === crypto.subtle,"
+                " 'subtle' in Crypto.prototype, typeof SubtleCrypto, typeof CryptoKey, crypto.getRandomValues(new Uint8Array(4)).length,"
+                " typeof crypto.randomUUID(), Object.getOwnPropertyNames(crypto).length].join()",
+           "true,[object SubtleCrypto],true,true,function,function,4,string,0", "webcrypto_interfaces");
+    EXPECT(tab, "(function () { try { new SubtleCrypto(); return 'no throw'; } catch (e) { return e.name; } })()", "TypeError", "webcrypto_subtle_illegal_constructor");
+    run_source(tab, "var early = 'pending'; crypto.subtle.digest('SHA-256', bytes('abc')).then(function () { early = 'settled'; });"
+                    " Promise.resolve().then(function () { got.afterMicrotasks = early; });"
+                    " ['SHA-1', 'sha-256', { name: 'SHA-384' }, 'SHA-512'].forEach(function (name, index) {"
+                    "   crypto.subtle.digest(name, bytes('abc')).then(function (b) { got['d' + index] = hex(b); }); });"
+                    " crypto.subtle.digest('SHA-256', bytes('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq').buffer).then(function (b) { got.twoBlocks = hex(b); });"
+                    " crypto.subtle.digest('SHA-256', new DataView(bytes('xabcx').buffer, 1, 3)).then(function (b) { got.view = hex(b); });"
+                    " crypto.subtle.digest('MD5', bytes('abc')).then(keep('md5'), fail('md5'));"
+                    " crypto.subtle.digest({}, bytes('abc')).then(keep('noName'), fail('noName'));"
+                    " crypto.subtle.digest('SHA-256', 'abc').then(keep('string'), fail('string'));");
+    EXPECT(tab, "early", "pending", "webcrypto_digest_not_synchronous");
+    settle(tab);
+    EXPECT(tab, "got.afterMicrotasks + ' ' + early", "pending settled", "webcrypto_digest_settles_from_a_task");
+    EXPECT(tab, "[got.d0, got.d1, got.d2, got.d3].join(' ')",
+           "a9993e364706816aba3e25717850c26c9cd0d89d ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad "
+           "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7 "
+           "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+           "webcrypto_digest_abc_vectors");
+    EXPECT(tab, "got.twoBlocks + ' ' + got.view", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1 "
+                                                  "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "webcrypto_digest_two_blocks_and_view");
+    EXPECT(tab, "[got.md5, got.noName, got.string].join()", "rejected NotSupportedError,rejected TypeError,rejected TypeError", "webcrypto_digest_errors_reject");
+    // HMAC: RFC 4231 test case 2, raw and jwk, sign and verify; usages and extractability.
+    run_source(tab, "crypto.subtle.importKey('raw', bytes('Jefe'), { name: 'HMAC', hash: 'SHA-256' }, true, ['sign', 'verify']).then(function (key) {"
+                    "   got.hmacKey = [key.type, key.extractable, key.algorithm.name, key.algorithm.hash.name, key.algorithm.length, key.usages.join('+'),"
+                    "                  Object.prototype.toString.call(key), key.algorithm === key.algorithm].join();"
+                    "   return crypto.subtle.sign('HMAC', key, bytes('what do ya want for nothing?')).then(function (signature) {"
+                    "     got.hmac = hex(signature);"
+                    "     return Promise.all([crypto.subtle.verify('HMAC', key, signature, bytes('what do ya want for nothing?')),"
+                    "                         crypto.subtle.verify('HMAC', key, signature, bytes('what do ya want for nothing!')),"
+                    "                         crypto.subtle.exportKey('jwk', key)]); }).then(function (all) { got.verify = all[0] + ',' + all[1]; got.jwk = JSON.stringify(all[2]); }); });"
+                    " crypto.subtle.importKey('jwk', { kty: 'oct', k: 'SmVmZQ', alg: 'HS512' }, { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']).then(function (key) {"
+                    "   return crypto.subtle.sign({ name: 'hmac' }, key, bytes('what do ya want for nothing?')); }).then(function (s) { got.hmac512 = hex(s); });"
+                    " crypto.subtle.importKey('raw', bytes('Jefe'), { name: 'HMAC', hash: 'SHA-256' }, false, []).then(keep('noUsages'), fail('noUsages'));"
+                    " crypto.subtle.importKey('raw', bytes('Jefe'), { name: 'HMAC', hash: 'SHA-256' }, false, ['encrypt']).then(keep('badUsage'), fail('badUsage'));"
+                    " crypto.subtle.importKey('raw', bytes('Jefe'), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']).then(function (key) {"
+                    "   return Promise.all([crypto.subtle.sign('HMAC', key, bytes('x')).then(keep('wrongUsage'), fail('wrongUsage')),"
+                    "                       crypto.subtle.exportKey('raw', key).then(keep('notExtractable'), fail('notExtractable'))]); });"
+                    " crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-384' }, true, ['sign']).then(function (key) {"
+                    "   return crypto.subtle.exportKey('raw', key).then(function (raw) { got.generatedHmac = key.algorithm.length + ':' + raw.byteLength; }); });");
+    settle(tab);
+    EXPECT(tab, "got.hmacKey", "secret,true,HMAC,SHA-256,32,sign+verify,[object CryptoKey],true", "webcrypto_hmac_key_attributes");
+    EXPECT(tab, "got.hmac", "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "webcrypto_hmac_sha256_rfc4231");
+    EXPECT(tab, "got.hmac512", "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
+           "webcrypto_hmac_sha512_from_jwk");
+    EXPECT(tab, "got.verify", "true,false", "webcrypto_hmac_verify");
+    EXPECT(tab, "got.jwk", "{\"kty\":\"oct\",\"k\":\"SmVmZQ\",\"alg\":\"HS256\",\"key_ops\":[\"sign\",\"verify\"],\"ext\":true}", "webcrypto_hmac_export_jwk");
+    EXPECT(tab, "[got.noUsages, got.badUsage, got.wrongUsage, got.notExtractable].join()",
+           "rejected SyntaxError,rejected SyntaxError,rejected InvalidAccessError,rejected InvalidAccessError", "webcrypto_key_usage_errors");
+    EXPECT(tab, "got.generatedHmac", "1024:128", "webcrypto_hmac_generate_default_length");
+    // AES-GCM: the GCM spec's test case 4 (AES-128, 12-byte IV, 20 bytes of additional data).
+    run_source(tab, "var gcm = { name: 'AES-GCM', iv: fromHex('cafebabefacedbaddecaf888'), additionalData: fromHex('feedfacedeadbeeffeedfacedeadbeefabaddad2') };"
+                    " crypto.subtle.importKey('raw', fromHex('feffe9928665731c6d6a8f9467308308'), 'AES-GCM', false, ['encrypt', 'decrypt']).then(function (key) {"
+                    "   got.aesKey = key.algorithm.name + ':' + key.algorithm.length;"
+                    "   return crypto.subtle.encrypt(gcm, key, fromHex('d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39')).then(function (sealed) {"
+                    "     got.gcm = hex(sealed);"
+                    "     var tampered = new Uint8Array(sealed.slice(0)); tampered[0] ^= 1;"
+                    "     return Promise.all([crypto.subtle.decrypt(gcm, key, sealed).then(function (plain) { got.opened = hex(plain); }),"
+                    "                         crypto.subtle.decrypt(gcm, key, tampered).then(keep('tampered'), fail('tampered')),"
+                    "                         crypto.subtle.encrypt({ name: 'AES-GCM', iv: gcm.iv, tagLength: 100 }, key, bytes('x')).then(keep('badTag'), fail('badTag')),"
+                    "                         crypto.subtle.encrypt({ name: 'AES-GCM', iv: gcm.iv, tagLength: 96 }, key, bytes('')).then(function (s) { got.shortTag = s.byteLength; })]); }); });"
+                    " crypto.subtle.importKey('raw', new Uint8Array(15), 'AES-GCM', false, ['encrypt']).then(keep('aesLength'), fail('aesLength'));"
+                    " crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']).then(function (key) {"
+                    "   return crypto.subtle.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, bytes('round trip')).then(function (s) {"
+                    "     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, key, s); }).then(function (p) { got.aesRoundTrip = new TextDecoder().decode(p); }); });");
+    settle(tab);
+    EXPECT(tab, "got.aesKey", "AES-GCM:128", "webcrypto_aes_key_attributes");
+    EXPECT(tab, "got.gcm", "42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091"
+                           "5bc94fbc3221a5db94fae95ae7121a47", "webcrypto_aes_gcm_spec_test_case_4");
+    EXPECT(tab, "got.opened", "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39",
+           "webcrypto_aes_gcm_decrypts");
+    EXPECT(tab, "[got.tampered, got.badTag, got.shortTag, got.aesLength, got.aesRoundTrip].join()",
+           "rejected OperationError,rejected OperationError,12,rejected DataError,round trip", "webcrypto_aes_gcm_errors_and_round_trip");
+    // ECDH on P-256: a fixed private key (jwk) with OpenSSL's answer, and two generated pairs agreeing.
+    run_source(tab, "var curve = { name: 'ECDH', namedCurve: 'P-256' };"
+                    " Promise.all([crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', d: 'yI8B9RDZrD9wopLaojFt5UTpqriv6EBJxiqcV4YtFDM',"
+                    "                x: '2tC2U5QiHPmwUeH-yleH0Jjf5jf8kLnvlF0MN3JYEYA', y: 'UnGgRhzbglLWHxxFb6PlmrH0WzOsz19YOJ4Fd7iZC7M' }, curve, true, ['deriveBits']),"
+                    "              crypto.subtle.importKey('raw', fromHex('040217e617f0b6443928278f96999e69a23a4f2c152bdf6d6cdf66e5b80282d4ed194a7debcb97712d2dda3ca85aa8765a56f45fc758599652f2897c65306e5794'), curve, true, [])])"
+                    " .then(function (keys) { got.ecTypes = keys[0].type + ',' + keys[1].type + ',' + keys[0].algorithm.namedCurve;"
+                    "   return Promise.all([crypto.subtle.deriveBits({ name: 'ECDH', public: keys[1] }, keys[0], 256),"
+                    "                       crypto.subtle.deriveBits({ name: 'ECDH', public: keys[1] }, keys[0], 12),"
+                    "                       crypto.subtle.exportKey('spki', keys[1]), crypto.subtle.exportKey('jwk', keys[0])]); })"
+                    " .then(function (all) { got.ecdh = hex(all[0]); got.ecdh12 = hex(all[1]); got.spki = hex(all[2]).slice(0, 52) + ':' + all[2].byteLength; got.ecJwk = all[3].x + ',' + all[3].d.length; }, fail('ecdh'));"
+                    " Promise.all([crypto.subtle.generateKey(curve, false, ['deriveBits', 'deriveKey']), crypto.subtle.generateKey(curve, false, ['deriveBits'])])"
+                    " .then(function (pairs) { got.pairUsages = pairs[0].publicKey.usages.length + ':' + pairs[0].privateKey.usages.join('+') + ':' + pairs[0].publicKey.extractable;"
+                    "   return Promise.all([crypto.subtle.deriveBits({ name: 'ECDH', public: pairs[1].publicKey }, pairs[0].privateKey, 256),"
+                    "                       crypto.subtle.deriveBits({ name: 'ECDH', public: pairs[0].publicKey }, pairs[1].privateKey, 256),"
+                    "                       crypto.subtle.deriveKey({ name: 'ECDH', public: pairs[1].publicKey }, pairs[0].privateKey, { name: 'AES-GCM', length: 128 }, true, ['encrypt']),"
+                    "                       crypto.subtle.exportKey('raw', pairs[0].publicKey)]); })"
+                    " .then(function (all) { got.agree = hex(all[0]) === hex(all[1]) && all[0].byteLength === 32;"
+                    "   got.derivedKey = all[2].algorithm.name + ':' + all[2].algorithm.length; got.rawPublic = all[3].byteLength;"
+                    "   return crypto.subtle.exportKey('raw', all[2]).then(function (raw) { got.derivedMatches = hex(raw) === hex(all[0]).slice(0, 32); }); }, fail('pairs'));"
+                    " crypto.subtle.importKey('raw', fromHex('04' + '00'.repeat(64)), curve, true, []).then(keep('offCurve'), fail('offCurve'));"
+                    " crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-521' }, true, ['deriveBits']).then(keep('p521'), fail('p521'));");
+    settle(tab);
+    EXPECT(tab, "got.ecTypes", "private,public,P-256", "webcrypto_ecdh_import");
+    EXPECT(tab, "got.ecdh + ' ' + got.ecdh12", "ffe62ef718ad3c7df30f62028fd5896ec48eecbf724f04ff786dd3fb8738a3f5 ffe0", "webcrypto_ecdh_matches_openssl");
+    EXPECT(tab, "got.spki + ' ' + got.ecJwk", "3059301306072a8648ce3d020106082a8648ce3d030107034200:91 2tC2U5QiHPmwUeH-yleH0Jjf5jf8kLnvlF0MN3JYEYA,43",
+           "webcrypto_ecdh_export_spki_jwk");
+    EXPECT(tab, "[got.pairUsages, got.agree, got.derivedKey, got.rawPublic, got.derivedMatches].join()", "0:deriveKey+deriveBits:true,true,AES-GCM:128,65,true",
+           "webcrypto_ecdh_generated_pairs_agree");
+    EXPECT(tab, "got.offCurve + ',' + got.p521", "rejected DataError,rejected NotSupportedError", "webcrypto_ecdh_refuses_bad_points_and_curves");
+    // [SecureContext]: an http page that is not loopback has no subtle; loopback is potentially trustworthy.
+    JsTab *insecure = open(process, "<p>x</p>", "http://plain.example/");
+    EXPECT(insecure, "[isSecureContext, typeof crypto.subtle, typeof crypto.getRandomValues].join()", "false,undefined,function", "webcrypto_subtle_needs_secure_context");
+    JsTab *loopback = open(process, "<p>x</p>", "http://127.0.0.1:8080/");
+    EXPECT(loopback, "[isSecureContext, typeof crypto.subtle].join()", "true,object", "secure_context_loopback_is_trustworthy");
+    js_tab_destroy(loopback);
+    js_tab_destroy(insecure);
+    js_tab_destroy(tab);
+}
+
+// #148: what Cloudflare's challenge scripts read that was missing (out/c148 failed-read logs):
+// navigator.plugins/mimeTypes (HTML, NavigatorPlugins: empty without an inline PDF viewer),
+// Node.baseURI (DOM: the document base URL, <base href> included), and nonce (HTML,
+// HTMLOrSVGElement: an internal slot the content attribute sets and the IDL attribute reads).
+static void test_challenge_reads(JsProcess *process)
+{
+    JsTab *tab = open(process, "<head><base href='/base/dir/'></head><p id=p>x</p><script id=s nonce=abc123></script>", "https://challenges.example/page?q=1");
+    EXPECT(tab, "[navigator.plugins.length, navigator.mimeTypes.length, Object.prototype.toString.call(navigator.plugins),"
+                " Object.prototype.toString.call(navigator.mimeTypes), navigator.plugins.item(0), navigator.plugins.namedItem('PDF Viewer'),"
+                " navigator.mimeTypes.item(0), typeof navigator.plugins.refresh, navigator.plugins === navigator.plugins,"
+                " typeof PluginArray, typeof MimeTypeArray, navigator.pdfViewerEnabled].join()",
+           "0,0,[object PluginArray],[object MimeTypeArray],,,,function,true,function,function,false", "navigator_plugins_empty_without_pdf_viewer");
+    EXPECT(tab, "[document.baseURI, document.getElementById('p').baseURI, document.createTextNode('t').baseURI, 'baseURI' in Node.prototype].join()",
+           "https://challenges.example/base/dir/,https://challenges.example/base/dir/,https://challenges.example/base/dir/,true", "node_base_uri_follows_base_element");
+    EXPECT(tab, "var s = document.getElementById('s'); var before = s.nonce; s.nonce = 'xyz';"
+                " [before, s.nonce, s.getAttribute('nonce'), document.createElement('div').nonce === '', 'nonce' in HTMLElement.prototype].join()",
+           "abc123,xyz,abc123,true,true", "nonce_slot_from_attribute");
+    EXPECT(tab, "s.setAttribute('nonce', 'changed'); s.nonce", "changed", "nonce_follows_attribute_change");
+    js_tab_destroy(tab);
+    JsTab *plain = open(process, "<p id=p>x</p>", "https://challenges.example/a/b?c");
+    EXPECT(plain, "document.baseURI + ' ' + document.getElementById('p').baseURI", "https://challenges.example/a/b?c https://challenges.example/a/b?c", "node_base_uri_is_document_url");
+    js_tab_destroy(plain);
+}
+
 static void test_intl_display_names_list_format(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -2617,6 +2773,8 @@ int main(int argc, char **argv)
     test_structured_clone(process);
     test_intl_and_timing(process);
     test_intl_display_names_list_format(process);
+    test_web_crypto(process);
+    test_challenge_reads(process);
     test_console_dirxml(process);
     test_speedometer_gaps(process);
     test_messaging(process);

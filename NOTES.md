@@ -3851,3 +3851,75 @@ waterfall bars do not line up with the monospace ones of the other rows. A gone 
 in the value column (table.c: before, any gone row spanned the whole width and its value was dropped in panels;
 two other sources had such rows, the error log's and the timing errors', which now show their values too).
 Screenshots: out/net-screens/{panel,panel-opened,panel-filtered,about-network}.png [logs/*-112-screens.log].
+
+## #148: claude.ai's Turnstile, continued from #87/#117 (2026-11-03)
+
+Rules kept (#76/#87/#117): standard APIs only, implemented truly; nothing aimed at the challenge's checks. Live loads of
+https://claude.ai are listed one per line in out/c148/live-loads.txt; diagnostic builds (a QuickJS that logs failed
+property reads, a js_worker.c that dumps worker sources and messages, preludes that log crypto.subtle calls, SVG text
+calls, postMessage deliveries and the frame's DOM) live in out/c148/diagtree and are never in the tree.
+
+**What the request sequence is** (HAR out/c148/honest-1.har): the 403 page, orchestrate, api.js, a flow POST, the
+widget frame (~660 KB), the widget's own flow POST (~2 MB answer) and an eb POST, then a worker in the frame fetches
+https://brunhild.challenges.cloudflare.com/.../i/... That GET is not a stream that stalls: it fails to connect.
+brunhild has AAAA records only (no A record, checked against 1.1.1.1) and this VM has no IPv6 route; curl fails the
+same way. The worker is a probe (a blob worker that evals what the frame posts, out/c148/diag2/worker-*.js): it posts
+back the status and headers, or String(error). Ours posts the rejection as Fetch requires, so the probe completes
+here as it would in Chrome on an IPv4-only network. Whether it answers on a network with IPv6 (the owner's, perhaps)
+is not known from here.
+
+**What the frame reads that we lacked, as observed:** crypto.subtle (it calls digest('SHA-256', ...) on 1 B to 34 KB
+inputs), the SVG text content methods (getComputedTextLength on emoji and on 64-hex strings set in `font: italic 150px
+serif` at 150 px, getExtentOfChar on an emoji: font fingerprinting), HTMLScriptElement.nonce, Node.baseURI,
+navigator.plugins. Neither a real crypto.subtle (landed) nor a diagnostic SVG text shim (not landed) moved the widget
+past "overrunBegin". nonce, baseURI and plugins/mimeTypes landed too (below); they were read by the challenge's
+scripts (which realm, api.js's or the frame's, the failed-read log cannot say) and are not shown to move it either.
+
+**Where it stops.** After the fingerprint stage the frame sends overrunBegin and then only heartbeats ("food" to the
+parent, "meow" back, both delivered: out/c148/diag-pm), with the browser's CPU idle (out/c148/cpu-samples.txt: busy
+~12-35 s, then about 5 % until the end). My reading of that: it is waiting for something, not computing. At food 54 (~80 s) api.js logs
+"Turnstile Widget seem to have crashed" and the page reloads into a new challenge. The same with the Chrome UA (live 5),
+so the UA is not the variable. What it waits for is not identified: no failed read, no unanswered request, no dropped
+message was seen at that point. Candidates not excluded: the IPv6-only probe answering differently on a v6 network,
+something the frame's VM checks and silently refuses (it catches its own TypeErrors), an event we never fire.
+
+**crypto.subtle (landed).** src/c/webcrypto.c (SHA-1/256/384/512, HMAC, AES-GCM, P-256 ECDH in plain C, no system
+library, so every skin runs the same code) and src/js/webcrypto.js (SubtleCrypto, CryptoKey, algorithm normalization,
+key formats raw/jwk and spki for EC public keys; pkcs8, RSA, ECDSA, the other AES modes, PBKDF2 and HKDF answer
+NotSupportedError). Page crypto became a Crypto with its operations on Crypto.prototype (WebIDL), as the worker's
+already was. subtle is [SecureContext]: undefined on an insecure page, decided on each read. isSecureContext on a page
+now counts loopback hosts and file: as potentially trustworthy (Secure Contexts), as the worker scope already did.
+Checked against OpenSSL 3.5 (random inputs: 64 hash lengths, 64 HMAC key/message pairs, 60 AES-GCM key/IV/AAD/message
+shapes, 25 P-256 public keys and ECDH secrets including scalars 1, 2 and n-1: 0 mismatches) and against published
+vectors in test_web_globals. Sharp edges stated in webcrypto.c: the AES S-box lookup and the point-addition branches
+are not constant time; GHASH is bit-serial. Promises settle from a task. Cost: the module loads on the first read of
+crypto.subtle; nothing changes for a page that never reads it. Not measured.
+
+**nonce, Node.baseURI, navigator.plugins/mimeTypes (landed, prelude.js).** plugins and mimeTypes are an empty
+PluginArray and MimeTypeArray (HTML NavigatorPlugins without an inline PDF viewer; pdfViewerEnabled was already
+false). baseURI is the first <base href> resolved against the document URL, else that URL (about:blank/srcdoc
+inheritance not modelled). nonce is an internal slot set by the content attribute or the IDL setter (HTMLOrSVGElement),
+put on the shared Element/HTMLElement prototype as this tree has one; no CSP, so never hidden on insertion.
+
+**Found on the way, not fixed here (not shown to matter to the widget):**
+- Images in iframes never fire load or error (a data: or http Image in a frame; the top page's fire). And a frame that
+  starts an http image loses its timers: its setTimeout(…, 1500) never ran in 12 s while a sibling frame's did
+  (out/c148/www/t4.html, inner4.html: a fixture for the item that fixes it).
+- linux_http.c connects in getaddrinfo's order with no Happy Eyeballs (RFC 8305): on a host whose IPv6 is configured
+  but unrouted, each new connection waits ~5 s for the v6 attempt to fail (claude.ai's document took 5.7 s here).
+- A failed fetch's TypeError says why ("Failed to fetch: ConnectException: ..."); Chrome says "Failed to fetch". The
+  reason distinguishes refused, unreachable and CORS-blocked hosts to script, which is the cross-origin probing a
+  uniform network error prevents. Tried as a diagnostic (live 12): not what the widget waits on.
+- performance.now() resolution is 5 us in pages and workers; HR Time coarsens to 100 us unless cross-origin isolated.
+
+**The SVG text question (for the owner).** The widget measures text with getComputedTextLength and getExtentOfChar.
+Ours: getComputedTextLength returns 0 for every element (prelude.js, an existing placeholder) and there is no
+SVGTextContentElement at all. A true answer is a glyph advance and a glyph cell in the element's user space, which
+needs SVG text layout: the text element's computed font (CSS font shorthand, !important), x/y/dx/dy and text-anchor,
+and grapheme clusters measured as the font shapes them (the widget's emoji include ZWJ sequences that shape to one
+glyph; our measure sums the parts: 396 px for one family emoji at 150 px, where a shaping engine with an emoji
+font answers one glyph's advance; that expectation is mine, not measured in Chrome here). Neither the layout nor the painter
+draws SVG text today. Options: (a) implement SVG text layout and painting for the simple case (one text node per
+<text>, no textPath, no rotate) with these methods reading the laid-out glyphs; (b) keep the methods absent and
+remove the 0-returning placeholder, so feature checks fail cleanly. (a) is a real feature with a visible benefit
+(charts' labels); (b) is a small honest change. Either is the owner's call; neither is shown to unblock Turnstile.
