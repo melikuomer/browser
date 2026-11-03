@@ -59,7 +59,7 @@ BrowserTab *tab_create(Browser *browser)
 void tab_destroy(Browser *browser, BrowserTab *tab)
 {
     load_cancel_all(browser, tab);
-    int mask = fetch_owner_mask(OWNER_IMAGE) | fetch_owner_mask(OWNER_NET) | fetch_owner_mask(OWNER_STREAM);
+    int mask = fetch_owner_mask(OWNER_IMAGE) | fetch_owner_mask(OWNER_FRAME_IMAGE) | fetch_owner_mask(OWNER_NET) | fetch_owner_mask(OWNER_STREAM);
     fetch_orphan(browser, tab->id, UINT32_MAX, mask);
     if (tab->js)
         js_tab_destroy(tab->js);
@@ -666,7 +666,13 @@ void tab_after_script(Browser *browser, BrowserTab *tab)
 {
     if (!tab->js)
         return;
+    // Frame images around the timers: before, for what scripts asked since the last pass; after,
+    // for what the timers' callbacks asked. One that cannot even start fires error at once, and
+    // what its listener schedules must count in the due time, hence the second timer pass.
+    tab_pump_frame_images(browser, tab);
     int64_t delay = js_tab_run_timers(tab->js);
+    if (tab_pump_frame_images(browser, tab) > 0)
+        delay = js_tab_run_timers(tab->js);
     tab->timer_due = delay >= 0 ? browser_now(browser) + delay : -1;
     take_console(tab);
     if (js_tab_take_dirty(tab->js)) {
@@ -938,6 +944,7 @@ struct DecodeJob {
     uint32_t serial;
     uint32_t index;
     uint32_t version;
+    uint32_t frame_realm;  // 0: the top document's image; else the frame page's realm (#151)
     uint32_t maximum_width;
     uint32_t maximum_height;
     size_t length;
@@ -955,6 +962,7 @@ typedef struct DecodedEvent {
     uint32_t serial;
     uint32_t index;
     uint32_t version;
+    uint32_t frame_realm;
     uint32_t kind;
     DecodedImage image;
     PlatformImage platform_image;
@@ -988,6 +996,7 @@ static void *decode_main(void *argument)
         event.serial = job->serial;
         event.index = job->index;
         event.version = job->version;
+        event.frame_realm = job->frame_realm;
         event.kind = DECODED_BROKEN;
         ImageDecodeStatus status = IMAGE_DECODE_UNSUPPORTED;
         if (!image_needs_platform_decoder(job->bytes, job->length))
@@ -1039,8 +1048,8 @@ void decode_worker_stop(Browser *browser)
     worker->started = 0;
 }
 
-static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32_t index, uint32_t version, const uint8_t *bytes, size_t length,
-                         uint32_t maximum_width, uint32_t maximum_height)
+static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32_t index, uint32_t version, uint32_t frame_realm,
+                         const uint8_t *bytes, size_t length, uint32_t maximum_width, uint32_t maximum_height)
 {
     DecodeWorker *worker = &browser->decoder;
     DecodeJob *job = malloc(sizeof *job + length);
@@ -1052,6 +1061,7 @@ static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32
         event.serial = serial;
         event.index = index;
         event.version = version;
+        event.frame_realm = frame_realm;
         inbox_post_internal(browser, EVENT_IMAGE_DECODED, &event, sizeof event, NULL, 0);
         return;
     }
@@ -1060,6 +1070,7 @@ static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32
     job->serial = serial;
     job->index = index;
     job->version = version;
+    job->frame_realm = frame_realm;
     job->maximum_width = maximum_width;
     job->maximum_height = maximum_height;
     job->length = length;
@@ -1099,7 +1110,7 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
         uint8_t *data = url_data_bytes(browser->scratch, raw, raw_length, &data_length, NULL);
         if (data) {
             tab->images_in_flight++;
-            queue_decode(browser, tab->id, serial, request.index, version, data, data_length, request.max_width, request.max_height);
+            queue_decode(browser, tab->id, serial, request.index, version, 0, data, data_length, request.max_width, request.max_height);
             continue;
         }
         char *url = url_resolve(browser->scratch, tab->base_url ? tab->base_url : "", raw, raw_length);
@@ -1161,9 +1172,69 @@ void tab_pump_images(Browser *browser, BrowserTab *tab, float width)
     start_image_fetches(browser, tab);
 }
 
+// Images in frames (#151): every one a frame asks for is started now. No queue and no
+// parallelism cap: frames hold few images and none of them is painted (js_seam.h).
+uint32_t tab_pump_frame_images(Browser *browser, BrowserTab *tab)
+{
+    if (!tab->js || !tab->images_enabled)
+        return 0;
+    JsFrameImageRequest requests[32];
+    uint32_t count = js_tab_frame_image_requests(tab->js, requests, 32);
+    uint32_t serial = js_tab_page_serial(tab->js);
+    for (uint32_t index = 0; index < count; index++) {
+        JsFrameImageRequest *request = &requests[index];
+        const char *raw = request->source;
+        size_t raw_length = request->request.source_length;
+        while (raw_length > 0 && (unsigned char)raw[0] <= 0x20) {
+            raw++;
+            raw_length--;
+        }
+        while (raw_length > 0 && (unsigned char)raw[raw_length - 1] <= 0x20)
+            raw_length--;
+        size_t data_length = 0;
+        uint8_t *data = url_data_bytes(browser->scratch, raw, raw_length, &data_length, NULL);
+        if (data) {
+            queue_decode(browser, tab->id, serial, request->request.index, request->version, request->realm, data, data_length,
+                         request->request.max_width, request->request.max_height);
+            continue;
+        }
+        char *url = url_resolve(browser->scratch, request->base, raw, raw_length);
+        FetchSpec spec;
+        memset(&spec, 0, sizeof spec);
+        spec.owner = OWNER_FRAME_IMAGE;
+        spec.destination = DESTINATION_IMAGE;
+        spec.send_cookies = 1;
+        spec.tab = tab->id;
+        spec.generation = request->realm;
+        spec.index = request->request.index;
+        spec.frame = ((uint64_t)request->request.max_width << 32) | request->request.max_height;
+        spec.version = request->version;
+        spec.url = url;
+        spec.site = request->base;
+        spec.accept = accept_image;
+        if (!url || fetch_start(browser, &spec) == 0)
+            js_tab_frame_image_settled(tab->js, request->realm, request->request.index, request->version, NULL, NULL);
+    }
+    return count;
+}
+
+void tab_frame_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
+{
+    BrowserTab *tab = browser_find_tab(browser, slot->tab);
+    if (!tab || !tab->js)
+        return;
+    if (answer->error || answer->status >= 400 || !answer->body) {
+        js_tab_frame_image_settled(tab->js, slot->generation, slot->index, slot->version, NULL, NULL);
+        tab_after_script(browser, tab);
+        return;
+    }
+    queue_decode(browser, tab->id, js_tab_page_serial(tab->js), slot->index, slot->version, slot->generation, answer->body, answer->body_length,
+                 (uint32_t)(slot->frame >> 32), (uint32_t)slot->frame);
+}
+
 void tab_reset_images(Browser *browser, BrowserTab *tab)
 {
-    fetch_orphan(browser, tab->id, UINT32_MAX, fetch_owner_mask(OWNER_IMAGE));
+    fetch_orphan(browser, tab->id, UINT32_MAX, fetch_owner_mask(OWNER_IMAGE) | fetch_owner_mask(OWNER_FRAME_IMAGE));
     tab->image_queue_count = 0;
     tab->images_in_flight = 0;
     tab->last_image_pump_top = -1e9f;
@@ -1197,7 +1268,7 @@ void tab_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answ
         start_image_fetches(browser, tab);
         return;
     }
-    queue_decode(browser, tab->id, slot->generation, slot->index, slot->version, answer->body, answer->body_length, maximum_width, maximum_height);
+    queue_decode(browser, tab->id, slot->generation, slot->index, slot->version, 0, answer->body, answer->body_length, maximum_width, maximum_height);
 }
 
 void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
@@ -1210,6 +1281,22 @@ void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
         image_decoded_free(&event.image);
         if (event.kind == DECODED_PLATFORM && browser->platform.image_discard)
             browser->platform.image_discard(browser->platform.context, event.platform_image.handle);
+        return;
+    }
+    if (event.frame_realm) {
+        // A frame's image: only its size and its event matter (js_seam.h), so a platform-decoded
+        // bitmap goes back at once.
+        uint32_t platform_size[4] = {event.platform_image.pixel_width, event.platform_image.pixel_height, event.platform_image.natural_width,
+                                     event.platform_image.natural_height};
+        if (event.kind == DECODED_PLATFORM && browser->platform.image_discard)
+            browser->platform.image_discard(browser->platform.context, event.platform_image.handle);
+        if (event.serial != js_tab_page_serial(tab->js)) {
+            image_decoded_free(&event.image);
+        } else {
+            js_tab_frame_image_settled(tab->js, event.frame_realm, event.index, event.version, event.kind == DECODED_PIXELS ? &event.image : NULL,
+                                       event.kind == DECODED_PLATFORM ? platform_size : NULL);
+        }
+        tab_after_script(browser, tab);
         return;
     }
     if (tab->images_in_flight > 0)

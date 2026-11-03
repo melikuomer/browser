@@ -447,6 +447,9 @@ static void deliver(Browser *browser, FetchSlot *slot, const FetchAnswer *answer
     case OWNER_IMAGE:
         tab_image_answer(browser, slot, answer);
         break;
+    case OWNER_FRAME_IMAGE:
+        tab_frame_image_answer(browser, slot, answer);
+        break;
     case OWNER_NET:
     case OWNER_STREAM:
         tab_net_answer(browser, slot, answer);

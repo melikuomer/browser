@@ -1151,6 +1151,7 @@ int js_tab_frame_navigate(JsTab *tab, uint64_t key, Document *document, const ch
     JsPage *frame = page_create(tab, document, url, parent);
     if (!frame)
         return -1;
+    frame->dirty = 1;  // its parsed <img>s are collected at the next frame image pass
     return install_frame(parent, element, frame);
 }
 
@@ -2081,13 +2082,101 @@ void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index)
     dispatch_image_event(tab->page, index, "error");
 }
 
-// The page's timers, then each frame's (depth first). The soonest next due time wins.
-static int64_t page_run_timers(JsPage *page)
+static uint32_t frame_image_requests(JsPage *page, JsFrameImageRequest *output, uint32_t capacity)
 {
-    int64_t next = js_dom_run_timers(page);
+    uint32_t written = 0;
     prune_frames(page);
+    for (uint32_t index = 0; index < page->frame_count && written < capacity; index++) {
+        JsPage *frame = page->frames[index];
+        Document *document = frame->document;
+        float width = frame->frame_size[0] > 0 ? frame->frame_size[0] : 300;
+        // A frame's dirty is taken here (the top page's is the shell's, js_tab_take_dirty): the
+        // collection walks the whole tree, and this runs after every script.
+        if (frame->dirty) {
+            frame->dirty = 0;
+            image_collect(document, width);
+            for (uint32_t at = 0; at < document->image_count; at++) {
+                if (!document->images[at].background)
+                    document->images[at].unrendered = 1;  // asked for whatever its box: see js_seam.h
+            }
+        }
+        ImageRequest requests[32];
+        uint32_t room = capacity - written < 32 ? capacity - written : 32;
+        uint32_t count = image_requests(document, width, requests, room);
+        for (uint32_t at = 0; at < count; at++) {
+            JsFrameImageRequest *request = &output[written++];
+            request->realm = frame->realm_id;
+            request->base = frame->url ? frame->url : "";
+            request->source = document->strings + requests[at].source_offset;
+            request->request = requests[at];
+            request->version = document->images[requests[at].index].generation;
+        }
+        written += frame_image_requests(frame, output + written, capacity - written);
+    }
+    return written;
+}
+
+uint32_t js_tab_frame_image_requests(JsTab *tab, JsFrameImageRequest *output, uint32_t capacity)
+{
+    return tab->page ? frame_image_requests(tab->page, output, capacity) : 0;
+}
+
+Document *js_tab_frame_image_document(JsTab *tab, uint32_t realm)
+{
+    JsPage *page = js_page_by_realm(tab, realm);
+    return page && page->frame_element != NODE_NONE ? page->document : NULL;
+}
+
+void js_tab_frame_image_settled(JsTab *tab, uint32_t realm, uint32_t index, uint32_t version, DecodedImage *decoded,
+                                const uint32_t *platform_size)
+{
+    JsPage *page = js_page_by_realm(tab, realm);
+    Document *document = page && page->frame_element != NODE_NONE ? page->document : NULL;
+    if (!document || index >= document->image_count || document->images[index].generation != version) {
+        if (decoded)
+            image_decoded_free(decoded);
+        return;
+    }
+    // As the top document's: an image no longer LOADING (cancelled, collected again) takes no
+    // answer and fires nothing.
+    const char *type = "error";
+    if (decoded) {
+        if (!image_install(document, index, decoded))
+            return;
+        PageImage *image = &document->images[index];
+        if (image->state == IMAGE_DECODED && image->pixels)
+            image_uploaded(document, index);  // nothing paints a frame's images: the pixels go now
+        type = "load";
+    } else if (platform_size) {
+        if (!image_install_platform(document, index, platform_size[0], platform_size[1], platform_size[2], platform_size[3]))
+            return;
+        type = "load";
+    } else {
+        image_mark_broken(document, index);
+    }
+    document->layout_generation++;
+    dispatch_image_event(page, index, type);
+}
+
+// The page's timers, then each frame's (depth first).
+static void page_run_timers(JsPage *page)
+{
+    js_dom_run_timers(page);
+    prune_frames(page);
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        page_run_timers(page->frames[index]);
+}
+
+// The soonest due timer in the page and its frames, read after everything ran: a callback in
+// one document can add a timer to another that already had its turn in this pass. That is
+// every cross-document postMessage (a 0 ms task in the receiving window, prelude.js), and
+// taking each page's answer from its own turn lost them: a frame's message to its parent sat
+// until something else woke the tab (#151; #148 saw it as a frame's timer "never firing").
+static int64_t page_next_timer(JsPage *page)
+{
+    int64_t next = js_dom_next_timer(page);
     for (uint32_t index = 0; index < page->frame_count; index++) {
-        int64_t frame_next = page_run_timers(page->frames[index]);
+        int64_t frame_next = page_next_timer(page->frames[index]);
         if (frame_next >= 0 && (next < 0 || frame_next < next))
             next = frame_next;
     }
@@ -2095,11 +2184,13 @@ static int64_t page_run_timers(JsPage *page)
 }
 
 // Timers, then the media core (its tasks, the players' ticks: #89), which runs on pages
-// without JavaScript too. One answer: ms until either wants to run again.
+// without JavaScript too. One answer: ms until either wants to run again, timers counted after
+// the media ran (its events run script, which can set them).
 static int64_t page_run_timers_and_media(JsPage *page)
 {
-    int64_t next = page_run_timers(page);
+    page_run_timers(page);
     int64_t media = media_page_run(page);
+    int64_t next = page_next_timer(page);
     if (media >= 0 && (next < 0 || media < next))
         next = media;
     return next;

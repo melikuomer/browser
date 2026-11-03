@@ -3928,3 +3928,51 @@ draws SVG text today. Options: (a) implement SVG text layout and painting for th
 <text>, no textPath, no rotate) with these methods reading the laid-out glyphs; (b) keep the methods absent and
 remove the 0-returning placeholder, so feature checks fail cleanly. (a) is a real feature with a visible benefit
 (charts' labels); (b) is a small honest change. Either is the owner's call; neither is shown to unblock Turnstile.
+
+## #151: frames' images and messages, and what Turnstile's widget waits for (2026-11-03)
+
+**A frame's message to its parent could sit forever.** window.postMessage is a 0 ms task in the receiving
+window (prelude.js: intrinsics.setTimeout in the target realm). js_seam.c ran the timers of a page, then of each
+frame, and took each page's next due time from its own turn. A frame's timer that posted to its parent added a
+timer to a page whose turn had passed, so the tab's due time missed it and nothing woke the tab until some other
+event did. #148 saw this as "a frame that starts an http image loses its timers"; it is any frame's timer posting
+to an earlier page in the walk (the last frame of two image-free frames shows it, out/c148/www/t6.html). Now the
+whole tree runs first and the soonest due time is read from the whole tree afterwards (page_next_timer), after the
+media run too.
+
+**Images in frames.** Only the top document's images were ever collected and fetched (tab_pump_images reads
+tab->page->document), so an <img> or new Image() in a frame never fired load or error. Frames' images are now
+fetched (OWNER_FRAME_IMAGE) and decoded on the decode worker; the answer is matched by the frame page's realm id
+(a frame navigated since has another realm) and the image's generation (a src changed since). They are not painted
+(layout.c leaves IMAGE items out of a frame's display list: the skin's bitmaps are keyed by the top document's image
+table), so every frame image is requested whatever its box and its pixels are dropped once installed; only its
+natural size and its events remain. A frame's `dirty` gates the collection (the walk over its tree runs after every
+script), and is taken by that pass rather than by the shell. Sharp edges: no per-frame parallelism cap (frames hold
+few images), and a frame's <base href> is not used to resolve them (the frame's URL is). Cost: the fixture page-load
+A/B against 114e69d is within noise (first paint 1.014 [0.996, 1.060], complete 1.005 [0.987, 1.058], floor about
++-5 %, 15 rounds, 12 sites, host quiet, logs/194000-151-load-ab2.log); phone not measured.
+
+**What the Turnstile widget waits for (claude.ai).** Measured with a diagnostic QuickJS (out/c151/tracetree): after
+the widget's flow POST answers, its challenge VM runs one synchronous stretch of about 11.6 s on the core thread
+(about 11 million JS calls). The widget's watchdog compares Date.now() with the start against
+_cf_chl_opt._6f9692910c24ac74e2145f18 = 10000 ms; it cannot run during the stretch, runs right after it, and posts
+overrunBegin ("Why is this verification taking longer?"). api.js then allows 50 watchcat ticks of 900 ms (45 s) for
+overrunEnd or a result before it logs "crashed" and reloads. So in the loads that fail, the widget is not waiting on
+an event we never fire; it overran its own 10 s execution budget in our interpreter, then idled with no request,
+message or event pending that the trace could see. After (1) and (2) landed, two of three plain loads passed the
+challenge (live 5, live 6): new requests to .../h/g/ci/ and .../h/g/pat/ (a Private Access Token probe, 401 as in a
+browser without it) and the parent's result POST, then claude.ai/ 302 -> /login. Which of the two fixes made the
+difference is not established: no A/B of loads was run (each is a live challenge), and Cloudflare's decision may
+vary per load.
+
+**Next blockers seen (not fixed).** Live 6: /login answered 403 with a second challenge although cf_clearance was
+stored for claude.ai (out/c151/live6-plain/browser/cookies.bin). Live 5 reached /login (200) but its
+assets-proxy.anthropic.com sheets and scripts failed "connection closed during the handshake"; that load had gdb
+attaching to the browser about once a second (stack sampling), which stalls every thread for ~1 s, so a server
+dropping a stalled handshake is the likely cause (my reading; the same URL loads fine alone). The engine speed is the
+root of the overrun: a faster interpreter path for this VM, or running it off the core thread (it is a frame's
+script; nothing requires it to block the top page), would both shorten the stall that trips the 10 s budget.
+Neither is a small change.
+
+**Seen, not changed.** img.width reflects the content attribute (js_dom.c reflected table) and answers 0 for an
+unsized image; HTML's getter answers the rendered width, else the natural width.

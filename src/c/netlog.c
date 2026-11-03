@@ -136,6 +136,7 @@ static uint8_t type_of(const FetchSpec *spec)
     case OWNER_FRAME_SCRIPT:
         return NET_TYPE_SCRIPT;
     case OWNER_IMAGE:
+    case OWNER_FRAME_IMAGE:
         return NET_TYPE_IMAGE;
     case OWNER_NET:
         return NET_TYPE_FETCH;

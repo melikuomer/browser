@@ -99,6 +99,7 @@ enum {
     OWNER_STREAM,
     OWNER_BLOCKING,       // a module import or synchronous XHR waiting on the core thread
     OWNER_DOWNLOAD,       // #134: written to a file as it arrives (browser_download.c); no tab owns it
+    OWNER_FRAME_IMAGE,    // #151: an <img> in a frame's document; generation is the frame page's realm
 };
 
 enum {
@@ -805,6 +806,8 @@ void tab_run_frame(Browser *browser, BrowserTab *tab, double time_ms);
 void tab_pump_images(Browser *browser, BrowserTab *tab, float width);
 void tab_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
 void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length);
+void tab_frame_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
+uint32_t tab_pump_frame_images(Browser *browser, BrowserTab *tab);
 void tab_net_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
 void tab_stream_piece(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length, const uint8_t *body,
                       size_t body_length);

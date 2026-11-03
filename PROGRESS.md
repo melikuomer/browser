@@ -7362,3 +7362,66 @@
 - Commit on turnstile: crypto.subtle, Crypto interface, loopback secure contexts, nonce, Node.baseURI,
   navigator.plugins/mimeTypes. claude.ai still stops at "Performing security verification"; blocker not identified
   (NOTES "#148"). No release build, nothing published.
+
+## #151 (worker w-edb1f7): claude.ai after #148: frame images, frame timers, the widget trace (2026-11-03)
+
+- Start: weekly all-models 29 % (< 85 %). Worktree ~/projects/browser-wt/turnstile, branch turnstile at 114e69d. Disk
+  7.4 GB free. Coordinator 18:50 (owner): host suites only before commits; ASan+UBSan: deferred (owner 2026-11-03).
+- Root cause (2), "a frame that loads an http image loses its timers": it is not the image and not the timer. On
+  the Linux skin the LAST frame to load loses its 1500 ms message whatever it loads (out/c151/www-style fixture
+  out/c148/www/t6.html: two image-free frames, the later one's message never arrives; a console poke 4 s later
+  delivers it at once). Diagnostic build out/c151/diagtree (fprintf in tab_after_script / js_dom_run_timers) shows
+  the timer runs on time; its postMessage to the parent is a 0 ms timer in the PARENT (prelude.js postMessage,
+  intrinsics.setTimeout), and src/c/js_seam.c page_run_timers took each page's next due time from its own turn,
+  parent first, so a timer a frame's callback added to the parent was not counted: timer_due -1, nobody woke the tab.
+  Fix: page_run_timers runs the tree, page_next_timer reads the soonest due over the whole tree afterwards (and after
+  the media run); js_dom_next_timer split out of js_dom_run_timers (src/c/js_dom.c).
+- Root cause (1), frame images never fire load/error: images are collected and fetched only for the top document
+  (src/c/browser_tab.c tab_pump_images -> js_tab_image_requests reads tab->page->document only); a frame's <img> and
+  new Image() were never requested. Fix: OWNER_FRAME_IMAGE; js_tab_frame_image_requests walks frames (a frame's
+  dirty gates the collection), every frame image is requested (frames' IMAGE items are not painted, layout.c), data:
+  goes to the decode worker, http through fetch, the decode event carries the frame realm, js_tab_frame_image_settled
+  installs (pixels dropped at once) or marks broken and fires load/error in the frame. Pumped in tab_after_script.
+- Red [logs/184643-151-red-frame-images3.log] on 114e69d + the test: test_browser frame_image_cases "passed 209
+  failed 4": no load/error in frames, "http timer" (the last frame's message) missing. Green
+  [logs/185205-151-green-frame-images2.log]: "suite browser: passed 213 failed 0 skipped 0".
+- Seen, not changed: img.width reflects the width attribute (js_dom.c:1325 REFLECT_NUMBER), 0 for an unsized
+  image; HTML's getter answers the rendered width, else the natural width. The test reads naturalWidth.
+- Host suites [logs/185241-151-host-suites.log]: every suite "failed 0" except
+  linux_smoke 29/1/0 (input_copy: CLIPBOARD gave 'The', the previous step's copy: a timing flake seen before in
+  other runs); linux_smoke alone again [logs/190452-151-linux-smoke-rerun.log]: "passed 30 failed 0 skipped 0".
+  browser 213/0/0, wpt_fast 273/265/0 "regressions 0". ASan+UBSan: deferred (owner 2026-11-03).
+- Linux skin after the fixes [logs/*-151-linux-frames-after.log]: t4/t5/t6 every frame's message arrives, frame
+  images fire load.
+- Page-load A/B 1 [logs/190758-151-load-ab.log + .verdict.txt]: A_KIND=core BEFORE_REV=114e69d, 15 rounds, 12 sites:
+  first paint B/A 0.978 [0.832, 1.084], floor 0.980 [0.812, 1.086]; complete 0.991 [0.817, 1.098], floor 0.978
+  [0.796, 1.092]: within noise, but the floor is about +-19 % because my diagnostic builds and live loads ran
+  beside it. Re-run on a quieter host started: logs/194000-151-load-ab2.log.
+- (3) the trace (diagnostic QuickJS, out/c151/tracetree, never in the tree: every entry into script from outside,
+  every widget function called from outside the widget, the widget's calls out to native/prelude functions, and its
+  evaluated sources out/c151/live3-src): live loads 1-3 [out/c151/live{1,2,3}-entries.log, -timeline.txt].
+  * After the widget's fo POST answer (prelude netDone, live3 19.26 s) the challenge VM runs ONE synchronous
+    stretch of ~11.6 s on the core thread (live3 19.26 -> 30.83; live1 18.88 -> 31.59, ~11 M JS calls); nothing
+    else in the tab runs meanwhile.
+  * The widget's own watchdog is a setInterval (frame source, live3 col 406919): `Date.now() - qb` against
+    _cf_chl_opt._6f9692910c24ac74e2145f18 = 10000 ms. It cannot run during the stretch; it runs at 30.83, posts
+    overrunBegin and arms the overrun UI (a click listener, col 432998; screenshot out/c151/live3-trace/shot-60s.png:
+    "Why is this verification taking longer? ... older computer").
+  * api.js (out/c151/cf/api.js): overrunBegin sets isOverrunning; the watchcat (setInterval qo = 900 ms) declares
+    "crashed" once jo = 50 ticks (45 s) pass without overrunEnd/complete, then reloads: the ~80 s "crash".
+  * In the failing loads the VM then handles the worker probe (35.7 s, 37.2 s) and goes quiet: only three periodic
+    callbacks (food replies, the 1 s watchdog, a ~0.56 s VM tick with no native calls), no request, no message,
+    no event. What that tick polls for was not identified (the VM's state lives in its own bytecode).
+  So the wait is not a missing event: the widget overran its 10 s execution budget because our engine runs the
+  challenge VM in ~11.6 s (QuickJS interpreter; what V8 needs for the same work is not measured here).
+- (4) retest on Linux after (1) and (2): live 4 (symbolized build) stuck in overrun as before; live 5 and live 6
+  PASSED the challenge for the first time: live 6 [out/c151/live6-plain/out.log] sent two requests never seen in
+  #148's loads (GET .../h/g/ci/... 200, GET .../h/g/pat/... 401) and the parent's result POST, then
+  GET https://claude.ai/ 302 -> /login. Live 5 reached https://claude.ai/login (title "Claude",
+  out/c151/live5-sample/shot-60s.png) but blank: its four assets-proxy.anthropic.com sheets/scripts failed with
+  "SSLHandshakeException: connection closed during the handshake" (the same URL loads alone in our browser and in
+  curl). Live 6: /login answered 403 with a second challenge. Live loads this item: 6 (out/c148/live-loads.txt).
+- Page-load A/B 2, host quieter (load 1.6 at start, 0.35 at the end; nothing else of mine running)
+  [logs/194000-151-load-ab2.log + .verdict.txt]: same setup, 15 rounds x 12 sites: first paint B/A geomean 1.014
+  [0.996, 1.060], floor A2/A 1.011 [0.990, 1.043]; complete 1.005 [0.987, 1.058], floor 1.015 [0.987, 1.063]:
+  within noise (floor about +-5 %). Phone: not measured.
