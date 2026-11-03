@@ -7137,3 +7137,81 @@
   (first 1115 ms), RSS 74.9 MB with 3 tabs [logs/073056-68-wine-startup.log]. Findings (NOTES.md "#68 under Wine"): Wine-only missing fonts; image
   documents and SVG <img> missing in the core (Linux too). No code fix needed for Wine; tests/wine_input.c added (XTest
   driver: Wine ignores synthetic X key events). Xvfb, servers and Wine stopped (counts before/after in the transcript).
+
+
+## #107: panels, phase 4 of 4: Android (worker w-a39bf3, 2026-11-03)
+
+- Start: claude-usage weekly all-models 14 % (guard 85 %). INBOX read (viz = main copy): nothing newer than the
+  2026-10-28 #131 entry. NOTES "#104", "#105", "#106" read. ~/scratch/raddbg-ref/READING.md: see below.
+- Phase 0: `git merge --no-ff main` -> 0615c2c (brings #110 group opacity and #143's merge of #106).
+- Design (before code):
+  - Key `android.chrome native|core` (global, default native). The core sends the resolved value in
+    PlatformChrome.chrome_panels; desktop skins ignore it. The Android skin switches mode when it changes.
+  - The phone's shipped layout: BrowserConfig.phone picks config_shipped_phone (same settings text, other layout
+    lines, same ids per piece): root split-y: page 0.6 (5), console 0.4,140px (6), tabs 40px (3), toolbar 48px (4).
+    The tab strip takes room only while the skin shows it (browser_post_panel_area's flags: bit 1 tabs hidden), as
+    the console's room already works; desktop never sets the bit.
+  - chrome.c: a phone toolbar (ChromeFrame.phone): back (long press: forward), the URL field (title at rest, the
+    address while edited, selection and IME composition drawn), the tab count (toggles the strip), the console
+    button; the progress bar on its top edge. chrome_phone_layout = the phone's shipped arithmetic for the first
+    paint (held equal to the core's by a test, as chrome_default_layout).
+  - chrome_phone.c (new, platform-free, host-tested): what a touch on the chrome means. A tap, a long press or a
+    swipe (start point, travel) -> ChromeAction {command + argument to post | focus the URL/console editor (show
+    the keyboard) | page | toggle tabs | panel input}. Swipes on the toolbar as the native BottomBar: up (48 px,
+    more vertical than sideways) focuses the URL field, left/right the next/previous tab without wrapping; off while
+    the URL field is edited. The IME's edits arrive whole (text, selection, composition, from an EditText mirror
+    as page fields do) through chrome_editor_mirror.
+  - JNI (jni_browser.c): one process-lifetime PhoneChrome (a mutex; ChromeShown and the panels' rects and lists
+    copied on the core thread; ChromeView on the UI thread). Java: chromeBuild -> list bytes (DisplayList.parse),
+    chromePanels, chromeTouch -> action, chromeMirror, chromeEnter. Platform.panels set on Android.
+  - PageView: in core mode draws the page inside the page rect (clipped, offset), then the panels' lists and the
+    chrome list at density; touches outside the page (or on a chrome hit over it) go to the chrome. Native mode:
+    the same draw path as before (one branch).
+  - Tests: test_config (key), test_panels (phone tree, tabs flag), test_chrome (phone toolbar hits, layout
+    equality), test_chrome_phone cases in test_chrome (taps, swipes, long press, mirror), BrowserTest (JNI end to
+    end on the host JVM). APK: dev build + static checks only; no emulator.
+- Step A (core + JNI) written, not committed (one gate for A+B): android.chrome key (config.c/h), config_shipped_phone +
+  BrowserConfig.phone_layout (config_shipped.c, browser.c config_load), PANEL_AREA_* flags on the area post (browser.h;
+  panels.c is_hidden: the tab strip hidden), PlatformChrome.chrome_panels, chrome.c phone toolbar + chrome_phone_layout +
+  chrome_editor_mirror, chrome_phone.{h,c} (touch/IME/back -> ChromeAction), jni_browser.c (skin_panels, chrome*
+  natives, postPanelArea/postPanelInput), Browser.java (ChromeAction, natives, panels()). Build lists: scripts/build.sh,
+  tests/run.sh, tests/wpt/build-lib.sh, tests/measure/load_bench.sh, ua-compare.sh. Diff: logs/035600-107-stepA.diff.
+  Quick suites [logs/*-107-quick1..3.log]: config 40/0/0, chrome 99/0/0, panels 136/0/0, BrowserTest 29/0/0.
+- Step B (Android skin) written: PageView.java (page rect inside the view, drawList per list, chrome/panel lists at
+  density, touches routed by chromeOwner: page gestures offset into the page rect, chrome taps / long presses / swipes /
+  panel drags to chromeTouch), MainActivity.java (setCoreChrome on PlatformChrome.chrome_panels, postPanelArea,
+  refreshChrome, applyChromeAction, chromeMirror EditText for the URL field and console input, back key and skin
+  commands through the core in core mode, videos offset by the page rect). Old files in snapshots/*.before-107.
+  Diff: logs/040509-107-stepB.diff. javac vs android-36 [logs/*-107-javac.log] clean.
+- Dev APK [logs/*-107-build-apk-dev.log]: out/browser-dev.apk (never handed over), sha256 5e833a75...; static checks
+  [logs/*-107-apk-static.log]: apksigner verified, zipalign -P 16 aligned, badging 47 / 0.47.0-73417f0e6520-dirty,
+  both ABIs export the 12 chrome* + 2 postPanel* natives, dex has Browser$ChromeAction and PageView$ChromeListener.
+- Quick suites [logs/*-107-quick4.log]: chrome 99/0/0, BrowserTest 33/0/0 (every new native called once on the JVM).
+- Gate, host suites [logs/040522-107-suites.log] (clang 22.1.8; host load 6+ from two other lanes): "suites failed 1",
+  the one being wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)": /url/failure.html 0 subtests
+  vs 249 expected. Alone with the default 4 s timeout: still 0 [logs/*-107-wpt-url-failure-rerun.log]; alone with
+  --timeout 20000: finished in 70 s, 312 subtests passed [logs/*-107-wpt-url-failure-20s.md]: a timeout of a long URL
+  test on a loaded machine, not a result change (no URL code in this diff). Everything else green: chrome 99/0/0,
+  panels 136/0/0, config 40/0/0, browser 202/0/0, about 113/0/0, web_globals 466/0/0, windows_compile 51/0/0,
+  macos_compile 47/0/0, linux_smoke 30/0/0, raster_diff 6/0/0, html5lib_tokenizer 6976/0/60 (standing skips),
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 33/0/0. ASan+UBSan running [logs/040522-107-asan.log].
+- ASan+UBSan [logs/040522-107-asan.log]: "exit 124": the 3600 s timeout ended it while still compiling (host load ~6 on
+  2 vCPUs from other lanes all hour). Re-run with 7000 s: [logs/055113-107-asan2.log].
+- ASan+UBSan re-run [logs/055113-107-asan2.log] (gcc 14.2.0): "suites failed 1": test_chrome stopped on a
+  stack-use-after-return in its own is_command (test_chrome.c:518): ChromeAction.argument pointed into the action's own
+  number[] buffer, so a copied action (touch_at returns it by value) pointed into a dead frame. A real trap in the API,
+  not only the test: fixed by keeping the tab id text in ChromePhone.tab_text (chrome_phone.h: an action is a value,
+  its argument points into the ChromePhone). Every other suite green under ASan+UBSan: panels 136/0/0, browser
+  202/0/0, about 113/0/0, config 40/0/0, web_globals 466/0/0, media_element 70/0/0 (its usual count under SANITIZE);
+  "runtime error" lines 0; the other AddressSanitizer report is test_error_log.c:140 test_crash_child (deliberate).
+  After the fix: chrome 99/0/0 and panels 136/0/0 under ASan+UBSan [logs/*-107-asan-chrome-panels.log]; chrome
+  99/0/0, BrowserTest 33/0/0 without [logs/*-107-quick5.log]. Speedometer running.
+- Speedometer [logs/065020-107-speedometer.log]: 20 done true, 20 no error.
+- Load A/B vs 0615c2c [logs/065327-107-load-ab.log + .verdict.txt]: first paint B/A 0.996 (floor 0.997), complete 0.989
+  (floor 0.995): within noise; kagi-home's row rechecked alone, within noise [logs/072328-107-load-ab-recheck.log].
+- NOTES.md "#107" written. Committing the code (gate: suites as above; ASan+UBSan green after the fix for the suites
+  it touches). Dev APK out/browser-dev.apk is from before the ChromeAction fix (static checks only); no release build,
+  nothing published, redroid not touched.
+- Code committed 89f43d7. Dev APK rebuilt from it (not dirty) [logs/072613-107-build-apk-dev2.log]: out/browser-dev.apk
+  sha256 76642417..., 0.47.0-89f43d73e081; [logs/072613-107-apk-static2.log] apksigner verified, zipalign -P 16
+  aligned, both ABIs export the 14 new natives. Not handed over; no release build; redroid not touched.

@@ -1,0 +1,63 @@
+# #107 recheck kagi-home; load 1.31 1.48 1.74 1/113 381561
+(gcc 22.1.8 -O2 both sides; openjdk version "21.0.12.1" 2026-08-18 LTS; A = 0615c2c (core), B = 45b8889+dirty;
+ 15 rounds x A,B,A2, 5 loads per site per process after 1 warm-up; load at start 1.64 1.55 1.76)
+A 1 RESULT kagi-home first_paint_ms 15.60 complete_ms 21.36 jni_first_paint 25 jni_complete 37 jni_settled 63 items 453 runs 5
+B 1 RESULT kagi-home first_paint_ms 13.15 complete_ms 19.28 jni_first_paint 22 jni_complete 34 jni_settled 61 items 453 runs 5
+A2 1 RESULT kagi-home first_paint_ms 13.85 complete_ms 19.55 jni_first_paint 23 jni_complete 35 jni_settled 61 items 453 runs 5
+round 1 done, load 1.83 1.59 1.78
+A 2 RESULT kagi-home first_paint_ms 14.25 complete_ms 20.45 jni_first_paint 21 jni_complete 39 jni_settled 60 items 453 runs 5
+B 2 RESULT kagi-home first_paint_ms 19.00 complete_ms 25.24 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+A2 2 RESULT kagi-home first_paint_ms 14.63 complete_ms 21.04 jni_first_paint 25 jni_complete 37 jni_settled 62 items 453 runs 5
+round 2 done, load 1.55 1.54 1.76
+A 3 RESULT kagi-home first_paint_ms 13.52 complete_ms 19.71 jni_first_paint 22 jni_complete 34 jni_settled 60 items 453 runs 5
+B 3 RESULT kagi-home first_paint_ms 13.65 complete_ms 20.00 jni_first_paint 20 jni_complete 40 jni_settled 59 items 453 runs 5
+A2 3 RESULT kagi-home first_paint_ms 14.90 complete_ms 21.34 jni_first_paint 23 jni_complete 35 jni_settled 61 items 453 runs 5
+round 3 done, load 1.43 1.51 1.75
+A 4 RESULT kagi-home first_paint_ms 16.87 complete_ms 23.55 jni_first_paint 22 jni_complete 34 jni_settled 61 items 453 runs 5
+B 4 RESULT kagi-home first_paint_ms 18.43 complete_ms 25.48 jni_first_paint 22 jni_complete 34 jni_settled 61 items 453 runs 5
+A2 4 RESULT kagi-home first_paint_ms 18.23 complete_ms 25.52 jni_first_paint 25 jni_complete 37 jni_settled 63 items 453 runs 5
+round 4 done, load 1.36 1.50 1.74
+A 5 RESULT kagi-home first_paint_ms 17.32 complete_ms 25.90 jni_first_paint 21 jni_complete 33 jni_settled 58 items 453 runs 5
+B 5 RESULT kagi-home first_paint_ms 18.18 complete_ms 24.51 jni_first_paint 22 jni_complete 34 jni_settled 60 items 453 runs 5
+A2 5 RESULT kagi-home first_paint_ms 18.19 complete_ms 24.76 jni_first_paint 22 jni_complete 34 jni_settled 60 items 453 runs 5
+round 5 done, load 1.53 1.53 1.75
+A 6 RESULT kagi-home first_paint_ms 19.88 complete_ms 26.92 jni_first_paint 24 jni_complete 36 jni_settled 65 items 453 runs 5
+B 6 RESULT kagi-home first_paint_ms 16.33 complete_ms 22.91 jni_first_paint 23 jni_complete 35 jni_settled 60 items 453 runs 5
+A2 6 RESULT kagi-home first_paint_ms 15.70 complete_ms 23.11 jni_first_paint 23 jni_complete 35 jni_settled 64 items 453 runs 5
+round 6 done, load 1.48 1.52 1.74
+A 7 RESULT kagi-home first_paint_ms 18.76 complete_ms 31.37 jni_first_paint 22 jni_complete 34 jni_settled 61 items 453 runs 5
+B 7 RESULT kagi-home first_paint_ms 18.50 complete_ms 24.64 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+A2 7 RESULT kagi-home first_paint_ms 14.51 complete_ms 21.09 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+round 7 done, load 1.41 1.50 1.73
+A 8 RESULT kagi-home first_paint_ms 14.86 complete_ms 23.16 jni_first_paint 21 jni_complete 33 jni_settled 62 items 453 runs 5
+B 8 RESULT kagi-home first_paint_ms 17.26 complete_ms 23.97 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+A2 8 RESULT kagi-home first_paint_ms 17.81 complete_ms 24.13 jni_first_paint 22 jni_complete 34 jni_settled 63 items 453 runs 5
+round 8 done, load 1.54 1.53 1.74
+A 9 RESULT kagi-home first_paint_ms 16.06 complete_ms 22.58 jni_first_paint 23 jni_complete 35 jni_settled 61 items 453 runs 5
+B 9 RESULT kagi-home first_paint_ms 17.36 complete_ms 24.98 jni_first_paint 20 jni_complete 32 jni_settled 58 items 453 runs 5
+A2 9 RESULT kagi-home first_paint_ms 19.52 complete_ms 26.54 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+round 9 done, load 1.53 1.53 1.74
+A 10 RESULT kagi-home first_paint_ms 14.95 complete_ms 23.33 jni_first_paint 24 jni_complete 43 jni_settled 66 items 453 runs 5
+B 10 RESULT kagi-home first_paint_ms 17.63 complete_ms 24.80 jni_first_paint 25 jni_complete 37 jni_settled 62 items 453 runs 5
+A2 10 RESULT kagi-home first_paint_ms 14.21 complete_ms 20.23 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+round 10 done, load 1.45 1.51 1.73
+A 11 RESULT kagi-home first_paint_ms 13.30 complete_ms 19.76 jni_first_paint 22 jni_complete 34 jni_settled 61 items 453 runs 5
+B 11 RESULT kagi-home first_paint_ms 15.58 complete_ms 22.74 jni_first_paint 20 jni_complete 32 jni_settled 57 items 453 runs 5
+A2 11 RESULT kagi-home first_paint_ms 16.81 complete_ms 23.64 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+round 11 done, load 1.41 1.50 1.72
+A 12 RESULT kagi-home first_paint_ms 16.49 complete_ms 23.43 jni_first_paint 23 jni_complete 35 jni_settled 62 items 453 runs 5
+B 12 RESULT kagi-home first_paint_ms 15.50 complete_ms 24.40 jni_first_paint 20 jni_complete 38 jni_settled 59 items 453 runs 5
+A2 12 RESULT kagi-home first_paint_ms 14.02 complete_ms 20.34 jni_first_paint 20 jni_complete 32 jni_settled 57 items 453 runs 5
+round 12 done, load 1.67 1.55 1.74
+A 13 RESULT kagi-home first_paint_ms 13.79 complete_ms 20.19 jni_first_paint 20 jni_complete 32 jni_settled 58 items 453 runs 5
+B 13 RESULT kagi-home first_paint_ms 14.13 complete_ms 20.59 jni_first_paint 22 jni_complete 34 jni_settled 60 items 453 runs 5
+A2 13 RESULT kagi-home first_paint_ms 13.41 complete_ms 19.61 jni_first_paint 24 jni_complete 36 jni_settled 61 items 453 runs 5
+round 13 done, load 1.41 1.50 1.72
+A 14 RESULT kagi-home first_paint_ms 14.62 complete_ms 21.87 jni_first_paint 22 jni_complete 34 jni_settled 62 items 453 runs 5
+B 14 RESULT kagi-home first_paint_ms 13.35 complete_ms 19.76 jni_first_paint 24 jni_complete 36 jni_settled 62 items 453 runs 5
+A2 14 RESULT kagi-home first_paint_ms 13.90 complete_ms 20.31 jni_first_paint 23 jni_complete 35 jni_settled 60 items 453 runs 5
+round 14 done, load 1.30 1.47 1.71
+A 15 RESULT kagi-home first_paint_ms 14.13 complete_ms 20.42 jni_first_paint 25 jni_complete 37 jni_settled 63 items 453 runs 5
+B 15 RESULT kagi-home first_paint_ms 14.77 complete_ms 20.77 jni_first_paint 23 jni_complete 35 jni_settled 61 items 453 runs 5
+A2 15 RESULT kagi-home first_paint_ms 15.14 complete_ms 21.61 jni_first_paint 23 jni_complete 45 jni_settled 61 items 453 runs 5
+round 15 done, load 1.34 1.47 1.71

@@ -137,6 +137,9 @@ typedef struct PlatformChrome {
     int can_go_forward;
     int search_engine;             // SEARCH_* (url.h)
     const char *search_template;   // the custom engine's URL with %s, or ""
+    // #107: android.chrome is core: the phone draws the chrome from Platform.panels (chrome.c)
+    // instead of its own views. Desktop skins always do and ignore it.
+    int chrome_panels;
 } PlatformChrome;
 
 // The focused text field, for the platform's text input (IME, composition, autocorrect stay

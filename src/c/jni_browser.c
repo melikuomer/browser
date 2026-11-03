@@ -16,6 +16,7 @@
 #include <time.h>
 
 #include "browser.h"
+#include "chrome_phone.h"
 #include "error_log.h"
 #include "media_fake.h"
 #ifdef __ANDROID__
@@ -52,7 +53,18 @@ typedef struct JavaSkin {
     jmethodID image_discard;
     jmethodID decode_text;
     jmethodID measure_advances;
+    jmethodID panels;
 } JavaSkin;
+
+// #107: the phone's core-drawn chrome (android.chrome core), chrome_phone.h. Process lifetime, as
+// the core is: the core thread writes what the core showed, the UI thread's natives below
+// (Browser.chrome*) do the rest, all under lock. The metrics are the ones the core lays pages out
+// with, copied once at create, so the chrome measures text as the page does.
+static struct {
+    pthread_mutex_t lock;
+    ChromePhone phone;
+    FontMetrics metrics;
+} phone_chrome = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static pthread_key_t attached_key;
 static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
@@ -196,7 +208,7 @@ static void skin_chrome(void *context, const PlatformChrome *chrome)
     JNIEnv *env = environment(skin);
     if (!env)
         return;
-    size_t size = 4 + 4 + 4 + 16 + 4 + 3 + 4 + 4;
+    size_t size = 4 + 4 + 4 + 16 + 4 + 3 + 4 + 4 + 1;
     for (uint32_t index = 0; index < chrome->tab_count; index++)
         size += 8 + strlen(chrome->tabs[index].label);
     size += strlen(chrome->url) + strlen(chrome->title) + strlen(chrome->status) + strlen(chrome->search_template);
@@ -226,15 +238,34 @@ static void skin_chrome(void *context, const PlatformChrome *chrome)
     put_be32(packed + at, (uint32_t)chrome->search_engine);
     at += 4;
     at += put_text(packed + at, chrome->search_template);
+    packed[at++] = (uint8_t)chrome->chrome_panels;
     jbyteArray array = bytes_of(env, packed, at);
     free(packed);
     if (!array) {
         clear_exception(env);
         return;
     }
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_shown(&phone_chrome.phone, chrome);
+    pthread_mutex_unlock(&phone_chrome.lock);
     (*env)->CallVoidMethod(env, skin->self, skin->chrome, array);
     clear_exception(env);
     (*env)->DeleteLocalRef(env, array);
+}
+
+// #107: where the core put the page and the chrome's pieces, and the panels' lists. Kept for the
+// UI thread's chromeBuild; Java only hears that something moved.
+static void skin_panels(void *context, const PlatformPanels *panels)
+{
+    JavaSkin *skin = context;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_panels(&phone_chrome.phone, panels);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    (*env)->CallVoidMethod(env, skin->self, skin->panels);
+    clear_exception(env);
 }
 
 static void skin_console(void *context, uint32_t tab, const char *text, size_t length)
@@ -243,6 +274,9 @@ static void skin_console(void *context, uint32_t tab, const char *text, size_t l
     JNIEnv *env = environment(skin);
     if (!env)
         return;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_console(&phone_chrome.phone, text, length);
+    pthread_mutex_unlock(&phone_chrome.lock);
     jbyteArray array = bytes_of(env, text, length);
     if (!array) {
         clear_exception(env);
@@ -706,6 +740,7 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
     METHOD(image_discard, "imageDiscard", "(J)V");
     METHOD(decode_text, "decodeText", "(Ljava/lang/String;[B)[B");
     METHOD(measure_advances, "measureAdvances", "(I[I[F)Z");
+    METHOD(panels, "panels", "()V");
     return 0;
 }
 
@@ -743,6 +778,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
             metrics.wide_advance = values[FONT_FACE_COUNT * FONT_TABLE_SIZE + FONT_FACE_COUNT];
             (*env)->ReleaseFloatArrayElements(env, font_metrics, values, JNI_ABORT);
             have_metrics = 1;
+            pthread_mutex_lock(&phone_chrome.lock);
+            phone_chrome.metrics = metrics;
+            pthread_mutex_unlock(&phone_chrome.lock);
         }
     }
     char *files = copy_utf(env, files_directory);
@@ -773,6 +811,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     platform.request_frame = skin_request_frame;
     platform.present = skin_present;
     platform.chrome = skin_chrome;
+    platform.panels = skin_panels;
     platform.console = skin_console;
     platform.field = skin_field;
     platform.select = skin_select;
@@ -847,6 +886,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     config.device_pixel_ratio = density;
     config.load_all_images = (tool_flags & 1) != 0;
     config.autoplay_allowed = (tool_flags & 4) != 0;
+    // #107: this is the phone's skin: its shipped layout has the toolbar at the bottom (drawn by the
+    // core only when android.chrome is core; until a skin posts an area nothing is laid out).
+    config.phone_layout = 1;
     java->browser = browser_create(&config);
     free(files);
     free(cache);
@@ -967,6 +1009,22 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postViewport(JNIEnv
     (void)env;
     (void)type;
     return core(handle) && browser_post_viewport(core(handle), width, height, scroll_x, scroll_y, density) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postPanelArea(JNIEnv *env, jclass type, jlong handle, jfloat width, jfloat height,
+                                                                             jint flags)
+{
+    (void)env;
+    (void)type;
+    return core(handle) && browser_post_panel_area(core(handle), width, height, flags) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postPanelInput(JNIEnv *env, jclass type, jlong handle, jint panel, jint kind, jfloat x,
+                                                                              jfloat y, jint delta)
+{
+    (void)env;
+    (void)type;
+    return core(handle) && browser_post_panel_input(core(handle), (uint32_t)panel, kind, x, y, delta) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postTap(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y, jbyteArray href)
@@ -1203,5 +1261,251 @@ JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_Browser_counters(JNIEnv *
     jlongArray array = (*env)->NewLongArray(env, 8);
     if (array)
         (*env)->SetLongArrayRegion(env, array, 0, 8, values);
+    return array;
+}
+
+// ---- #107: the phone's core-drawn chrome, for MainActivity on the UI thread -------------------------------
+//
+// Every call takes phone_chrome.lock: the core thread writes the shown state under it. An action
+// crosses as big-endian i32 kind, keyboard, panel, panel kind, f32 x, y, i32 delta, then the texts
+// command and argument (u32 length + UTF-8), Browser.ChromeAction's parse.
+
+static jbyteArray action_bytes(JNIEnv *env, const ChromeAction *action)
+{
+    const char *command = action->command ? action->command : "";
+    size_t command_length = strlen(command);
+    size_t argument_length = action->argument ? action->argument_length : 0;
+    size_t size = 7 * 4 + 4 + command_length + 4 + argument_length;
+    uint8_t *packed = malloc(size);
+    if (!packed)
+        return NULL;
+    uint32_t bits;
+    put_be32(packed, (uint32_t)action->kind);
+    put_be32(packed + 4, (uint32_t)action->keyboard);
+    put_be32(packed + 8, action->panel);
+    put_be32(packed + 12, (uint32_t)action->panel_kind);
+    memcpy(&bits, &action->x, 4);
+    put_be32(packed + 16, bits);
+    memcpy(&bits, &action->y, 4);
+    put_be32(packed + 20, bits);
+    put_be32(packed + 24, (uint32_t)action->delta);
+    size_t at = 28;
+    put_be32(packed + at, (uint32_t)command_length);
+    memcpy(packed + at + 4, command, command_length);
+    at += 4 + command_length;
+    put_be32(packed + at, (uint32_t)argument_length);
+    if (argument_length)
+        memcpy(packed + at + 4, action->argument, argument_length);
+    at += 4 + argument_length;
+    jbyteArray array = bytes_of(env, packed, at);
+    free(packed);
+    return array;
+}
+
+// Rebuilds the chrome for a window of width x height CSS px; returns its display list (layout.h's
+// format, DisplayList.parse) and puts chrome_phone_build's keyboard answer in result[0].
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeBuild(JNIEnv *env, jclass type, jfloat width, jfloat height, jintArray result)
+{
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    // A core created without the skin's measurements (host tools): half an em per character, as
+    // the core itself assumes then.
+    if (phone_chrome.metrics.advance[FONT_FACE_REGULAR]['n'] == 0) {
+        for (int face = 0; face < FONT_FACE_COUNT; face++) {
+            for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
+                phone_chrome.metrics.advance[face][code_point] = 0.5f;
+            phone_chrome.metrics.fallback_advance[face] = 0.5f;
+        }
+        phone_chrome.metrics.wide_advance = 1.0f;
+    }
+    int keyboard = chrome_phone_build(&phone_chrome.phone, width, height, &phone_chrome.metrics);
+    jbyteArray array = bytes_of(env, phone_chrome.phone.view.list, phone_chrome.phone.view.list_length);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    if (result && (*env)->GetArrayLength(env, result) > 0) {
+        jint value = keyboard;
+        (*env)->SetIntArrayRegion(env, result, 0, 1, &value);
+    }
+    return array;
+}
+
+// The page's rect, CSS px: x, y, width, height.
+JNIEXPORT jfloatArray JNICALL Java_dev_meliksah_browser_Browser_chromePage(JNIEnv *env, jclass type)
+{
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    ChromeRect page = chrome_phone_page(&phone_chrome.phone);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    jfloat values[4] = {page.x, page.y, page.width, page.height};
+    jfloatArray array = (*env)->NewFloatArray(env, 4);
+    if (array)
+        (*env)->SetFloatArrayRegion(env, array, 0, 4, values);
+    return array;
+}
+
+// The panels' rects and lists: i32 count, then per panel i32 id, f32 x, y, width, height, i32
+// length and the list's bytes. NULL with none.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromePanels(JNIEnv *env, jclass type)
+{
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    const ChromePhone *phone = &phone_chrome.phone;
+    jbyteArray array = NULL;
+    size_t size = 4;
+    for (uint32_t index = 0; index < phone->panel_count; index++)
+        size += 6 * 4 + phone->panels[index].length;
+    uint8_t *packed = phone->panel_count ? malloc(size) : NULL;
+    if (packed) {
+        put_be32(packed, phone->panel_count);
+        size_t at = 4;
+        for (uint32_t index = 0; index < phone->panel_count; index++) {
+            const ChromePhonePanel *panel = &phone->panels[index];
+            float rect[4] = {panel->rect.x, panel->rect.y, panel->rect.width, panel->rect.height};
+            put_be32(packed + at, panel->id);
+            at += 4;
+            for (int side = 0; side < 4; side++) {
+                uint32_t bits;
+                memcpy(&bits, &rect[side], 4);
+                put_be32(packed + at, bits);
+                at += 4;
+            }
+            put_be32(packed + at, (uint32_t)panel->length);
+            at += 4;
+            memcpy(packed + at, panel->list, panel->length);
+            at += panel->length;
+        }
+        array = bytes_of(env, packed, at);
+        free(packed);
+    }
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return array;
+}
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromeAreaFlags(JNIEnv *env, jclass type)
+{
+    (void)env;
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    int flags = chrome_phone_area_flags(&phone_chrome.phone);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return flags;
+}
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromeOwner(JNIEnv *env, jclass type, jfloat x, jfloat y)
+{
+    (void)env;
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    int owner = chrome_phone_owner(&phone_chrome.phone, x, y);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return owner;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeTouch(JNIEnv *env, jclass type, jint kind, jfloat x, jfloat y, jfloat dx, jfloat dy)
+{
+    (void)type;
+    ChromeTouch touch = {(ChromeTouchKind)kind, x, y, dx, dy};
+    ChromeAction action;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_touch(&phone_chrome.phone, &touch, &action);
+    jbyteArray array = action_bytes(env, &action);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return array;
+}
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromePageTapped(JNIEnv *env, jclass type)
+{
+    (void)env;
+    (void)type;
+    pthread_mutex_lock(&phone_chrome.lock);
+    int left = chrome_phone_page_tapped(&phone_chrome.phone);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return left;
+}
+
+// The skin's text field (the IME's) changed: its UTF-8 text and byte offsets.
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_chromeMirror(JNIEnv *env, jclass type, jbyteArray text, jint selection_start,
+                                                                     jint selection_end, jint composition_start, jint composition_end)
+{
+    (void)type;
+    size_t length = 0;
+    char *bytes = copy_bytes(env, text, &length);
+    if (!bytes)
+        return;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_mirror(&phone_chrome.phone, bytes, length, selection_start < 0 ? 0 : (size_t)selection_start,
+                        selection_end < 0 ? 0 : (size_t)selection_end, composition_start < 0 ? 0 : (size_t)composition_start,
+                        composition_end < 0 ? 0 : (size_t)composition_end);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    free(bytes);
+}
+
+// The focused editor for the skin's text field to load: i32 which (1 the URL field, 2 the
+// console input), i32 selection start, end (bytes), then the UTF-8 text. NULL when no editor has
+// the keyboard.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeEditor(JNIEnv *env, jclass type)
+{
+    (void)type;
+    jbyteArray array = NULL;
+    pthread_mutex_lock(&phone_chrome.lock);
+    const ChromeLineEditor *editor = chrome_phone_editor(&phone_chrome.phone);
+    uint8_t *packed = editor ? malloc(12 + editor->length) : NULL;
+    if (packed) {
+        size_t start = editor->select_all ? 0 : editor->selection_start;
+        size_t end = editor->select_all ? editor->length : editor->selection_end;
+        if (end <= start) {
+            start = editor->caret;
+            end = editor->caret;
+        }
+        put_be32(packed, editor == &phone_chrome.phone.view.url_editor ? 1 : 2);
+        put_be32(packed + 4, (uint32_t)start);
+        put_be32(packed + 8, (uint32_t)end);
+        memcpy(packed + 12, editor->text, editor->length);
+        array = bytes_of(env, packed, 12 + editor->length);
+        free(packed);
+    }
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return array;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeEnter(JNIEnv *env, jclass type)
+{
+    (void)type;
+    ChromeAction action;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_enter(&phone_chrome.phone, &action);
+    jbyteArray array = action_bytes(env, &action);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return array;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeBack(JNIEnv *env, jclass type)
+{
+    (void)type;
+    ChromeAction action;
+    pthread_mutex_lock(&phone_chrome.lock);
+    chrome_phone_back(&phone_chrome.phone, &action);
+    jbyteArray array = action_bytes(env, &action);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    return array;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeSkinCommand(JNIEnv *env, jclass type, jbyteArray name, jbyteArray argument)
+{
+    (void)type;
+    size_t name_length = 0;
+    size_t argument_length = 0;
+    char *name_bytes = copy_bytes(env, name, &name_length);
+    char *argument_bytes = copy_bytes(env, argument, &argument_length);
+    ChromeAction action;
+    memset(&action, 0, sizeof action);
+    jbyteArray array = NULL;
+    pthread_mutex_lock(&phone_chrome.lock);
+    if (name_bytes)
+        chrome_phone_skin_command(&phone_chrome.phone, name_bytes, argument_bytes ? argument_bytes : "", argument_bytes ? argument_length : 0,
+                                  &action);
+    array = action_bytes(env, &action);
+    pthread_mutex_unlock(&phone_chrome.lock);
+    free(name_bytes);
+    free(argument_bytes);
     return array;
 }

@@ -134,9 +134,16 @@ static void problem(PanelTree *tree, Arena *arena, const char *format, ...)
 
 // Whether a node takes no room: a closed console, a duplicate piece, a stacked tab not shown
 // (its siblings get its extent).
-static int is_hidden(const PanelNode *node, int console_open)
+// area_flags: browser_post_panel_area's (PANEL_AREA_*). A closed console and a tab strip the phone
+// keeps hidden take no room (#105, #107); tests and edits without a window pass 1 (console open,
+// tabs shown).
+static int is_hidden(const PanelNode *node, int area_flags)
 {
-    return node->duplicate || node->stacked || (node->kind == PANEL_CONSOLE && !console_open);
+    if (node->kind == PANEL_CONSOLE && !(area_flags & PANEL_AREA_CONSOLE))
+        return 1;
+    if (node->kind == PANEL_TABS && (area_flags & PANEL_AREA_NO_TABS))
+        return 1;
+    return node->duplicate || node->stacked;
 }
 
 // Walks the tree from the root as place() will and names the pages and each chrome piece: the
@@ -180,7 +187,7 @@ static void claim(PanelTree *tree, Arena *arena, int32_t index, uint32_t depth)
 // always meet the split's far edge exactly and the default layout's page ends where today's
 // arithmetic ends it (window height minus the console). A stack gives its whole rect to the
 // child it shows.
-static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int console_open, uint32_t depth)
+static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int area_flags, uint32_t depth)
 {
     PanelNode *node = &tree->nodes[index];
     node->placed = 1;
@@ -193,7 +200,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
     if (node->kind == PANEL_STACK) {
         for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
             if (child == node->shown) {
-                place(tree, child, x, y, node->width, node->height, console_open, depth + 1);
+                place(tree, child, x, y, node->width, node->height, area_flags, depth + 1);
                 continue;
             }
             PanelNode *hidden = &tree->nodes[child];
@@ -214,7 +221,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
         PanelNode *sibling = &tree->nodes[child];
         sibling->width = 0;  // the extent along the axis, until pass 3 places it
-        if (is_hidden(sibling, console_open) || sibling->fraction > 0)
+        if (is_hidden(sibling, area_flags) || sibling->fraction > 0)
             continue;
         sibling->width = sibling->pixels < left ? sibling->pixels : left;
         left -= sibling->width;
@@ -232,7 +239,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
         uint32_t position = 0;
         for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
             const PanelNode *sibling = &tree->nodes[child];
-            if (is_hidden(sibling, console_open) || sibling->fraction <= 0)
+            if (is_hidden(sibling, area_flags) || sibling->fraction <= 0)
                 continue;
             if (pinned[position])
                 room -= sibling->width;
@@ -246,7 +253,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
         position = 0;
         for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
             PanelNode *sibling = &tree->nodes[child];
-            if (is_hidden(sibling, console_open) || sibling->fraction <= 0 || pinned[position])
+            if (is_hidden(sibling, area_flags) || sibling->fraction <= 0 || pinned[position])
                 continue;
             float share = sum > 0 ? sibling->fraction / sum * room : 0;
             if (sibling->pixels > 0 && share < sibling->pixels) {
@@ -267,7 +274,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
                 position = 0;
                 for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
                     const PanelNode *sibling = &tree->nodes[child];
-                    if (child != largest && !is_hidden(sibling, console_open) && sibling->fraction > 0 && !pinned[position])
+                    if (child != largest && !is_hidden(sibling, area_flags) && sibling->fraction > 0 && !pinned[position])
                         others += sibling->width;
                 }
                 float rest = room - others;
@@ -281,26 +288,26 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
         float along = tree->nodes[child].width;
         if (node->kind == PANEL_SPLIT_X)
-            place(tree, child, at, y, along, node->height, console_open, depth + 1);
+            place(tree, child, at, y, along, node->height, area_flags, depth + 1);
         else
-            place(tree, child, x, at, node->width, along, console_open, depth + 1);
+            place(tree, child, x, at, node->width, along, area_flags, depth + 1);
         at += along;
     }
 }
 
 // #106: the edges a drag may move: between two shown siblings of a split, unless one of them
 // is a toolbar (its 40 px are its contents' height) or a tab strip across its own height.
-static void find_seams(PanelTree *tree, int console_open)
+static void find_seams(PanelTree *tree, int area_flags)
 {
     for (uint32_t index = 0; index < tree->count; index++) {
         const PanelNode *node = &tree->nodes[index];
-        if (!is_split(node->kind) || !node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
+        if (!is_split(node->kind) || !node->placed || is_hidden(node, area_flags) || node->width < 1 || node->height < 1)
             continue;
         int32_t before = -1;
         for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
             const PanelNode *sibling = &tree->nodes[child];
             float along = node->kind == PANEL_SPLIT_X ? sibling->width : sibling->height;
-            if (is_hidden(sibling, console_open) || along < 1)
+            if (is_hidden(sibling, area_flags) || along < 1)
                 continue;
             if (before >= 0 && tree->seam_count < PANEL_SEAMS) {
                 const PanelNode *first = &tree->nodes[before];
@@ -365,7 +372,7 @@ enum {
 };
 
 // The tree from the layout lines, placed. 0 when it has no root, no page or no toolbar.
-static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int console_open, int which, PanelTree *tree)
+static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int area_flags, int which, PanelTree *tree)
 {
     tree->problems = "";
     tree->problems_length = 0;
@@ -529,7 +536,7 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
         }
     }
     // The root takes the whole area whatever its size says: there is nothing beside it.
-    place(tree, tree->root, 0, 0, width, height, console_open, 0);
+    place(tree, tree->root, 0, 0, width, height, area_flags, 0);
     for (uint32_t index = 0; index < tree->count; index++) {
         const PanelNode *node = &tree->nodes[index];
         if (!node->placed && !explained[index])
@@ -537,11 +544,11 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
         if (node->kind == PANEL_VIEW && node->placed && node->width >= 1 && node->height >= 1)
             tree->views++;
     }
-    find_seams(tree, console_open);
+    find_seams(tree, area_flags);
     return tree->page >= 0 && tree->toolbar >= 0;
 }
 
-void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree)
+void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int area_flags, PanelTree *tree)
 {
     // The user's lines alone first: an edit command writes the whole layout, in the order the
     // user's file gives it (a tab strip moved to the left must come before what is right of it,
@@ -549,11 +556,11 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
     int user_lines = 0;
     for (uint32_t index = 0; config && index < config->count && !user_lines; index++)
         user_lines = is_layout(&config->entries[index]) && !config->entries[index].shipped;
-    if (user_lines && build_tree(config, arena, width, height, console_open, LINES_USER, tree)) {
+    if (user_lines && build_tree(config, arena, width, height, area_flags, LINES_USER, tree)) {
         tree->user_only = 1;
         return;
     }
-    if (build_tree(config, arena, width, height, console_open, LINES_LAYERED, tree))
+    if (build_tree(config, arena, width, height, area_flags, LINES_LAYERED, tree))
         return;
     // Not usable as written: the shipped layout alone. The user's lines stay in the file (the
     // error log says why they were not used) for whoever fixes them.
@@ -561,7 +568,7 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
     size_t problems_length = tree->problems_length;
     int had_root = tree->root >= 0;
     int had_page = tree->page >= 0;
-    if (build_tree(config, arena, width, height, console_open, LINES_SHIPPED, tree)) {
+    if (build_tree(config, arena, width, height, area_flags, LINES_SHIPPED, tree)) {
         tree->fallback = 1;
         tree->problems = problems;
         tree->problems_length = problems_length;
@@ -624,8 +631,8 @@ static void current_tree(Browser *browser, PanelTree *tree)
     arena_reset(arena);
     float width = browser->panel_area_width > 0 ? browser->panel_area_width : 1000;
     float height = browser->panel_area_height > 0 ? browser->panel_area_height : 1000;
-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
-    panel_tree_from_config(browser->config, arena, width, height, console_open, tree);
+    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+    panel_tree_from_config(browser->config, arena, width, height, area_flags, tree);
 }
 
 static int32_t page_slot(const Browser *browser, uint32_t page)
@@ -693,18 +700,18 @@ static uint32_t bind_pages(Browser *browser, const PanelTree *tree)
 }
 
 // A leaf the keyboard can be in: a page, a shown view, the toolbar or an open console.
-static int focusable(const PanelNode *node, int console_open)
+static int focusable(const PanelNode *node, int area_flags)
 {
-    if (!node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
+    if (!node->placed || is_hidden(node, area_flags) || node->width < 1 || node->height < 1)
         return 0;
     return node->kind == PANEL_PAGE || node->kind == PANEL_VIEW || node->kind == PANEL_TOOLBAR || node->kind == PANEL_CONSOLE;
 }
 
 // The focused node, or the live page when the focus names nothing focusable any more.
-static int32_t focused_node(Browser *browser, const PanelTree *tree, int console_open)
+static int32_t focused_node(Browser *browser, const PanelTree *tree, int area_flags)
 {
     int32_t index = browser->panel_focus ? node_index(tree, browser->panel_focus) : -1;
-    if (index >= 0 && focusable(&tree->nodes[index], console_open))
+    if (index >= 0 && focusable(&tree->nodes[index], area_flags))
         return index;
     int32_t live = browser->panel_live_page ? node_index(tree, browser->panel_live_page) : -1;
     return live >= 0 ? live : tree->page;
@@ -771,9 +778,9 @@ static void refresh(Browser *browser)
     browser->panel_refreshes++;
     float width = browser->panel_area_width;
     float height = browser->panel_area_height;
-    int console_open = browser->panel_console_shown;
+    int area_flags = browser->panel_console_shown;
     PanelTree tree;
-    panel_tree_from_config(browser->config, arena, width, height, console_open, &tree);
+    panel_tree_from_config(browser->config, arena, width, height, area_flags, &tree);
     // What the hand-written lines said that the tree could not use goes to about:log once per
     // config generation (the tree is rebuilt every refresh; the log is not a stream).
     uint32_t generation = browser->config ? browser->config->generation + 1 : 0;
@@ -825,7 +832,7 @@ static void refresh(Browser *browser)
                 shown->toolbar_id = tree.nodes[toolbar].id;
             }
         }
-        message.focus = tree.nodes[focused_node(browser, &tree, console_open)].id;
+        message.focus = tree.nodes[focused_node(browser, &tree, area_flags)].id;
         for (uint32_t index = 0; index < tree.seam_count; index++) {
             const PanelSeam *seam = &tree.seams[index];
             seams[index].split = seam->split;
@@ -1618,9 +1625,9 @@ int panels_focus_toward(Browser *browser, int side)
     current_tree(browser, &tree);
     if (tree.root < 0)
         return -1;
-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
     bind_pages(browser, &tree);
-    int32_t from = focused_node(browser, &tree, console_open);
+    int32_t from = focused_node(browser, &tree, area_flags);
     if (from < 0)
         return -1;
     const PanelNode *focused = &tree.nodes[from];
@@ -1628,7 +1635,7 @@ int panels_focus_toward(Browser *browser, int side)
     float best_score = 0;
     for (uint32_t index = 0; index < tree.count; index++) {
         const PanelNode *node = &tree.nodes[index];
-        if ((int32_t)index == from || !focusable(node, console_open))
+        if ((int32_t)index == from || !focusable(node, area_flags))
             continue;
         float gap;
         float overlap;
@@ -1662,8 +1669,8 @@ int panels_focus(Browser *browser, uint32_t id, char *error, size_t error_capaci
     PanelTree tree;
     current_tree(browser, &tree);
     int32_t index = tree.root >= 0 ? node_index(&tree, id) : -1;
-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
-    if (index < 0 || !focusable(&tree.nodes[index], console_open)) {
+    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+    if (index < 0 || !focusable(&tree.nodes[index], area_flags)) {
         snprintf(error, error_capacity, "panel %u cannot take the keyboard (a page, a view, the toolbar or an open console can)", id);
         return -1;
     }
@@ -1712,9 +1719,9 @@ static void drag(Browser *browser, const PanelInput *input)
     int32_t before = node_index(&tree, (uint32_t)input->delta);
     if (split < 0 || before < 0 || tree.nodes[before].parent != input->panel || !is_split(tree.nodes[split].kind))
         return;
-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
     int32_t after = tree.nodes[before].next_sibling;
-    while (after >= 0 && (is_hidden(&tree.nodes[after], console_open)))
+    while (after >= 0 && (is_hidden(&tree.nodes[after], area_flags)))
         after = tree.nodes[after].next_sibling;
     if (after < 0)
         return;

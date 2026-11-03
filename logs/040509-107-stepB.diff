@@ -1,0 +1,3290 @@
+diff --git a/scripts/build.sh b/scripts/build.sh
+index f96d0ca..a23e6bc 100755
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -137,7 +137,7 @@ for abi in arm64-v8a x86_64; do
+     # media_android.c is the phone's decoders and sink (#91): libmediandk, libaaudio, libandroid
+     # (ANativeWindow), all in the NDK's API 26 stubs; later APIs are found with dlsym.
+     C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config media_android js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
+-             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels config config_shipped url session page_store file_io text_decode download browser_download"
++             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome chrome_phone config config_shipped url session page_store file_io text_decode download browser_download"
+     C_OBJECTS=""
+     for name in $C_NAMES; do
+         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
+diff --git a/src/c/browser.c b/src/c/browser.c
+index 780754d..336b67d 100644
+--- a/src/c/browser.c
++++ b/src/c/browser.c
+@@ -191,7 +191,7 @@ int browser_post_viewport(Browser *browser, float width, float height, float scr
+ 
+ int browser_post_panel_area(Browser *browser, float width, float height, int console_shown)
+ {
+-    float area[3] = {width, height, console_shown ? 1.0f : 0.0f};
++    float area[3] = {width, height, (float)(console_shown & (PANEL_AREA_CONSOLE | PANEL_AREA_NO_TABS))};
+     return post_simple(browser, EVENT_PANEL_AREA, area, sizeof area);
+ }
+ 
+@@ -498,6 +498,7 @@ static void send_chrome(Browser *browser)
+     chrome.can_go_forward = tab->history_index >= 0 && (uint32_t)(tab->history_index + 1) < tab->history_count;
+     chrome.search_engine = browser->search_engine;
+     chrome.search_template = browser->search_template;
++    chrome.chrome_panels = strcmp(config_value(browser->config, CONFIG_ANDROID_CHROME, 0, NULL), "core") == 0;
+     browser->counters.platform_calls++;
+     browser->counters.chromes++;
+     browser->platform.chrome(browser->platform.context, &chrome);
+@@ -671,13 +672,14 @@ static void config_load(Browser *browser)
+         browser->config_file_missing = stat(path, &status) != 0;
+         user = (char *)file_read_all(path, 1u << 20, &length, NULL);
+     }
+-    ConfigTree *tree = config_tree_parse(config_shipped, strlen(config_shipped), user, length, browser->config_generation++, error, sizeof error);
++    const char *shipped = browser->config_shipped;
++    ConfigTree *tree = config_tree_parse(shipped, strlen(shipped), user, length, browser->config_generation++, error, sizeof error);
+     if (!tree && user) {
+         char bad[1100];
+         if (file_path(bad, sizeof bad, browser->files_directory, CONFIG_BAD_FILE_NAME) == 0)
+             rename(path, bad);
+         error_log_add(ERROR_CONFIG, 0, CONFIG_FILE_NAME, strlen(CONFIG_FILE_NAME), error, strlen(error), NULL, 0);
+-        tree = config_tree_parse(config_shipped, strlen(config_shipped), NULL, 0, browser->config_generation++, error, sizeof error);
++        tree = config_tree_parse(shipped, strlen(shipped), NULL, 0, browser->config_generation++, error, sizeof error);
+     }
+     free(user);
+     if (!tree)
+@@ -1069,7 +1071,7 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
+     case EVENT_PANEL_AREA: {
+         float area[3];
+         memcpy(area, payload, sizeof area);
+-        panels_area(browser, area[0], area[1], area[2] != 0);
++        panels_area(browser, area[0], area[1], (int)area[2]);
+         break;
+     }
+     case EVENT_PANEL_INPUT: {
+@@ -1430,6 +1432,7 @@ Browser *browser_create(const BrowserConfig *config)
+     browser->next_tab_id = 1;
+     browser->search_engine = SEARCH_GOOGLE;
+     browser->load_all_images = (uint8_t)(config->load_all_images != 0);
++    browser->config_shipped = config->phone_layout ? config_shipped_phone : config_shipped;
+     browser->fetch_slot_limit = FETCH_SLOT_LIMIT;
+     layout_set_viewport(browser->view_height, browser->density);
+     if (config->files_directory) {
+diff --git a/src/c/browser.h b/src/c/browser.h
+index 9c92490..8f074f3 100644
+--- a/src/c/browser.h
++++ b/src/c/browser.h
+@@ -77,6 +77,9 @@ typedef struct BrowserConfig {
+     // honest_user_agent. platform: "Windows x86_64", "Linux x86_64", "Android"; NULL: not said.
+     const char *build_label;
+     const char *build_platform;
++    // #107: the shipped layout is the phone's (config_shipped_phone: the toolbar at the bottom)
++    // instead of the desktop window's. Android sets it; what the skin draws is android.chrome's call.
++    int phone_layout;
+ } BrowserConfig;
+ 
+ // Core thread. NULL when the JS process could not start.
+@@ -117,6 +120,13 @@ int browser_post_console_open(Browser *browser, int open);
+ // console takes no room). Not browser_post_console_open: that one only says whether the console
+ // text is wanted, which a skin writing it to a file wants with the console closed. Until a skin
+ // posts an area, nothing is laid out (Android). Platform.panels answers.
++// #107: console_shown is a set of flags now: PANEL_AREA_CONSOLE (1, what a desktop skin's 0/1 always
++// meant) and PANEL_AREA_NO_TABS (the phone hides its tab strip until the tabs button shows it; the
++// strip takes no room meanwhile, as a closed console).
++enum {
++    PANEL_AREA_CONSOLE = 1,
++    PANEL_AREA_NO_TABS = 2,
++};
+ int browser_post_panel_area(Browser *browser, float width, float height, int console_shown);
+ // A click (x, y from the panel's top left; the header's close mark closes it) or a wheel
+ // (delta rows) in panel id. kind: 1 click, 2 wheel, 3 close.
+diff --git a/src/c/browser_internal.h b/src/c/browser_internal.h
+index 9eac341..ab11283 100644
+--- a/src/c/browser_internal.h
++++ b/src/c/browser_internal.h
+@@ -449,6 +449,7 @@ struct Browser {
+     // because every typed search reads them.
+     ConfigTree *config;
+     uint32_t config_generation;
++    const char *config_shipped;   // #107: config_shipped, or config_shipped_phone (BrowserConfig.phone_layout)
+     uint8_t config_file_missing;  // no config.txt at start: an old session's settings move into one
+     int search_engine;
+     char search_template[2100];
+diff --git a/src/c/chrome.c b/src/c/chrome.c
+index bc79c87..3060560 100644
+--- a/src/c/chrome.c
++++ b/src/c/chrome.c
+@@ -5,6 +5,7 @@
+ 
+ #include "browser.h"
+ 
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -160,6 +161,37 @@ void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length
+     editor->length = length;
+     editor->caret = length;
+     editor->select_all = 0;
++    editor->selection_start = length;
++    editor->selection_end = length;
++    editor->composition_start = 0;
++    editor->composition_end = 0;
++}
++
++// A byte offset clamped to the text and moved back onto a code point's first byte: the platform
++// field counts in UTF-16 units and the skin converts, so a stale offset must not split a character.
++static size_t code_point_start(const ChromeLineEditor *editor, size_t at)
++{
++    if (at > editor->length)
++        at = editor->length;
++    while (at > 0 && at < editor->length && ((unsigned char)editor->text[at] & 0xC0) == 0x80)
++        at--;
++    return at;
++}
++
++void chrome_editor_mirror(ChromeLineEditor *editor, const char *text, size_t length, size_t selection_start, size_t selection_end,
++                          size_t composition_start, size_t composition_end)
++{
++    chrome_editor_set(editor, text, length);
++    size_t start = code_point_start(editor, selection_start);
++    size_t end = code_point_start(editor, selection_end);
++    editor->selection_start = start < end ? start : end;
++    editor->selection_end = start < end ? end : start;
++    editor->caret = end;
++    editor->select_all = editor->length > 0 && editor->selection_start == 0 && editor->selection_end == editor->length;
++    size_t composing_start = code_point_start(editor, composition_start);
++    size_t composing_end = code_point_start(editor, composition_end);
++    editor->composition_start = composing_start < composing_end ? composing_start : composing_end;
++    editor->composition_end = composing_start < composing_end ? composing_end : composing_start;
+ }
+ 
+ void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length)
+@@ -295,6 +327,41 @@ void chrome_default_layout(float width, float height, int console_open, ChromeLa
+     layout->console = (ChromeRect){0, column, width, console};
+ }
+ 
++void chrome_phone_layout(float width, float height, int area_flags, ChromeLayout *layout)
++{
++    // panels.c place() over config_shipped_phone, step for step: the fixed bars first (the tab
++    // strip only while shown), then the shares of what is left: the console's 0.4 of (0.6 + 0.4),
++    // floored at 140 px, and the page the rest as a subtraction. Then top to bottom in file order:
++    // page, console, tab strip, toolbar.
++    layout->page_id = 0;
++    layout->toolbar_id = 0;
++    layout->console_id = 0;
++    layout->focus = 0;
++    layout->other_count = 0;
++    layout->seam_count = 0;
++    float left = height;
++    float tabs = 0;
++    if (!(area_flags & PANEL_AREA_NO_TABS)) {
++        tabs = 40 < left ? 40 : left;
++        left -= tabs;
++    }
++    float toolbar = CHROME_PHONE_TOOLBAR_HEIGHT < left ? CHROME_PHONE_TOOLBAR_HEIGHT : left;
++    left -= toolbar;
++    float console = 0;
++    if (area_flags & PANEL_AREA_CONSOLE) {
++        console = 0.4f / (0.6f + 0.4f) * left;
++        if (console < 140)
++            console = 140 < left ? 140 : left;
++    }
++    float page = left - console;
++    if (page < 0)
++        page = 0;
++    layout->page = (ChromeRect){0, 0, width, page};
++    layout->console = (ChromeRect){0, page, width, console};
++    layout->tabs = (ChromeRect){0, page + console, width, tabs};
++    layout->toolbar = (ChromeRect){0, page + console + tabs, width, toolbar};
++}
++
+ void chrome_layout_from_panels(ChromeLayout *layout, const PlatformPanels *panels)
+ {
+     memset(layout, 0, sizeof *layout);
+@@ -523,6 +590,95 @@ static void build_toolbar(ChromeView *view, const ChromeFrame *frame, const Font
+         list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
+ }
+ 
++// #107: the phone's bottom bar, as the native one (MainActivity.buildLayout) laid it out: back
++// (enabled while the tab has history either way; a long press goes forward), the URL field (the
++// title at rest, the address while edited), the tab count (shows the strip) and the console
++// button, 52 px each, the bar's height whatever the layout gave it. The load bar is 3 px on its top
++// edge, where the native one sat above it.
++static void build_phone_toolbar(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
++{
++    const ChromeShown *chrome = frame->shown;
++    float left = rect.x;
++    float top = rect.y;
++    float width = rect.width;
++    float height = rect.height;
++    float middle = top + height / 2;
++    float button = CHROME_PHONE_BUTTON_WIDTH;
++    uint32_t enabled = 0xFF3C4043u;
++    uint32_t disabled = 0xFFBDC1C6u;
++    list_rect(view, left, top, width, height, 0xFFF2F2F5u, RECT_FILL);
++    list_rect(view, left, top, width, 1, 0xFFDADCE0u, RECT_FILL);
++    int history = chrome->can_go_back || chrome->can_go_forward;
++    list_text(view, left + 16, middle + 7, 20, 0, history ? enabled : disabled, "\xE2\x86\x90", 3);  // ←
++    add_hit(view, CHROME_HIT_BACK, left + 2, top, button, height, 0);
++    float url_x = left + 2 + button + 2;
++    float url_width = width - (2 + button + 2) - (button * 2 + 2 + 2);
++    if (url_width < 40)
++        url_width = 40;
++    // The palette hangs from the whole bar on a phone: the field alone is too narrow for a row's
++    // label and description.
++    view->url_x = left + 4;
++    view->url_y = top;
++    view->url_width = width - 8;
++    int url_focused = view->focus == CHROME_FOCUS_URL;
++    float field_top = top + 6;
++    float field_height = height - 12;
++    list_rect(view, url_x, field_top, url_width, field_height, url_focused ? 0xFFFFFFFFu : 0xFFE8E8ECu, RECT_ROUND | (56u << 8));
++    if (url_focused)
++        list_rect(view, url_x, field_top, url_width, field_height, 0xFF1A73E8u, RECT_OUTLINE | RECT_ROUND | (56u << 8));
++    const ChromeLineEditor *editor = &view->url_editor;
++    const char *text = editor->text;
++    size_t length = editor->length;
++    if (!url_focused) {
++        text = chrome->loading || !chrome->title[0] ? chrome->url : chrome->title;
++        length = strlen(text);
++    }
++    float size = 15;
++    float baseline = middle + 5;
++    float text_x = url_x + 12;
++    float text_room = url_width - 24;
++    float caret_offset = url_focused ? layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->caret) : 0;
++    float shift = caret_offset > text_room ? caret_offset - text_room : 0;
++    list_clip(view, text_x, field_top, text_room > 0 ? text_room : 0, field_height);
++    if (length == 0) {
++        const char *hint = "Search or type a URL";
++        list_text(view, text_x, baseline, size, 0, 0xFF80868Bu, hint, strlen(hint));
++    }
++    if (url_focused && editor->selection_end > editor->selection_start) {
++        float from = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->selection_start);
++        float to = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->selection_end);
++        list_rect(view, text_x - shift + from, middle - 10, to - from, 20, 0xFFC8DCF8u, RECT_FILL);
++    } else if (url_focused && editor->select_all && length > 0) {
++        list_rect(view, text_x - shift, middle - 10, layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, length), 20, 0xFFC8DCF8u, RECT_FILL);
++    }
++    list_text(view, text_x - shift, baseline, size, 0, 0xFF202124u, text, length);
++    // The IME's composing word is underlined, as a platform text field shows it.
++    if (url_focused && editor->composition_end > editor->composition_start) {
++        float from = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->composition_start);
++        float to = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->composition_end);
++        list_rect(view, text_x - shift + from, baseline + 3, to - from, 1, 0xFF202124u, RECT_FILL);
++    }
++    int selecting = editor->selection_end > editor->selection_start || editor->select_all;
++    if (url_focused && !selecting)
++        list_rect(view, text_x - shift + caret_offset, middle - 10, 1, 20, 0xFF1A73E8u, RECT_FILL);
++    list_unclip(view);
++    add_hit(view, CHROME_HIT_URL, url_x, top, url_width, height, 0);
++    float tabs_x = url_x + url_width + 2;
++    list_rect(view, tabs_x + 15, middle - 11, 22, 22, view->tabs_shown ? 0xFF1A73E8u : enabled, RECT_OUTLINE | RECT_ROUND | (16u << 8));
++    char count[12];
++    int count_length = snprintf(count, sizeof count, "%u", chrome->tab_count);
++    if (count_length > 0) {
++        float count_width = layout_measure_text(metrics, FONT_FACE_REGULAR, 13, count, (size_t)count_length);
++        list_text(view, tabs_x + 26 - count_width / 2, middle + 5, 13, 0, view->tabs_shown ? 0xFF1A73E8u : enabled, count, (size_t)count_length);
++    }
++    add_hit(view, CHROME_HIT_TABS_TOGGLE, tabs_x, top, button, height, 0);
++    float console_x = tabs_x + button;
++    list_text(view, console_x + 14, middle + 5, 15, TEXT_MONOSPACE, view->console_open ? 0xFF1A73E8u : enabled, ">_", 2);
++    add_hit(view, CHROME_HIT_CONSOLE_TOGGLE, console_x, top, button, height, 0);
++    if (chrome->progress > 0 && chrome->progress < 1)
++        list_rect(view, left, top, width * chrome->progress, 3, 0xFF1A73E8u, RECT_FILL);
++}
++
+ // #106: the toolbar of a page that is not live: its tab's address, the buttons dimmed (they act
+ // on the live tab), and one hit over all of it that makes its page live.
+ static void build_other_toolbar(ChromeView *view, const ChromeFrame *frame, ChromeRect rect, const ChromeOtherPage *other)
+@@ -673,7 +829,9 @@ void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics
+     const ChromeLayout *layout = frame->layout;
+     if (layout->tabs.width > 0 && layout->tabs.height > 0)
+         build_tabs(view, frame, metrics, layout->tabs);
+-    if (layout->toolbar.width > 0 && layout->toolbar.height > 0)
++    if (layout->toolbar.width > 0 && layout->toolbar.height > 0 && frame->phone)
++        build_phone_toolbar(view, frame, metrics, layout->toolbar);
++    else if (layout->toolbar.width > 0 && layout->toolbar.height > 0)
+         build_toolbar(view, frame, metrics, layout->toolbar);
+     const char *status = frame->shown->status;
+     if (status[0]) {
+diff --git a/src/c/chrome.h b/src/c/chrome.h
+index 558cb9f..a8da58c 100644
+--- a/src/c/chrome.h
++++ b/src/c/chrome.h
+@@ -78,6 +78,13 @@ typedef struct ChromeLineEditor {
+     size_t length;
+     size_t caret;
+     int select_all;
++    // #107: the phone's soft keyboard edits a platform text field and hands over its whole state
++    // (chrome_editor_mirror): a selection and the IME's composing region, byte offsets into text.
++    // Empty (start == end) everywhere else: the desktop editors never set them.
++    size_t selection_start;
++    size_t selection_end;
++    size_t composition_start;
++    size_t composition_end;
+ } ChromeLineEditor;
+ 
+ // The editing keys, whatever the skin's key codes are (X keysyms, Win32 virtual keys).
+@@ -111,6 +118,7 @@ enum {
+     CHROME_HIT_PALETTE_ENTRY,
+     CHROME_HIT_OTHER_PAGE,  // #106: a page that is not live, or its toolbar (value: the page's id)
+     CHROME_HIT_SEAM,        // #106: an edge between panels to drag (value: index into ChromeLayout.seams)
++    CHROME_HIT_TABS_TOGGLE, // #107: the phone toolbar's tab count: shows or hides the tab strip
+ };
+ 
+ typedef struct ChromeHit {
+@@ -134,6 +142,7 @@ typedef struct ChromeView {
+     ChromeLineEditor console_editor;
+     ChromeLineEditor field_editor;
+     int console_open;
++    int tabs_shown;             // #107, the phone: the tab strip is shown (it takes room only then)
+     uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
+     float url_x;                // the URL field as last built, CSS px: the palette hangs under it
+     float url_y;                // the toolbar's top
+@@ -197,6 +206,11 @@ int chrome_apply_focus(ChromeView *view, const ChromeLayout *layout, const Chrom
+ // answer from the core yet (its first paint, or a core with no config at all). The two are the
+ // same arithmetic and test_chrome holds them equal; the core's answer wins once it arrives.
+ void chrome_default_layout(float width, float height, int console_open, ChromeLayout *layout);
++// #107: the same for the phone's shipped lines (config_shipped_phone): the page, the console, the
++// tab strip, the 48 px toolbar at the bottom. area_flags: browser_post_panel_area's.
++void chrome_phone_layout(float width, float height, int area_flags, ChromeLayout *layout);
++#define CHROME_PHONE_TOOLBAR_HEIGHT 48.0f
++#define CHROME_PHONE_BUTTON_WIDTH 52.0f
+ 
+ // One paint's inputs besides the view. Pointers are the skin's copies, read under its lock.
+ typedef struct ChromeFrame {
+@@ -207,6 +221,7 @@ typedef struct ChromeFrame {
+     const char *console;  // the active tab's console text (NULL: none)
+     size_t console_length;
+     const ChromeLayout *layout;  // the status bubble sits on the page's bottom-left corner
++    int phone;                   // #107: the phone's toolbar (back, the URL field, tab count, console)
+ } ChromeFrame;
+ 
+ // Rebuilds view->list and view->hits: the strip and the toolbar in their rects, the status
+@@ -221,6 +236,11 @@ const ChromeHit *chrome_hit_at(const ChromeView *view, float x, float y);
+ 
+ 
+ void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length);
++// #107: the platform text field's whole state (the phone's IME): text, the selection [start, end)
++// with the caret at end, the composing region (start == end: none). Byte offsets, clamped to the
++// text and moved back to a code point's first byte.
++void chrome_editor_mirror(ChromeLineEditor *editor, const char *text, size_t length, size_t selection_start, size_t selection_end,
++                          size_t composition_start, size_t composition_end);
+ void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length);
+ // Applies an editing key; 1 when key was one (the caret moved or the text changed).
+ int chrome_editor_key(ChromeLineEditor *editor, ChromeEditKey key);
+diff --git a/src/c/chrome_phone.c b/src/c/chrome_phone.c
+new file mode 100644
+index 0000000..3bb5f67
+--- /dev/null
++++ b/src/c/chrome_phone.c
+@@ -0,0 +1,491 @@
++// The phone's core-drawn chrome (#107). chrome_phone.h has the why.
++#include "chrome_phone.h"
++
++#include "browser.h"
++#include "panels.h"
++
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static void copy_text(char *destination, size_t capacity, const char *text)
++{
++    size_t length = text ? strlen(text) : 0;
++    if (length >= capacity)
++        length = capacity - 1;
++    memcpy(destination, text ? text : "", length);
++    destination[length] = 0;
++}
++
++// ---- the core thread's copies -------------------------------------------------------------------------
++
++void chrome_phone_shown(ChromePhone *phone, const PlatformChrome *chrome)
++{
++    ChromeShown *shown = &phone->shown;
++    shown->tab_count = chrome->tab_count < CHROME_TABS ? chrome->tab_count : CHROME_TABS;
++    for (uint32_t index = 0; index < shown->tab_count; index++) {
++        shown->tab_ids[index] = chrome->tabs[index].id;
++        copy_text(shown->tab_labels[index], sizeof shown->tab_labels[index], chrome->tabs[index].label);
++        copy_text(shown->tab_urls[index], sizeof shown->tab_urls[index], chrome->tabs[index].url);
++    }
++    shown->active = chrome->active;
++    copy_text(shown->url, sizeof shown->url, chrome->url);
++    copy_text(shown->title, sizeof shown->title, chrome->title);
++    copy_text(shown->status, sizeof shown->status, chrome->status);
++    shown->progress = chrome->progress;
++    shown->loading = chrome->loading;
++    shown->can_go_back = chrome->can_go_back;
++    shown->can_go_forward = chrome->can_go_forward;
++}
++
++static void drop_panels(ChromePhone *phone)
++{
++    for (uint32_t index = 0; index < phone->panel_count; index++) {
++        free(phone->panels[index].list);
++        phone->panels[index].list = NULL;
++    }
++    phone->panel_count = 0;
++}
++
++void chrome_phone_panels(ChromePhone *phone, const PlatformPanels *panels)
++{
++    phone->laid_out = panels->laid_out;
++    chrome_layout_from_panels(&phone->layout, panels);
++    drop_panels(phone);
++    for (uint32_t index = 0; index < panels->count && phone->panel_count < CHROME_PHONE_PANELS; index++) {
++        const PlatformPanel *panel = &panels->panels[index];
++        ChromePhonePanel *copy = &phone->panels[phone->panel_count];
++        copy->list = malloc(panel->length ? panel->length : 1);
++        if (!copy->list)
++            break;
++        memcpy(copy->list, panel->display_list, panel->length);
++        copy->length = panel->length;
++        copy->id = panel->id;
++        copy->rect = (ChromeRect){panel->x, panel->y, panel->width, panel->height};
++        phone->panel_count++;
++    }
++}
++
++void chrome_phone_console(ChromePhone *phone, const char *text, size_t length)
++{
++    char *copy = malloc(length + 1);
++    if (!copy)
++        return;
++    memcpy(copy, text, length);
++    copy[length] = 0;
++    free(phone->console);
++    phone->console = copy;
++    phone->console_length = length;
++}
++
++void chrome_phone_free(ChromePhone *phone)
++{
++    drop_panels(phone);
++    free(phone->console);
++    phone->console = NULL;
++    phone->console_length = 0;
++    chrome_view_free(&phone->view);
++}
++
++// ---- geometry ------------------------------------------------------------------------------------------
++
++int chrome_phone_area_flags(const ChromePhone *phone)
++{
++    int flags = 0;
++    if (phone->view.console_open)
++        flags |= PANEL_AREA_CONSOLE;
++    if (!phone->view.tabs_shown)
++        flags |= PANEL_AREA_NO_TABS;
++    return flags;
++}
++
++// The core's answer once it came; the shipped arithmetic before it (the first frames). After a
++// toggle the old answer stands until the new one arrives, a frame or so later: the core sends
++// Platform.panels only when a rect changed, so forgetting the answer could wait forever.
++static const ChromeLayout *current_layout(ChromePhone *phone, ChromeLayout *scratch)
++{
++    if (phone->laid_out)
++        return &phone->layout;
++    chrome_phone_layout(phone->width, phone->height, chrome_phone_area_flags(phone), scratch);
++    return scratch;
++}
++
++static int contains(ChromeRect rect, float x, float y)
++{
++    return rect.width > 0 && rect.height > 0 && x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
++}
++
++ChromeRect chrome_phone_page(const ChromePhone *phone)
++{
++    if (phone->laid_out)
++        return phone->layout.page;
++    ChromeLayout layout;
++    chrome_phone_layout(phone->width, phone->height, chrome_phone_area_flags(phone), &layout);
++    return layout.page;
++}
++
++int chrome_phone_build(ChromePhone *phone, float width, float height, const FontMetrics *metrics)
++{
++    phone->width = width;
++    phone->height = height;
++    ChromeLayout scratch;
++    const ChromeLayout *layout = current_layout(phone, &scratch);
++    ChromeFocus before = phone->view.focus;
++    chrome_apply_focus(&phone->view, layout, &phone->shown);
++    ChromeSelect no_select;
++    memset(&no_select, 0, sizeof no_select);
++    ChromeFrame frame;
++    memset(&frame, 0, sizeof frame);
++    frame.width = width;
++    frame.height = height;
++    frame.shown = &phone->shown;
++    frame.select = &no_select;  // the phone keeps its platform dialog for <select>
++    frame.console = phone->console;
++    frame.console_length = phone->console_length;
++    frame.layout = layout;
++    frame.phone = 1;
++    chrome_build(&phone->view, &frame, metrics);
++    int editing_before = before == CHROME_FOCUS_URL || before == CHROME_FOCUS_CONSOLE;
++    int editing_now = phone->view.focus == CHROME_FOCUS_URL || phone->view.focus == CHROME_FOCUS_CONSOLE;
++    if (editing_now && phone->view.focus != before)
++        return 1;
++    if (editing_before && !editing_now)
++        return -1;
++    return 0;
++}
++
++static const ChromePhonePanel *panel_at(const ChromePhone *phone, float x, float y)
++{
++    for (uint32_t index = 0; index < phone->panel_count; index++) {
++        if (contains(phone->panels[index].rect, x, y))
++            return &phone->panels[index];
++    }
++    return NULL;
++}
++
++// A hit that is not a seam (a seam's band is 3 px into the page on each side: on a phone a finger
++// there means the page, not a resize nobody can aim at).
++static const ChromeHit *hit_at(const ChromePhone *phone, float x, float y)
++{
++    const ChromeHit *hit = chrome_hit_at(&phone->view, x, y);
++    return hit && hit->kind != CHROME_HIT_SEAM ? hit : NULL;
++}
++
++int chrome_phone_owner(const ChromePhone *phone, float x, float y)
++{
++    if (hit_at(phone, x, y))
++        return 1;
++    if (panel_at(phone, x, y))
++        return 2;
++    if (contains(chrome_phone_page(phone), x, y))
++        return 0;
++    return 1;  // the bars' background: swipes start there too
++}
++
++// ---- actions -------------------------------------------------------------------------------------------
++
++static void command(ChromeAction *action, const char *name)
++{
++    action->kind = CHROME_ACTION_COMMAND;
++    action->command = name;
++    action->argument = "";
++    action->argument_length = 0;
++}
++
++static void command_tab(ChromeAction *action, const char *name, uint32_t tab)
++{
++    command(action, name);
++    int length = snprintf(action->number, sizeof action->number, "%u", tab);
++    action->argument = action->number;
++    action->argument_length = length > 0 ? (size_t)length : 0;
++}
++
++static int editing(const ChromePhone *phone)
++{
++    return phone->view.focus == CHROME_FOCUS_URL || phone->view.focus == CHROME_FOCUS_CONSOLE;
++}
++
++static void focus_url(ChromePhone *phone, const char *text, size_t length, int select_all, ChromeAction *action)
++{
++    ChromeView *view = &phone->view;
++    chrome_editor_set(&view->url_editor, text, length);
++    view->url_editor.select_all = select_all;
++    if (select_all) {
++        view->url_editor.selection_start = 0;
++        view->url_editor.selection_end = length;
++    }
++    view->palette_selected = 0;
++    view->focus = CHROME_FOCUS_URL;
++    action->kind = CHROME_ACTION_EDIT;
++    action->keyboard = 1;
++}
++
++// The keyboard leaves an editor for the page. 1 when one had it.
++static int leave_editor(ChromePhone *phone)
++{
++    if (!editing(phone))
++        return 0;
++    phone->view.focus = CHROME_FOCUS_PAGE;
++    return 1;
++}
++
++static void tap(ChromePhone *phone, float x, float y, ChromeAction *action)
++{
++    ChromeView *view = &phone->view;
++    const ChromeHit *hit = hit_at(phone, x, y);
++    // A tap anywhere but the field being edited (and its palette) ends the editing, as tapping
++    // outside a platform text field does; what the tap hit still happens.
++    int stays = hit && ((hit->kind == CHROME_HIT_URL && view->focus == CHROME_FOCUS_URL) || hit->kind == CHROME_HIT_PALETTE_ENTRY ||
++                        (hit->kind == CHROME_HIT_CONSOLE_INPUT && view->focus == CHROME_FOCUS_CONSOLE));
++    if (!stays && leave_editor(phone)) {
++        action->kind = CHROME_ACTION_REDRAW;
++        action->keyboard = -1;
++    }
++    if (!hit) {
++        const ChromePhonePanel *panel = panel_at(phone, x, y);
++        if (!panel)
++            return;
++        float panel_x = x - panel->rect.x;
++        float panel_y = y - panel->rect.y;
++        // The close mark sits at the header's right end (table.c); a finger gets a little more of it.
++        int close = panel_y < PANEL_HEADER_HEIGHT && panel_x >= panel->rect.width - 28;
++        if (!close)
++            view->focused_panel = panel->id;
++        action->kind = CHROME_ACTION_PANEL;
++        action->panel = panel->id;
++        action->panel_kind = close ? 3 : 1;
++        action->x = panel_x;
++        action->y = panel_y;
++        return;
++    }
++    switch (hit->kind) {
++    case CHROME_HIT_BACK:
++        if (phone->shown.can_go_back)
++            command(action, "back");
++        else
++            action->kind = CHROME_ACTION_BACKGROUND;
++        return;
++    case CHROME_HIT_URL:
++        if (view->focus != CHROME_FOCUS_URL)
++            focus_url(phone, phone->shown.url, strlen(phone->shown.url), 1, action);
++        else
++            action->keyboard = 1;  // already editing: the keyboard may have been put away
++        return;
++    case CHROME_HIT_TABS_TOGGLE:
++        view->tabs_shown = !view->tabs_shown;
++        action->kind = CHROME_ACTION_AREA;
++        return;
++    case CHROME_HIT_CONSOLE_TOGGLE:
++        command(action, "console.toggle");
++        return;
++    case CHROME_HIT_CONSOLE_INPUT:
++        view->focus = CHROME_FOCUS_CONSOLE;
++        action->kind = CHROME_ACTION_EDIT;
++        action->keyboard = 1;
++        return;
++    case CHROME_HIT_TAB:
++        command_tab(action, "tab.switch", hit->value);
++        return;
++    case CHROME_HIT_TAB_CLOSE:
++        command_tab(action, "tab.close", hit->value);
++        return;
++    case CHROME_HIT_NEW_TAB:
++        command(action, "tab.new");
++        return;
++    case CHROME_HIT_PALETTE_ENTRY: {
++        const char *name = NULL;
++        const char *argument = NULL;
++        size_t length = 0;
++        if (chrome_url_enter(view, (int32_t)hit->value, &name, &argument, &length)) {
++            command(action, name);
++            action->argument = argument;
++            action->argument_length = length;
++            action->keyboard = -1;
++        }
++        return;
++    }
++    case CHROME_HIT_OTHER_PAGE:
++        action->kind = CHROME_ACTION_PANEL;
++        action->panel = hit->value;
++        action->panel_kind = 4;
++        return;
++    default:
++        return;
++    }
++}
++
++static void long_press(ChromePhone *phone, float x, float y, ChromeAction *action)
++{
++    const ChromeHit *hit = hit_at(phone, x, y);
++    if (!hit)
++        return;
++    if (hit->kind == CHROME_HIT_BACK)
++        command(action, "forward");
++    else if (hit->kind == CHROME_HIT_URL && phone->view.focus != CHROME_FOCUS_URL)
++        action->kind = CHROME_ACTION_SEARCH_ENGINES;
++}
++
++// The native BottomBar's swipes, from anywhere on the toolbar: up opens the URL field, left and
++// right go to the next and the previous tab (no wrap at the ends). Off while the field is being
++// edited: a drag there selects text.
++static void swipe(ChromePhone *phone, const ChromeTouch *touch, ChromeAction *action)
++{
++    ChromeLayout scratch;
++    const ChromeLayout *layout = current_layout(phone, &scratch);
++    if (!contains(layout->toolbar, touch->x, touch->y) || phone->view.focus == CHROME_FOCUS_URL)
++        return;
++    float across = fabsf(touch->dx);
++    if (-touch->dy > CHROME_PHONE_SWIPE && -touch->dy > across) {
++        focus_url(phone, phone->shown.url, strlen(phone->shown.url), 1, action);
++        return;
++    }
++    if (across > CHROME_PHONE_SWIPE && across > fabsf(touch->dy)) {
++        int64_t next = (int64_t)phone->shown.active + (touch->dx < 0 ? 1 : -1);
++        if (next >= 0 && next < (int64_t)phone->shown.tab_count)
++            command_tab(action, "tab.switch", phone->shown.tab_ids[next]);
++    }
++}
++
++// A finger dragging in a panel scrolls its rows: up moves the rows up (later rows), as a wheel
++// turned down. Whole rows only; the rest waits for the next move.
++static void drag(ChromePhone *phone, const ChromeTouch *touch, ChromeAction *action)
++{
++    const ChromePhonePanel *panel = panel_at(phone, touch->x, touch->y);
++    if (!panel)
++        return;
++    phone->drag_rows += -touch->dy / PANEL_ROW_HEIGHT;
++    int32_t rows = (int32_t)phone->drag_rows;
++    if (rows == 0)
++        return;
++    phone->drag_rows -= (float)rows;
++    action->kind = CHROME_ACTION_PANEL;
++    action->panel = panel->id;
++    action->panel_kind = 2;
++    action->x = touch->x - panel->rect.x;
++    action->y = touch->y - panel->rect.y;
++    action->delta = rows;
++}
++
++void chrome_phone_touch(ChromePhone *phone, const ChromeTouch *touch, ChromeAction *action)
++{
++    memset(action, 0, sizeof *action);
++    switch (touch->kind) {
++    case CHROME_TOUCH_TAP:
++        tap(phone, touch->x, touch->y, action);
++        return;
++    case CHROME_TOUCH_LONG_PRESS:
++        long_press(phone, touch->x, touch->y, action);
++        return;
++    case CHROME_TOUCH_SWIPE:
++        phone->drag_rows = 0;
++        swipe(phone, touch, action);
++        return;
++    case CHROME_TOUCH_DRAG:
++        drag(phone, touch, action);
++        return;
++    default:
++        return;
++    }
++}
++
++int chrome_phone_page_tapped(ChromePhone *phone)
++{
++    return leave_editor(phone);
++}
++
++// ---- the keyboard --------------------------------------------------------------------------------------
++
++void chrome_phone_mirror(ChromePhone *phone, const char *text, size_t length, size_t selection_start, size_t selection_end,
++                         size_t composition_start, size_t composition_end)
++{
++    ChromeLineEditor *editor = chrome_focused_editor(&phone->view);
++    if (!editor || phone->view.focus == CHROME_FOCUS_FIELD)
++        return;  // a page field's text goes to the core (browser_post_edit), never here
++    int changed = editor->length != length || memcmp(editor->text, text, length < editor->length ? length : editor->length) != 0;
++    chrome_editor_mirror(editor, text, length, selection_start, selection_end, composition_start, composition_end);
++    // What Enter takes is the first row again once the words change, as the native palette did.
++    if (changed && phone->view.focus == CHROME_FOCUS_URL)
++        phone->view.palette_selected = 0;
++}
++
++const ChromeLineEditor *chrome_phone_editor(const ChromePhone *phone)
++{
++    if (phone->view.focus == CHROME_FOCUS_URL)
++        return &phone->view.url_editor;
++    if (phone->view.focus == CHROME_FOCUS_CONSOLE)
++        return &phone->view.console_editor;
++    return NULL;
++}
++
++void chrome_phone_enter(ChromePhone *phone, ChromeAction *action)
++{
++    memset(action, 0, sizeof *action);
++    ChromeView *view = &phone->view;
++    if (view->focus == CHROME_FOCUS_CONSOLE) {
++        ChromeLineEditor *editor = &view->console_editor;
++        int blank = 1;
++        for (size_t index = 0; index < editor->length; index++)
++            blank &= editor->text[index] == ' ' || editor->text[index] == '\t';
++        if (blank)
++            return;
++        // The line goes out of a copy: the editor is emptied for the next one at once.
++        memcpy(phone->console_line, editor->text, editor->length);
++        action->kind = CHROME_ACTION_CONSOLE_LINE;
++        action->argument = phone->console_line;
++        action->argument_length = editor->length;
++        chrome_editor_set(editor, "", 0);
++        return;
++    }
++    if (view->focus != CHROME_FOCUS_URL)
++        return;
++    const char *name = NULL;
++    const char *argument = NULL;
++    size_t length = 0;
++    if (chrome_url_enter(view, -1, &name, &argument, &length)) {
++        command(action, name);
++        action->argument = argument;
++        action->argument_length = length;
++        action->keyboard = -1;
++        return;
++    }
++    // Nothing posted: an empty field closed (focus left it), or no command matched (it stays open).
++    if (view->focus != CHROME_FOCUS_URL) {
++        action->kind = CHROME_ACTION_REDRAW;
++        action->keyboard = -1;
++    }
++}
++
++void chrome_phone_back(ChromePhone *phone, ChromeAction *action)
++{
++    memset(action, 0, sizeof *action);
++    if (leave_editor(phone)) {
++        action->kind = CHROME_ACTION_REDRAW;
++        action->keyboard = -1;
++        return;
++    }
++    if (phone->shown.can_go_back)
++        command(action, "back");
++    else
++        action->kind = CHROME_ACTION_BACKGROUND;
++}
++
++void chrome_phone_skin_command(ChromePhone *phone, const char *name, const char *argument, size_t length, ChromeAction *action)
++{
++    memset(action, 0, sizeof *action);
++    if (strcmp(name, "url.focus") == 0) {
++        focus_url(phone, phone->shown.url, strlen(phone->shown.url), 1, action);
++    } else if (strcmp(name, "palette.open") == 0) {
++        if (length == 0)
++            focus_url(phone, ">", 1, 0, action);
++        else
++            focus_url(phone, argument, length, 0, action);
++    } else if (strcmp(name, "console.toggle") == 0) {
++        phone->view.console_open = !phone->view.console_open;
++        if (!phone->view.console_open && phone->view.focus == CHROME_FOCUS_CONSOLE) {
++            phone->view.focus = CHROME_FOCUS_PAGE;
++            action->keyboard = -1;
++        }
++        action->kind = CHROME_ACTION_AREA;
++    }
++}
+diff --git a/src/c/chrome_phone.h b/src/c/chrome_phone.h
+new file mode 100644
+index 0000000..db96d7c
+--- /dev/null
++++ b/src/c/chrome_phone.h
+@@ -0,0 +1,132 @@
++// The phone's chrome drawn by the core (#107, android.chrome core): the state the Android skin
++// keeps for it and what a touch on it means. chrome.c builds the pictures; this file turns
++// touches, the IME's edits and the back key into one ChromeAction the skin carries out (post a
++// command, show or hide the soft keyboard, post the panel area again, ...). It is plain C with no
++// JNI in it so the host tests drive it exactly as MainActivity does through jni_browser.c.
++//
++// Threads: the skin's core thread writes what the core showed (chrome_phone_shown,
++// chrome_phone_panels, chrome_phone_console) and its UI thread does everything else; the skin
++// holds one lock around every call (jni_browser.c), so nothing here locks.
++//
++// Lifetime: process. The Android core outlives Activities (MainActivity's SHELL), and so does
++// this: a recreated Activity finds the editors and the last layout where they were.
++#ifndef BROWSER_CHROME_PHONE_H
++#define BROWSER_CHROME_PHONE_H
++
++#include "chrome.h"
++
++#include <stddef.h>
++#include <stdint.h>
++
++#define CHROME_PHONE_PANELS 16
++// The native BottomBar's numbers: a swipe is 48 dp of travel, more along its axis than across.
++#define CHROME_PHONE_SWIPE 48.0f
++
++typedef struct ChromePhonePanel {
++    uint32_t id;
++    ChromeRect rect;
++    char *list;  // malloc'd copy of the core's display list for it
++    size_t length;
++} ChromePhonePanel;
++
++typedef struct ChromePhone {
++    ChromeView view;     // UI thread
++    ChromeShown shown;   // core thread writes, UI reads (under the skin's lock)
++    ChromeLayout layout; // the core's answer (laid_out), else chrome_phone_layout's
++    int laid_out;
++    ChromePhonePanel panels[CHROME_PHONE_PANELS];
++    uint32_t panel_count;
++    char *console;       // the active tab's console text (malloc'd), NULL: none yet
++    size_t console_length;
++    float width;         // the window, CSS px, as last built
++    float height;
++    float drag_rows;     // a drag in a panel: what is left of a row not yet scrolled
++    char console_line[8192];  // CHROME_ACTION_CONSOLE_LINE's argument (the input is emptied at once)
++} ChromePhone;
++
++typedef enum ChromeTouchKind {
++    CHROME_TOUCH_TAP = 1,
++    CHROME_TOUCH_LONG_PRESS = 2,
++    CHROME_TOUCH_SWIPE = 3,  // released after moving past the touch slop: x, y where it went down, dx, dy its travel
++    CHROME_TOUCH_DRAG = 4,   // still moving: dx, dy since the last DRAG (scrolls a panel)
++} ChromeTouchKind;
++
++typedef struct ChromeTouch {
++    ChromeTouchKind kind;
++    float x;  // window CSS px
++    float y;
++    float dx;
++    float dy;
++} ChromeTouch;
++
++typedef enum ChromeActionKind {
++    CHROME_ACTION_NONE = 0,
++    CHROME_ACTION_REDRAW,         // only the chrome's picture changed
++    CHROME_ACTION_COMMAND,        // post command with argument (the command table's name)
++    CHROME_ACTION_EDIT,           // the URL field or the console input took the keyboard: load the
++                                  // skin's text field from chrome_phone_editor and show the IME
++    CHROME_ACTION_AREA,           // the room changed (the tab strip or the console): post the area again
++    CHROME_ACTION_PANEL,          // browser_post_panel_input(panel, panel_kind, x, y, delta)
++    CHROME_ACTION_CONSOLE_LINE,   // post argument as a console line; the input is empty again
++    CHROME_ACTION_BACKGROUND,     // back with nothing to go back to: the app goes to the background
++    CHROME_ACTION_SEARCH_ENGINES, // the skin's search engine menu (a long press on the URL field)
++} ChromeActionKind;
++
++typedef struct ChromeAction {
++    ChromeActionKind kind;
++    const char *command;   // CHROME_ACTION_COMMAND
++    const char *argument;  // into number or the editor's text (valid until the next edit)
++    size_t argument_length;
++    char number[16];       // a tab id as text
++    uint32_t panel;        // CHROME_ACTION_PANEL
++    int panel_kind;        // 1 click, 2 wheel, 3 close, 4 focus (browser_post_panel_input's)
++    float x;
++    float y;
++    int32_t delta;
++    int keyboard;          // 1 show the soft keyboard, -1 hide it, 0 leave it as it is
++} ChromeAction;
++
++// The core thread's copies.
++void chrome_phone_shown(ChromePhone *phone, const PlatformChrome *chrome);
++void chrome_phone_panels(ChromePhone *phone, const PlatformPanels *panels);
++void chrome_phone_console(ChromePhone *phone, const char *text, size_t length);
++void chrome_phone_free(ChromePhone *phone);
++
++// The flags for browser_post_panel_area (PANEL_AREA_*): the console when open, the tab strip
++// only while the tabs button shows it.
++int chrome_phone_area_flags(const ChromePhone *phone);
++
++// Rebuilds the chrome for a window of width x height CSS px. Returns 1 when the core moved the
++// keyboard into the URL field or the console (the skin shows the IME), -1 when out of one (hide
++// it), 0 otherwise.
++int chrome_phone_build(ChromePhone *phone, float width, float height, const FontMetrics *metrics);
++
++// The page's rect, CSS px (the core's answer, or the shipped arithmetic before it).
++ChromeRect chrome_phone_page(const ChromePhone *phone);
++
++// Who a touch that went down at (x, y) belongs to: 0 the page (the skin's own scrolling and taps
++// as before), 1 the chrome, 2 a panel. Asked at the finger's down; the rest of that touch follows.
++int chrome_phone_owner(const ChromePhone *phone, float x, float y);
++
++// A touch on the chrome or a panel (chrome_phone_owner said 1 or 2).
++void chrome_phone_touch(ChromePhone *phone, const ChromeTouch *touch, ChromeAction *action);
++
++// The page was tapped: an editor that had the keyboard gives it up. 1 when the IME should hide.
++int chrome_phone_page_tapped(ChromePhone *phone);
++
++// The skin's text field changed (the IME): its text and selection and composing region, byte
++// offsets. Goes into the focused editor; nothing when no editor has the keyboard.
++void chrome_phone_mirror(ChromePhone *phone, const char *text, size_t length, size_t selection_start, size_t selection_end,
++                         size_t composition_start, size_t composition_end);
++// The focused editor (URL field or console input), or NULL: what the skin's text field loads on
++// CHROME_ACTION_EDIT.
++const ChromeLineEditor *chrome_phone_editor(const ChromePhone *phone);
++// Enter (the IME's Go or Done) in the focused editor.
++void chrome_phone_enter(ChromePhone *phone, ChromeAction *action);
++// The system back key.
++void chrome_phone_back(ChromePhone *phone, ChromeAction *action);
++// A command the core handed back to the skin (Platform.command: url.focus, palette.open,
++// console.toggle). Others: CHROME_ACTION_NONE (the skin's own code handles them, as log.export).
++void chrome_phone_skin_command(ChromePhone *phone, const char *name, const char *argument, size_t length, ChromeAction *action);
++
++#endif
+diff --git a/src/c/config.c b/src/c/config.c
+index 2d63ae8..0e82d41 100644
+--- a/src/c/config.c
++++ b/src/c/config.c
+@@ -31,6 +31,10 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
+     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
+     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
+                        "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
++    // #107: native until the owner has tried the core-drawn bar on the phone. Desktop skins always draw the core's
++    // chrome and ignore it.
++    [CONFIG_ANDROID_CHROME] = {"android.chrome", CONFIG_CHOICE, "native", "native core", CONFIG_SCOPE_GLOBAL,
++                               "Android: the bottom bar as the platform's views (native) or drawn by the core as panels (core)"},
+ };
+ 
+ int config_key_find(const char *name, size_t length)
+diff --git a/src/c/config.h b/src/c/config.h
+index 6408889..b436a68 100644
+--- a/src/c/config.h
++++ b/src/c/config.h
+@@ -56,6 +56,7 @@ typedef enum ConfigKeyId {
+     CONFIG_UA,
+     CONFIG_VIDEO_OFFSCREEN_PAUSE,
+     CONFIG_LAYOUT,
++    CONFIG_ANDROID_CHROME,
+     CONFIG_KEY_COUNT,
+     // Not a key: a comment or blank line of the user's file, kept so a rewrite keeps it.
+     CONFIG_COMMENT = 255,
+@@ -91,7 +92,10 @@ typedef struct ConfigTree {
+ } ConfigTree;
+ 
+ // The shipped defaults (config_shipped.c): text in the same grammar, reasons as comments.
++// config_shipped_phone (#107) is the same settings with the phone's layout lines: the toolbar at
++// the bottom within thumb reach. BrowserConfig.phone_layout picks it.
+ extern const char config_shipped[];
++extern const char config_shipped_phone[];
+ 
+ // A tree from the shipped text and the user's (either may be NULL). On a bad line: NULL, and
+ // error gets "<which> line N: why". holders starts at 1 (the caller's).
+diff --git a/src/c/config_shipped.c b/src/c/config_shipped.c
+index 2a7c20b..ac67f7a 100644
+--- a/src/c/config_shipped.c
++++ b/src/c/config_shipped.c
+@@ -4,8 +4,11 @@
+ // entries come from.
+ #include "config.h"
+ 
++// The settings both layouts share. A site line added here reaches the desktop and the phone alike.
++#define CONFIG_SHIPPED_SETTINGS "config 1\n"
++
+ const char config_shipped[] =
+-    "config 1\n"
++    CONFIG_SHIPPED_SETTINGS
+     // No site is told Chrome's User-Agent yet: measured 2026-10-23 on every saved site fixture
+     // and 13 live pages (google, duckduckgo, wikipedia, github, hacker news, sahibinden,
+     // facebook, youtube, bbc, reddit, kagi, x, a google search), ours broke none of them (the
+@@ -27,3 +30,17 @@ const char config_shipped[] =
+     "panel 4 layout 2 toolbar 40px\n"
+     "panel 5 layout 2 page 1\n"
+     "panel 6 layout 1 console 0.4,140px\n";
++
++// The phone (#107), when android.chrome is core: today's native bottom bar as a layout. The page on
++// top, then the console (open: 40 %, at least 140 px), the tab strip (room only while the tabs
++// button shows it: the skin posts PANEL_AREA_NO_TABS otherwise) and the toolbar last, 48 px, within
++// thumb reach. The ids are the desktop's for the same pieces, so "panel 4 ..." is the toolbar in
++// both files. No column: nothing shares the page's width here. chrome.c chrome_phone_layout is the
++// same arithmetic (tests/test_chrome.c holds the two equal).
++const char config_shipped_phone[] =
++    CONFIG_SHIPPED_SETTINGS
++    "panel 1 layout 0 split-y 1\n"
++    "panel 5 layout 1 page 0.6\n"
++    "panel 6 layout 1 console 0.4,140px\n"
++    "panel 3 layout 1 tabs 40px\n"
++    "panel 4 layout 1 toolbar 48px\n";
+diff --git a/src/c/jni_browser.c b/src/c/jni_browser.c
+index 397675c..c8c2dcb 100644
+--- a/src/c/jni_browser.c
++++ b/src/c/jni_browser.c
+@@ -16,6 +16,7 @@
+ #include <time.h>
+ 
+ #include "browser.h"
++#include "chrome_phone.h"
+ #include "error_log.h"
+ #include "media_fake.h"
+ #ifdef __ANDROID__
+@@ -52,8 +53,19 @@ typedef struct JavaSkin {
+     jmethodID image_discard;
+     jmethodID decode_text;
+     jmethodID measure_advances;
++    jmethodID panels;
+ } JavaSkin;
+ 
++// #107: the phone's core-drawn chrome (android.chrome core), chrome_phone.h. Process lifetime, as
++// the core is: the core thread writes what the core showed, the UI thread's natives below
++// (Browser.chrome*) do the rest, all under lock. The metrics are the ones the core lays pages out
++// with, copied once at create, so the chrome measures text as the page does.
++static struct {
++    pthread_mutex_t lock;
++    ChromePhone phone;
++    FontMetrics metrics;
++} phone_chrome = {.lock = PTHREAD_MUTEX_INITIALIZER};
++
+ static pthread_key_t attached_key;
+ static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
+ 
+@@ -196,7 +208,7 @@ static void skin_chrome(void *context, const PlatformChrome *chrome)
+     JNIEnv *env = environment(skin);
+     if (!env)
+         return;
+-    size_t size = 4 + 4 + 4 + 16 + 4 + 3 + 4 + 4;
++    size_t size = 4 + 4 + 4 + 16 + 4 + 3 + 4 + 4 + 1;
+     for (uint32_t index = 0; index < chrome->tab_count; index++)
+         size += 8 + strlen(chrome->tabs[index].label);
+     size += strlen(chrome->url) + strlen(chrome->title) + strlen(chrome->status) + strlen(chrome->search_template);
+@@ -226,23 +238,45 @@ static void skin_chrome(void *context, const PlatformChrome *chrome)
+     put_be32(packed + at, (uint32_t)chrome->search_engine);
+     at += 4;
+     at += put_text(packed + at, chrome->search_template);
++    packed[at++] = (uint8_t)chrome->chrome_panels;
+     jbyteArray array = bytes_of(env, packed, at);
+     free(packed);
+     if (!array) {
+         clear_exception(env);
+         return;
+     }
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_shown(&phone_chrome.phone, chrome);
++    pthread_mutex_unlock(&phone_chrome.lock);
+     (*env)->CallVoidMethod(env, skin->self, skin->chrome, array);
+     clear_exception(env);
+     (*env)->DeleteLocalRef(env, array);
+ }
+ 
++// #107: where the core put the page and the chrome's pieces, and the panels' lists. Kept for the
++// UI thread's chromeBuild; Java only hears that something moved.
++static void skin_panels(void *context, const PlatformPanels *panels)
++{
++    JavaSkin *skin = context;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_panels(&phone_chrome.phone, panels);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    JNIEnv *env = environment(skin);
++    if (!env)
++        return;
++    (*env)->CallVoidMethod(env, skin->self, skin->panels);
++    clear_exception(env);
++}
++
+ static void skin_console(void *context, uint32_t tab, const char *text, size_t length)
+ {
+     JavaSkin *skin = context;
+     JNIEnv *env = environment(skin);
+     if (!env)
+         return;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_console(&phone_chrome.phone, text, length);
++    pthread_mutex_unlock(&phone_chrome.lock);
+     jbyteArray array = bytes_of(env, text, length);
+     if (!array) {
+         clear_exception(env);
+@@ -706,6 +740,7 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
+     METHOD(image_discard, "imageDiscard", "(J)V");
+     METHOD(decode_text, "decodeText", "(Ljava/lang/String;[B)[B");
+     METHOD(measure_advances, "measureAdvances", "(I[I[F)Z");
++    METHOD(panels, "panels", "()V");
+     return 0;
+ }
+ 
+@@ -743,6 +778,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
+             metrics.wide_advance = values[FONT_FACE_COUNT * FONT_TABLE_SIZE + FONT_FACE_COUNT];
+             (*env)->ReleaseFloatArrayElements(env, font_metrics, values, JNI_ABORT);
+             have_metrics = 1;
++            pthread_mutex_lock(&phone_chrome.lock);
++            phone_chrome.metrics = metrics;
++            pthread_mutex_unlock(&phone_chrome.lock);
+         }
+     }
+     char *files = copy_utf(env, files_directory);
+@@ -773,6 +811,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
+     platform.request_frame = skin_request_frame;
+     platform.present = skin_present;
+     platform.chrome = skin_chrome;
++    platform.panels = skin_panels;
+     platform.console = skin_console;
+     platform.field = skin_field;
+     platform.select = skin_select;
+@@ -847,6 +886,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
+     config.device_pixel_ratio = density;
+     config.load_all_images = (tool_flags & 1) != 0;
+     config.autoplay_allowed = (tool_flags & 4) != 0;
++    // #107: this is the phone's skin: its shipped layout has the toolbar at the bottom (drawn by the
++    // core only when android.chrome is core; until a skin posts an area nothing is laid out).
++    config.phone_layout = 1;
+     java->browser = browser_create(&config);
+     free(files);
+     free(cache);
+@@ -969,6 +1011,22 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postViewport(JNIEnv
+     return core(handle) && browser_post_viewport(core(handle), width, height, scroll_x, scroll_y, density) ? JNI_TRUE : JNI_FALSE;
+ }
+ 
++JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postPanelArea(JNIEnv *env, jclass type, jlong handle, jfloat width, jfloat height,
++                                                                             jint flags)
++{
++    (void)env;
++    (void)type;
++    return core(handle) && browser_post_panel_area(core(handle), width, height, flags) ? JNI_TRUE : JNI_FALSE;
++}
++
++JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postPanelInput(JNIEnv *env, jclass type, jlong handle, jint panel, jint kind, jfloat x,
++                                                                              jfloat y, jint delta)
++{
++    (void)env;
++    (void)type;
++    return core(handle) && browser_post_panel_input(core(handle), (uint32_t)panel, kind, x, y, delta) ? JNI_TRUE : JNI_FALSE;
++}
++
+ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postTap(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y, jbyteArray href)
+ {
+     (void)type;
+@@ -1205,3 +1263,249 @@ JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_Browser_counters(JNIEnv *
+         (*env)->SetLongArrayRegion(env, array, 0, 8, values);
+     return array;
+ }
++
++// ---- #107: the phone's core-drawn chrome, for MainActivity on the UI thread -------------------------------
++//
++// Every call takes phone_chrome.lock: the core thread writes the shown state under it. An action
++// crosses as big-endian i32 kind, keyboard, panel, panel kind, f32 x, y, i32 delta, then the texts
++// command and argument (u32 length + UTF-8), Browser.ChromeAction's parse.
++
++static jbyteArray action_bytes(JNIEnv *env, const ChromeAction *action)
++{
++    const char *command = action->command ? action->command : "";
++    size_t command_length = strlen(command);
++    size_t argument_length = action->argument ? action->argument_length : 0;
++    size_t size = 7 * 4 + 4 + command_length + 4 + argument_length;
++    uint8_t *packed = malloc(size);
++    if (!packed)
++        return NULL;
++    uint32_t bits;
++    put_be32(packed, (uint32_t)action->kind);
++    put_be32(packed + 4, (uint32_t)action->keyboard);
++    put_be32(packed + 8, action->panel);
++    put_be32(packed + 12, (uint32_t)action->panel_kind);
++    memcpy(&bits, &action->x, 4);
++    put_be32(packed + 16, bits);
++    memcpy(&bits, &action->y, 4);
++    put_be32(packed + 20, bits);
++    put_be32(packed + 24, (uint32_t)action->delta);
++    size_t at = 28;
++    put_be32(packed + at, (uint32_t)command_length);
++    memcpy(packed + at + 4, command, command_length);
++    at += 4 + command_length;
++    put_be32(packed + at, (uint32_t)argument_length);
++    if (argument_length)
++        memcpy(packed + at + 4, action->argument, argument_length);
++    at += 4 + argument_length;
++    jbyteArray array = bytes_of(env, packed, at);
++    free(packed);
++    return array;
++}
++
++// Rebuilds the chrome for a window of width x height CSS px; returns its display list (layout.h's
++// format, DisplayList.parse) and puts chrome_phone_build's keyboard answer in result[0].
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeBuild(JNIEnv *env, jclass type, jfloat width, jfloat height, jintArray result)
++{
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    // A core created without the skin's measurements (host tools): half an em per character, as
++    // the core itself assumes then.
++    if (phone_chrome.metrics.advance[FONT_FACE_REGULAR]['n'] == 0) {
++        for (int face = 0; face < FONT_FACE_COUNT; face++) {
++            for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
++                phone_chrome.metrics.advance[face][code_point] = 0.5f;
++            phone_chrome.metrics.fallback_advance[face] = 0.5f;
++        }
++        phone_chrome.metrics.wide_advance = 1.0f;
++    }
++    int keyboard = chrome_phone_build(&phone_chrome.phone, width, height, &phone_chrome.metrics);
++    jbyteArray array = bytes_of(env, phone_chrome.phone.view.list, phone_chrome.phone.view.list_length);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    if (result && (*env)->GetArrayLength(env, result) > 0) {
++        jint value = keyboard;
++        (*env)->SetIntArrayRegion(env, result, 0, 1, &value);
++    }
++    return array;
++}
++
++// The page's rect, CSS px: x, y, width, height.
++JNIEXPORT jfloatArray JNICALL Java_dev_meliksah_browser_Browser_chromePage(JNIEnv *env, jclass type)
++{
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    ChromeRect page = chrome_phone_page(&phone_chrome.phone);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    jfloat values[4] = {page.x, page.y, page.width, page.height};
++    jfloatArray array = (*env)->NewFloatArray(env, 4);
++    if (array)
++        (*env)->SetFloatArrayRegion(env, array, 0, 4, values);
++    return array;
++}
++
++// The panels' rects and lists: i32 count, then per panel i32 id, f32 x, y, width, height, i32
++// length and the list's bytes. NULL with none.
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromePanels(JNIEnv *env, jclass type)
++{
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    const ChromePhone *phone = &phone_chrome.phone;
++    jbyteArray array = NULL;
++    size_t size = 4;
++    for (uint32_t index = 0; index < phone->panel_count; index++)
++        size += 6 * 4 + phone->panels[index].length;
++    uint8_t *packed = phone->panel_count ? malloc(size) : NULL;
++    if (packed) {
++        put_be32(packed, phone->panel_count);
++        size_t at = 4;
++        for (uint32_t index = 0; index < phone->panel_count; index++) {
++            const ChromePhonePanel *panel = &phone->panels[index];
++            float rect[4] = {panel->rect.x, panel->rect.y, panel->rect.width, panel->rect.height};
++            put_be32(packed + at, panel->id);
++            at += 4;
++            for (int side = 0; side < 4; side++) {
++                uint32_t bits;
++                memcpy(&bits, &rect[side], 4);
++                put_be32(packed + at, bits);
++                at += 4;
++            }
++            put_be32(packed + at, (uint32_t)panel->length);
++            at += 4;
++            memcpy(packed + at, panel->list, panel->length);
++            at += panel->length;
++        }
++        array = bytes_of(env, packed, at);
++        free(packed);
++    }
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return array;
++}
++
++JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromeAreaFlags(JNIEnv *env, jclass type)
++{
++    (void)env;
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    int flags = chrome_phone_area_flags(&phone_chrome.phone);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return flags;
++}
++
++JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromeOwner(JNIEnv *env, jclass type, jfloat x, jfloat y)
++{
++    (void)env;
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    int owner = chrome_phone_owner(&phone_chrome.phone, x, y);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return owner;
++}
++
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeTouch(JNIEnv *env, jclass type, jint kind, jfloat x, jfloat y, jfloat dx, jfloat dy)
++{
++    (void)type;
++    ChromeTouch touch = {(ChromeTouchKind)kind, x, y, dx, dy};
++    ChromeAction action;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_touch(&phone_chrome.phone, &touch, &action);
++    jbyteArray array = action_bytes(env, &action);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return array;
++}
++
++JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_chromePageTapped(JNIEnv *env, jclass type)
++{
++    (void)env;
++    (void)type;
++    pthread_mutex_lock(&phone_chrome.lock);
++    int left = chrome_phone_page_tapped(&phone_chrome.phone);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return left;
++}
++
++// The skin's text field (the IME's) changed: its UTF-8 text and byte offsets.
++JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_chromeMirror(JNIEnv *env, jclass type, jbyteArray text, jint selection_start,
++                                                                     jint selection_end, jint composition_start, jint composition_end)
++{
++    (void)type;
++    size_t length = 0;
++    char *bytes = copy_bytes(env, text, &length);
++    if (!bytes)
++        return;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_mirror(&phone_chrome.phone, bytes, length, selection_start < 0 ? 0 : (size_t)selection_start,
++                        selection_end < 0 ? 0 : (size_t)selection_end, composition_start < 0 ? 0 : (size_t)composition_start,
++                        composition_end < 0 ? 0 : (size_t)composition_end);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    free(bytes);
++}
++
++// The focused editor for the skin's text field to load: i32 which (1 the URL field, 2 the
++// console input), i32 selection start, end (bytes), then the UTF-8 text. NULL when no editor has
++// the keyboard.
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeEditor(JNIEnv *env, jclass type)
++{
++    (void)type;
++    jbyteArray array = NULL;
++    pthread_mutex_lock(&phone_chrome.lock);
++    const ChromeLineEditor *editor = chrome_phone_editor(&phone_chrome.phone);
++    uint8_t *packed = editor ? malloc(12 + editor->length) : NULL;
++    if (packed) {
++        size_t start = editor->select_all ? 0 : editor->selection_start;
++        size_t end = editor->select_all ? editor->length : editor->selection_end;
++        if (end <= start) {
++            start = editor->caret;
++            end = editor->caret;
++        }
++        put_be32(packed, editor == &phone_chrome.phone.view.url_editor ? 1 : 2);
++        put_be32(packed + 4, (uint32_t)start);
++        put_be32(packed + 8, (uint32_t)end);
++        memcpy(packed + 12, editor->text, editor->length);
++        array = bytes_of(env, packed, 12 + editor->length);
++        free(packed);
++    }
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return array;
++}
++
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeEnter(JNIEnv *env, jclass type)
++{
++    (void)type;
++    ChromeAction action;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_enter(&phone_chrome.phone, &action);
++    jbyteArray array = action_bytes(env, &action);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return array;
++}
++
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeBack(JNIEnv *env, jclass type)
++{
++    (void)type;
++    ChromeAction action;
++    pthread_mutex_lock(&phone_chrome.lock);
++    chrome_phone_back(&phone_chrome.phone, &action);
++    jbyteArray array = action_bytes(env, &action);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    return array;
++}
++
++JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_chromeSkinCommand(JNIEnv *env, jclass type, jbyteArray name, jbyteArray argument)
++{
++    (void)type;
++    size_t name_length = 0;
++    size_t argument_length = 0;
++    char *name_bytes = copy_bytes(env, name, &name_length);
++    char *argument_bytes = copy_bytes(env, argument, &argument_length);
++    ChromeAction action;
++    memset(&action, 0, sizeof action);
++    jbyteArray array = NULL;
++    pthread_mutex_lock(&phone_chrome.lock);
++    if (name_bytes)
++        chrome_phone_skin_command(&phone_chrome.phone, name_bytes, argument_bytes ? argument_bytes : "", argument_bytes ? argument_length : 0,
++                                  &action);
++    array = action_bytes(env, &action);
++    pthread_mutex_unlock(&phone_chrome.lock);
++    free(name_bytes);
++    free(argument_bytes);
++    return array;
++}
+diff --git a/src/c/panels.c b/src/c/panels.c
+index 8771a59..6166c95 100644
+--- a/src/c/panels.c
++++ b/src/c/panels.c
+@@ -134,9 +134,16 @@ static void problem(PanelTree *tree, Arena *arena, const char *format, ...)
+ 
+ // Whether a node takes no room: a closed console, a duplicate piece, a stacked tab not shown
+ // (its siblings get its extent).
+-static int is_hidden(const PanelNode *node, int console_open)
++// area_flags: browser_post_panel_area's (PANEL_AREA_*). A closed console and a tab strip the phone
++// keeps hidden take no room (#105, #107); tests and edits without a window pass 1 (console open,
++// tabs shown).
++static int is_hidden(const PanelNode *node, int area_flags)
+ {
+-    return node->duplicate || node->stacked || (node->kind == PANEL_CONSOLE && !console_open);
++    if (node->kind == PANEL_CONSOLE && !(area_flags & PANEL_AREA_CONSOLE))
++        return 1;
++    if (node->kind == PANEL_TABS && (area_flags & PANEL_AREA_NO_TABS))
++        return 1;
++    return node->duplicate || node->stacked;
+ }
+ 
+ // Walks the tree from the root as place() will and names the pages and each chrome piece: the
+@@ -180,7 +187,7 @@ static void claim(PanelTree *tree, Arena *arena, int32_t index, uint32_t depth)
+ // always meet the split's far edge exactly and the default layout's page ends where today's
+ // arithmetic ends it (window height minus the console). A stack gives its whole rect to the
+ // child it shows.
+-static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int console_open, uint32_t depth)
++static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int area_flags, uint32_t depth)
+ {
+     PanelNode *node = &tree->nodes[index];
+     node->placed = 1;
+@@ -193,7 +200,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+     if (node->kind == PANEL_STACK) {
+         for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
+             if (child == node->shown) {
+-                place(tree, child, x, y, node->width, node->height, console_open, depth + 1);
++                place(tree, child, x, y, node->width, node->height, area_flags, depth + 1);
+                 continue;
+             }
+             PanelNode *hidden = &tree->nodes[child];
+@@ -214,7 +221,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
+         PanelNode *sibling = &tree->nodes[child];
+         sibling->width = 0;  // the extent along the axis, until pass 3 places it
+-        if (is_hidden(sibling, console_open) || sibling->fraction > 0)
++        if (is_hidden(sibling, area_flags) || sibling->fraction > 0)
+             continue;
+         sibling->width = sibling->pixels < left ? sibling->pixels : left;
+         left -= sibling->width;
+@@ -232,7 +239,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+         uint32_t position = 0;
+         for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+             const PanelNode *sibling = &tree->nodes[child];
+-            if (is_hidden(sibling, console_open) || sibling->fraction <= 0)
++            if (is_hidden(sibling, area_flags) || sibling->fraction <= 0)
+                 continue;
+             if (pinned[position])
+                 room -= sibling->width;
+@@ -246,7 +253,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+         position = 0;
+         for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+             PanelNode *sibling = &tree->nodes[child];
+-            if (is_hidden(sibling, console_open) || sibling->fraction <= 0 || pinned[position])
++            if (is_hidden(sibling, area_flags) || sibling->fraction <= 0 || pinned[position])
+                 continue;
+             float share = sum > 0 ? sibling->fraction / sum * room : 0;
+             if (sibling->pixels > 0 && share < sibling->pixels) {
+@@ -267,7 +274,7 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+                 position = 0;
+                 for (int32_t child = node->first_child; child >= 0 && position < 64; child = tree->nodes[child].next_sibling, position++) {
+                     const PanelNode *sibling = &tree->nodes[child];
+-                    if (child != largest && !is_hidden(sibling, console_open) && sibling->fraction > 0 && !pinned[position])
++                    if (child != largest && !is_hidden(sibling, area_flags) && sibling->fraction > 0 && !pinned[position])
+                         others += sibling->width;
+                 }
+                 float rest = room - others;
+@@ -281,26 +288,26 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
+         float along = tree->nodes[child].width;
+         if (node->kind == PANEL_SPLIT_X)
+-            place(tree, child, at, y, along, node->height, console_open, depth + 1);
++            place(tree, child, at, y, along, node->height, area_flags, depth + 1);
+         else
+-            place(tree, child, x, at, node->width, along, console_open, depth + 1);
++            place(tree, child, x, at, node->width, along, area_flags, depth + 1);
+         at += along;
+     }
+ }
+ 
+ // #106: the edges a drag may move: between two shown siblings of a split, unless one of them
+ // is a toolbar (its 40 px are its contents' height) or a tab strip across its own height.
+-static void find_seams(PanelTree *tree, int console_open)
++static void find_seams(PanelTree *tree, int area_flags)
+ {
+     for (uint32_t index = 0; index < tree->count; index++) {
+         const PanelNode *node = &tree->nodes[index];
+-        if (!is_split(node->kind) || !node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
++        if (!is_split(node->kind) || !node->placed || is_hidden(node, area_flags) || node->width < 1 || node->height < 1)
+             continue;
+         int32_t before = -1;
+         for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
+             const PanelNode *sibling = &tree->nodes[child];
+             float along = node->kind == PANEL_SPLIT_X ? sibling->width : sibling->height;
+-            if (is_hidden(sibling, console_open) || along < 1)
++            if (is_hidden(sibling, area_flags) || along < 1)
+                 continue;
+             if (before >= 0 && tree->seam_count < PANEL_SEAMS) {
+                 const PanelNode *first = &tree->nodes[before];
+@@ -365,7 +372,7 @@ enum {
+ };
+ 
+ // The tree from the layout lines, placed. 0 when it has no root, no page or no toolbar.
+-static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int console_open, int which, PanelTree *tree)
++static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int area_flags, int which, PanelTree *tree)
+ {
+     tree->problems = "";
+     tree->problems_length = 0;
+@@ -529,7 +536,7 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
+         }
+     }
+     // The root takes the whole area whatever its size says: there is nothing beside it.
+-    place(tree, tree->root, 0, 0, width, height, console_open, 0);
++    place(tree, tree->root, 0, 0, width, height, area_flags, 0);
+     for (uint32_t index = 0; index < tree->count; index++) {
+         const PanelNode *node = &tree->nodes[index];
+         if (!node->placed && !explained[index])
+@@ -537,11 +544,11 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
+         if (node->kind == PANEL_VIEW && node->placed && node->width >= 1 && node->height >= 1)
+             tree->views++;
+     }
+-    find_seams(tree, console_open);
++    find_seams(tree, area_flags);
+     return tree->page >= 0 && tree->toolbar >= 0;
+ }
+ 
+-void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree)
++void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int area_flags, PanelTree *tree)
+ {
+     // The user's lines alone first: an edit command writes the whole layout, in the order the
+     // user's file gives it (a tab strip moved to the left must come before what is right of it,
+@@ -549,11 +556,11 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
+     int user_lines = 0;
+     for (uint32_t index = 0; config && index < config->count && !user_lines; index++)
+         user_lines = is_layout(&config->entries[index]) && !config->entries[index].shipped;
+-    if (user_lines && build_tree(config, arena, width, height, console_open, LINES_USER, tree)) {
++    if (user_lines && build_tree(config, arena, width, height, area_flags, LINES_USER, tree)) {
+         tree->user_only = 1;
+         return;
+     }
+-    if (build_tree(config, arena, width, height, console_open, LINES_LAYERED, tree))
++    if (build_tree(config, arena, width, height, area_flags, LINES_LAYERED, tree))
+         return;
+     // Not usable as written: the shipped layout alone. The user's lines stay in the file (the
+     // error log says why they were not used) for whoever fixes them.
+@@ -561,7 +568,7 @@ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width,
+     size_t problems_length = tree->problems_length;
+     int had_root = tree->root >= 0;
+     int had_page = tree->page >= 0;
+-    if (build_tree(config, arena, width, height, console_open, LINES_SHIPPED, tree)) {
++    if (build_tree(config, arena, width, height, area_flags, LINES_SHIPPED, tree)) {
+         tree->fallback = 1;
+         tree->problems = problems;
+         tree->problems_length = problems_length;
+@@ -624,8 +631,8 @@ static void current_tree(Browser *browser, PanelTree *tree)
+     arena_reset(arena);
+     float width = browser->panel_area_width > 0 ? browser->panel_area_width : 1000;
+     float height = browser->panel_area_height > 0 ? browser->panel_area_height : 1000;
+-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+-    panel_tree_from_config(browser->config, arena, width, height, console_open, tree);
++    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    panel_tree_from_config(browser->config, arena, width, height, area_flags, tree);
+ }
+ 
+ static int32_t page_slot(const Browser *browser, uint32_t page)
+@@ -693,18 +700,18 @@ static uint32_t bind_pages(Browser *browser, const PanelTree *tree)
+ }
+ 
+ // A leaf the keyboard can be in: a page, a shown view, the toolbar or an open console.
+-static int focusable(const PanelNode *node, int console_open)
++static int focusable(const PanelNode *node, int area_flags)
+ {
+-    if (!node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
++    if (!node->placed || is_hidden(node, area_flags) || node->width < 1 || node->height < 1)
+         return 0;
+     return node->kind == PANEL_PAGE || node->kind == PANEL_VIEW || node->kind == PANEL_TOOLBAR || node->kind == PANEL_CONSOLE;
+ }
+ 
+ // The focused node, or the live page when the focus names nothing focusable any more.
+-static int32_t focused_node(Browser *browser, const PanelTree *tree, int console_open)
++static int32_t focused_node(Browser *browser, const PanelTree *tree, int area_flags)
+ {
+     int32_t index = browser->panel_focus ? node_index(tree, browser->panel_focus) : -1;
+-    if (index >= 0 && focusable(&tree->nodes[index], console_open))
++    if (index >= 0 && focusable(&tree->nodes[index], area_flags))
+         return index;
+     int32_t live = browser->panel_live_page ? node_index(tree, browser->panel_live_page) : -1;
+     return live >= 0 ? live : tree->page;
+@@ -771,9 +778,9 @@ static void refresh(Browser *browser)
+     browser->panel_refreshes++;
+     float width = browser->panel_area_width;
+     float height = browser->panel_area_height;
+-    int console_open = browser->panel_console_shown;
++    int area_flags = browser->panel_console_shown;
+     PanelTree tree;
+-    panel_tree_from_config(browser->config, arena, width, height, console_open, &tree);
++    panel_tree_from_config(browser->config, arena, width, height, area_flags, &tree);
+     // What the hand-written lines said that the tree could not use goes to about:log once per
+     // config generation (the tree is rebuilt every refresh; the log is not a stream).
+     uint32_t generation = browser->config ? browser->config->generation + 1 : 0;
+@@ -825,7 +832,7 @@ static void refresh(Browser *browser)
+                 shown->toolbar_id = tree.nodes[toolbar].id;
+             }
+         }
+-        message.focus = tree.nodes[focused_node(browser, &tree, console_open)].id;
++        message.focus = tree.nodes[focused_node(browser, &tree, area_flags)].id;
+         for (uint32_t index = 0; index < tree.seam_count; index++) {
+             const PanelSeam *seam = &tree.seams[index];
+             seams[index].split = seam->split;
+@@ -1618,9 +1625,9 @@ int panels_focus_toward(Browser *browser, int side)
+     current_tree(browser, &tree);
+     if (tree.root < 0)
+         return -1;
+-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+     bind_pages(browser, &tree);
+-    int32_t from = focused_node(browser, &tree, console_open);
++    int32_t from = focused_node(browser, &tree, area_flags);
+     if (from < 0)
+         return -1;
+     const PanelNode *focused = &tree.nodes[from];
+@@ -1628,7 +1635,7 @@ int panels_focus_toward(Browser *browser, int side)
+     float best_score = 0;
+     for (uint32_t index = 0; index < tree.count; index++) {
+         const PanelNode *node = &tree.nodes[index];
+-        if ((int32_t)index == from || !focusable(node, console_open))
++        if ((int32_t)index == from || !focusable(node, area_flags))
+             continue;
+         float gap;
+         float overlap;
+@@ -1662,8 +1669,8 @@ int panels_focus(Browser *browser, uint32_t id, char *error, size_t error_capaci
+     PanelTree tree;
+     current_tree(browser, &tree);
+     int32_t index = tree.root >= 0 ? node_index(&tree, id) : -1;
+-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+-    if (index < 0 || !focusable(&tree.nodes[index], console_open)) {
++    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    if (index < 0 || !focusable(&tree.nodes[index], area_flags)) {
+         snprintf(error, error_capacity, "panel %u cannot take the keyboard (a page, a view, the toolbar or an open console can)", id);
+         return -1;
+     }
+@@ -1712,9 +1719,9 @@ static void drag(Browser *browser, const PanelInput *input)
+     int32_t before = node_index(&tree, (uint32_t)input->delta);
+     if (split < 0 || before < 0 || tree.nodes[before].parent != input->panel || !is_split(tree.nodes[split].kind))
+         return;
+-    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    int area_flags = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
+     int32_t after = tree.nodes[before].next_sibling;
+-    while (after >= 0 && (is_hidden(&tree.nodes[after], console_open)))
++    while (after >= 0 && (is_hidden(&tree.nodes[after], area_flags)))
+         after = tree.nodes[after].next_sibling;
+     if (after < 0)
+         return;
+diff --git a/src/c/panels.h b/src/c/panels.h
+index 5cc11ac..6983092 100644
+--- a/src/c/panels.h
++++ b/src/c/panels.h
+@@ -269,7 +269,7 @@ typedef struct PanelTree {
+ // left out, and a tree that places no page or no toolbar is replaced by the shipped one, so a
+ // bad hand edit can never hide the page or the URL field (the one way to fix the file from
+ // inside).
+-void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree);
++void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int area_flags, PanelTree *tree);
+ 
+ // A node's size as the config line writes it ("0.3", "40px", "0.4,140px"), for panel.add and
+ // panel.close when they rewrite a line in place.
+diff --git a/src/c/platform.h b/src/c/platform.h
+index bc0ecfd..12e9b3b 100644
+--- a/src/c/platform.h
++++ b/src/c/platform.h
+@@ -137,6 +137,9 @@ typedef struct PlatformChrome {
+     int can_go_forward;
+     int search_engine;             // SEARCH_* (url.h)
+     const char *search_template;   // the custom engine's URL with %s, or ""
++    // #107: android.chrome is core: the phone draws the chrome from Platform.panels (chrome.c)
++    // instead of its own views. Desktop skins always do and ignore it.
++    int chrome_panels;
+ } PlatformChrome;
+ 
+ // The focused text field, for the platform's text input (IME, composition, autocorrect stay
+diff --git a/src/java/dev/meliksah/browser/Browser.java b/src/java/dev/meliksah/browser/Browser.java
+index 7c4fb92..563c9db 100644
+--- a/src/java/dev/meliksah/browser/Browser.java
++++ b/src/java/dev/meliksah/browser/Browser.java
+@@ -77,6 +77,10 @@ final class Browser {
+         default void command(String name, String argument) {
+         }
+ 
++        // #107: the core laid the page and the chrome out again (android.chrome core). Core thread.
++        default void panels() {
++        }
++
+         // Media (#91; the phone's decoders are media_android.c). A <video>'s surface: something
+         // a decoder can render into (an android.view.Surface over a SurfaceTexture the skin
+         // keeps and shows), or null when the skin has none (then frames come as videoPixels).
+@@ -189,8 +193,63 @@ final class Browser {
+         boolean canGoForward;
+         int searchEngine;
+         String searchTemplate;
++        // #107: android.chrome is core: the skin draws the core's chrome (chromeBuild) instead of
++        // its own views.
++        boolean chromePanels;
++    }
++
++    // #107: what a touch, Enter, back or a skin command on the core-drawn chrome asks the skin to
++    // do (chrome_phone.h ChromeAction; jni_browser.c packs it).
++    static final class ChromeAction {
++        static final int NONE = 0;
++        static final int REDRAW = 1;
++        static final int COMMAND = 2;
++        static final int EDIT = 3;
++        static final int AREA = 4;
++        static final int PANEL = 5;
++        static final int CONSOLE_LINE = 6;
++        static final int BACKGROUND = 7;
++        static final int SEARCH_ENGINES = 8;
++
++        int kind;
++        int keyboard;  // 1 show the soft keyboard, -1 hide it, 0 leave it
++        int panel;
++        int panelKind;
++        float x;
++        float y;
++        int delta;
++        String command = "";
++        String argument = "";
++
++        static ChromeAction parse(byte[] packed) {
++            ChromeAction action = new ChromeAction();
++            if (packed == null) {
++                return action;
++            }
++            ByteBuffer buffer = ByteBuffer.wrap(packed);
++            action.kind = buffer.getInt();
++            action.keyboard = buffer.getInt();
++            action.panel = buffer.getInt();
++            action.panelKind = buffer.getInt();
++            action.x = buffer.getFloat();
++            action.y = buffer.getFloat();
++            action.delta = buffer.getInt();
++            action.command = readText(buffer);
++            action.argument = readText(buffer);
++            return action;
++        }
+     }
+ 
++    // The touch kinds chromeTouch takes (chrome_phone.h ChromeTouchKind).
++    static final int TOUCH_TAP = 1;
++    static final int TOUCH_LONG_PRESS = 2;
++    static final int TOUCH_SWIPE = 3;
++    static final int TOUCH_DRAG = 4;
++
++    // browser_post_panel_area's flags (browser.h PANEL_AREA_*).
++    static final int PANEL_AREA_CONSOLE = 1;
++    static final int PANEL_AREA_NO_TABS = 2;
++
+     static final class Field {
+         int tab;
+         int hint;
+@@ -520,6 +579,17 @@ final class Browser {
+         posted(postConsoleLine(handle, utf8(text)));
+     }
+ 
++    // #107: the window the core lays the phone's chrome and the page out in (CSS px), with
++    // PANEL_AREA_* flags. A 0 x 0 area hands the page the whole view again (android.chrome native).
++    void panelArea(float width, float height, int flags) {
++        posted(postPanelArea(handle, width, height, flags));
++    }
++
++    // A click (1), wheel (2), close (3) or focus (4) in panel (browser_post_panel_input).
++    void panelInput(int panel, int kind, float x, float y, int delta) {
++        posted(postPanelInput(handle, panel, kind, x, y, delta));
++    }
++
+     // ---- core-thread queries for tools (they hop to the core thread themselves) ----------------
+ 
+     static final class Result {
+@@ -695,6 +765,7 @@ final class Browser {
+         chrome.canGoForward = buffer.get() != 0;
+         chrome.searchEngine = buffer.getInt();
+         chrome.searchTemplate = readText(buffer);
++        chrome.chromePanels = buffer.hasRemaining() && buffer.get() != 0;
+         skin.chrome(chrome);
+     }
+ 
+@@ -746,6 +817,13 @@ final class Browser {
+         skin.select(select);
+     }
+ 
++    // #107: the core placed the page and the chrome again (Platform.panels); jni_browser.c kept
++    // the rects and lists for chromeBuild. Core thread.
++    void panels() {
++        transitions.incrementAndGet();
++        skin.panels();
++    }
++
+     void skinCommand(byte[] name, byte[] argument) {
+         transitions.incrementAndGet();
+         skin.command(new String(name, StandardCharsets.UTF_8), new String(argument, StandardCharsets.UTF_8));
+@@ -972,6 +1050,10 @@ final class Browser {
+ 
+     private static native boolean postViewport(long handle, float width, float height, float scrollX, float scrollY, float density);
+ 
++    private static native boolean postPanelArea(long handle, float width, float height, int flags);
++
++    private static native boolean postPanelInput(long handle, int panel, int kind, float x, float y, int delta);
++
+     private static native boolean postTap(long handle, float x, float y, byte[] nearbyHref);
+ 
+     private static native boolean postNavigate(long handle, byte[] url);
+@@ -1004,4 +1086,40 @@ final class Browser {
+     private static native byte[] text(long handle, int what, int tab);
+ 
+     private static native long[] counters(long handle);
++
++    // ---- #107: the phone's core-drawn chrome (UI thread; jni_browser.c, chrome_phone.h) ----------------
++
++    // The chrome's display list for a window of width x height CSS px; keyboard[0] gets 1 when the
++    // core moved the keyboard into the URL field or the console, -1 when out of one.
++    static native byte[] chromeBuild(float width, float height, int[] keyboard);
++
++    // The page's rect in the window, CSS px: x, y, width, height.
++    static native float[] chromePage();
++
++    // The panels' rects and lists (null: none): i32 count, per panel i32 id, 4 x f32 rect, i32
++    // length, the list.
++    static native byte[] chromePanels();
++
++    static native int chromeAreaFlags();
++
++    // Who a finger that went down at (x, y) CSS px belongs to: 0 the page, 1 the chrome, 2 a panel.
++    static native int chromeOwner(float x, float y);
++
++    static native byte[] chromeTouch(int kind, float x, float y, float dx, float dy);
++
++    // 1 when an editor gave up the keyboard to the page.
++    static native int chromePageTapped();
++
++    // The skin's text field's UTF-8 text, selection and composing region (byte offsets).
++    static native void chromeMirror(byte[] text, int selectionStart, int selectionEnd, int compositionStart, int compositionEnd);
++
++    // The focused editor (i32 which: 1 URL field, 2 console input; i32 selection start, end in
++    // bytes; then UTF-8 text) or null.
++    static native byte[] chromeEditor();
++
++    static native byte[] chromeEnter();
++
++    static native byte[] chromeBack();
++
++    static native byte[] chromeSkinCommand(byte[] name, byte[] argument);
+ }
+diff --git a/src/java/dev/meliksah/browser/MainActivity.java b/src/java/dev/meliksah/browser/MainActivity.java
+index 089ca5d..4814771 100644
+--- a/src/java/dev/meliksah/browser/MainActivity.java
++++ b/src/java/dev/meliksah/browser/MainActivity.java
+@@ -36,6 +36,7 @@ import android.window.OnBackInvokedDispatcher;
+ 
+ import java.io.File;
+ import java.io.IOException;
++import java.nio.charset.StandardCharsets;
+ import java.text.SimpleDateFormat;
+ import java.util.ArrayList;
+ import java.util.Date;
+@@ -54,6 +55,11 @@ import java.util.concurrent.Executors;
+ // count that opens the tab strip, the console toggle). Swipes on the bottom bar: up focuses the
+ // URL field, left/right switch tabs. Long-press back goes forward.
+ //
++// #107: with android.chrome core the same bar is drawn by the core (chrome.c's phone toolbar,
++// placed by config_shipped_phone's layout lines) inside PageView, and these views are hidden.
++// The touches on it are classified here and decided in C (chrome_phone.c); the URL field and the
++// console input type through chromeMirror, an EditText the IME talks to, as page fields do.
++//
+ // Threads: the UI thread owns the views and everything below marked "UI". Skin callbacks come
+ // on the core thread and hop to the UI thread; decodeImage comes on the core's decode worker.
+ //
+@@ -101,6 +107,11 @@ public final class MainActivity extends Activity {
+     private boolean mirrorUpdating;
+     private OnBackInvokedCallback backCallback;
+     private boolean viewportUpdatePending;
++    // #107: the IME's side of the core-drawn URL field and console input (UI). Its text, selection
++    // and composition go to the core's editor (Browser.chromeMirror) on every change.
++    private FieldMirror chromeMirror;
++    private boolean chromeMirrorUpdating;
++    private boolean coreChrome;
+ 
+     // ---- what the core showed, kept for whichever Activity is attached ---------------------------
+ 
+@@ -208,6 +219,17 @@ public final class MainActivity extends Activity {
+             });
+         }
+ 
++        // #107: the core placed the page and the chrome again.
++        @Override
++        public void panels() {
++            ui.post(() -> {
++                MainActivity shown = activity;
++                if (shown != null && shown.coreChrome) {
++                    shown.refreshChrome();
++                }
++            });
++        }
++
+         // Core thread: the Bitmap is made here from C's pixels (C drops its copy after this).
+         @Override
+         public void imageReady(int tab, int index, byte[] rgba, int width, int height, long handle) {
+@@ -726,11 +748,15 @@ public final class MainActivity extends Activity {
+         pageView.setShrinkListener(this::revealFocusedField);
+         pageView.setScrollListener(this::onPageMoved);
+         pageView.setVideos(SHELL.videos);
++        pageView.setChromeListener(packed -> applyChromeAction(Browser.ChromeAction.parse(packed)));
++        pageView.setSizeListener(this::postPanelArea);
+         fieldMirror = buildFieldMirror();
++        chromeMirror = buildChromeMirror();
+         // The mirror sits under the page, 1 px and transparent: it must be a real, attached,
+         // focusable view for the IME to talk to, but the page draws the field the user sees.
+         FrameLayout pageFrame = new FrameLayout(this);
+         pageFrame.addView(fieldMirror, new FrameLayout.LayoutParams(1, 1));
++        pageFrame.addView(chromeMirror, new FrameLayout.LayoutParams(1, 1));
+         // No background and GONE until a video is placed: under an opaque page it would only be
+         // one more full-screen fill per frame.
+         videoLayer = new FrameLayout(this);
+@@ -984,9 +1010,10 @@ public final class MainActivity extends Activity {
+                 params.height = height;
+                 video.view.setLayoutParams(params);
+             }
+-            // Fixed layers undo the vertical scroll only, as PageView draws them.
+-            video.view.setTranslationX(left - scrollX);
+-            video.view.setTranslationY(list.videoFixed[ordinal] ? top : top - scrollY);
++            // Fixed layers undo the vertical scroll only, as PageView draws them. The page's rect
++            // starts inside the view when the core draws the chrome (#107).
++            video.view.setTranslationX(pageView.pageLeft() + left - scrollX);
++            video.view.setTranslationY(pageView.pageTop() + (list.videoFixed[ordinal] ? top : top - scrollY));
+             video.view.setVisibility(View.VISIBLE);
+             video.viewed = video.view.isAttachedToWindow();
+             any = true;
+@@ -1028,6 +1055,13 @@ public final class MainActivity extends Activity {
+         if (chrome == null) {
+             return;
+         }
++        if (chrome.chromePanels != coreChrome) {
++            setCoreChrome(chrome.chromePanels);
++        }
++        if (coreChrome) {
++            refreshChrome();
++            return;
++        }
+         renderTabStrip(chrome);
+         showAddress();
+         boolean shown = !chrome.status.isEmpty();
+@@ -1043,6 +1077,10 @@ public final class MainActivity extends Activity {
+     }
+ 
+     private void showConsole() {
++        if (coreChrome) {
++            refreshChrome();  // the text is the core's copy (jni_browser.c); the chrome draws it
++            return;
++        }
+         consoleView.setText(SHELL.console);
+         consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+     }
+@@ -1146,6 +1184,11 @@ public final class MainActivity extends Activity {
+ 
+     // A command row the core handed back for this skin to carry out (Shell.command). UI.
+     private void runSkinCommand(String name, String argument) {
++        if (coreChrome && !name.equals(Browser.Commands.LOG_EXPORT)) {
++            applyChromeAction(Browser.ChromeAction.parse(
++                    Browser.chromeSkinCommand(name.getBytes(StandardCharsets.UTF_8), argument.getBytes(StandardCharsets.UTF_8))));
++            return;
++        }
+         switch (name) {
+             case Browser.Commands.URL_FOCUS:
+                 urlField.requestFocus();
+@@ -1182,14 +1225,18 @@ public final class MainActivity extends Activity {
+         Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
+             viewportUpdatePending = false;
+             float density = pageView.density();
+-            if (pageView.getWidth() <= 0 || density <= 0) {
++            if (pageView.pageWidthPixels() <= 0 || density <= 0) {
+                 return;
+             }
+-            browser.viewport(pageView.getWidth() / density, pageView.getHeight() / density, pageView.scrollCssXExact(), pageView.scrollCssYExact(), density);
++            browser.viewport(pageView.pageWidthDensity(), pageView.pageHeightDensity(), pageView.scrollCssXExact(), pageView.scrollCssYExact(), density);
+         });
+     }
+ 
+     private void onPageTapped(float pageX, float pageY, String nearbyHref) {
++        if (coreChrome && Browser.chromePageTapped() == 1) {
++            leaveChromeMirror();
++            refreshChrome();
++        }
+         if (urlField.hasFocus()) {
+             urlField.clearFocus();
+             hideKeyboard(urlField);
+@@ -1217,6 +1264,10 @@ public final class MainActivity extends Activity {
+     }
+ 
+     private void goBack() {
++        if (coreChrome) {
++            applyChromeAction(Browser.ChromeAction.parse(Browser.chromeBack()));
++            return;
++        }
+         Browser.Chrome chrome = SHELL.chrome;
+         if (chrome == null || !chrome.canGoBack) {
+             // Nothing to go back to in this tab: leave the app but keep it (and its tabs) alive,
+@@ -1252,6 +1303,205 @@ public final class MainActivity extends Activity {
+ 
+     // ---- forms (UI) --------------------------------------------------------------------------------------
+ 
++    // ---- #107: the core-drawn chrome (UI) -----------------------------------------------------------
++
++    // android.chrome changed: the skin's own views give way to the core's chrome, or come back.
++    private void setCoreChrome(boolean on) {
++        coreChrome = on;
++        int hidden = on ? View.GONE : View.VISIBLE;
++        bottomBar.setVisibility(hidden);
++        loadBar.setVisibility(on ? View.GONE : View.INVISIBLE);
++        statusLine.setVisibility(View.GONE);
++        paletteScroll.setVisibility(View.GONE);
++        tabStripScroll.setVisibility(View.GONE);
++        if (consolePanel.getVisibility() == View.VISIBLE) {
++            togglePanel(consolePanel);
++        }
++        if (urlField.hasFocus()) {
++            hideKeyboard(urlField);
++            urlField.clearFocus();
++        }
++        if (!on) {
++            leaveChromeMirror();
++        }
++        pageView.setCoreChrome(on);
++        if (on) {
++            postPanelArea();
++        } else {
++            browser.panelArea(0, 0, 0);
++            onPageMoved();
++        }
++    }
++
++    // The window the core lays the chrome and the page out in: the whole page view, with the
++    // console's and the tab strip's room as the chrome has them now.
++    private void postPanelArea() {
++        if (!coreChrome || browser == null || pageView.getWidth() <= 0) {
++            return;
++        }
++        float density = pageView.density();
++        int flags = Browser.chromeAreaFlags();
++        browser.consoleOpen((flags & Browser.PANEL_AREA_CONSOLE) != 0);
++        browser.panelArea(pageView.getWidth() / density, pageView.getHeight() / density, flags);
++        refreshChrome();
++    }
++
++    // Rebuilds the chrome's picture from what the core showed and the editors' state, and places
++    // the page where the core put it.
++    void refreshChrome() {
++        if (!coreChrome || pageView.getWidth() <= 0) {
++            return;
++        }
++        float density = pageView.density();
++        int[] keyboard = new int[1];
++        byte[] bytes = Browser.chromeBuild(pageView.getWidth() / density, pageView.getHeight() / density, keyboard);
++        DisplayList list;
++        try {
++            list = bytes != null ? DisplayList.parse(bytes) : DisplayList.EMPTY;
++        } catch (IllegalArgumentException malformed) {
++            list = DisplayList.EMPTY;
++        }
++        pageView.setChrome(list, Browser.chromePage(), Browser.chromePanels());
++        if (keyboard[0] == 1) {
++            loadChromeMirror();
++        } else if (keyboard[0] == -1) {
++            leaveChromeMirror();
++        }
++    }
++
++    private void applyChromeAction(Browser.ChromeAction action) {
++        switch (action.kind) {
++            case Browser.ChromeAction.COMMAND:
++                browser.command(action.command, action.argument);
++                break;
++            case Browser.ChromeAction.AREA:
++                postPanelArea();
++                break;
++            case Browser.ChromeAction.PANEL:
++                browser.panelInput(action.panel, action.panelKind, action.x, action.y, action.delta);
++                break;
++            case Browser.ChromeAction.CONSOLE_LINE:
++                browser.consoleLine(action.argument);
++                break;
++            case Browser.ChromeAction.BACKGROUND:
++                // Nothing to go back to in this tab: leave the app but keep it alive (goBack's rule).
++                moveTaskToBack(true);
++                break;
++            case Browser.ChromeAction.SEARCH_ENGINES:
++                showSearchEngineMenu();
++                break;
++            default:
++                break;
++        }
++        if (action.keyboard == -1) {
++            leaveChromeMirror();
++        }
++        if (action.kind == Browser.ChromeAction.EDIT || action.kind == Browser.ChromeAction.CONSOLE_LINE || action.keyboard == 1) {
++            loadChromeMirror();
++        }
++        refreshChrome();
++    }
++
++    private FieldMirror buildChromeMirror() {
++        FieldMirror mirror = new FieldMirror(this);
++        mirror.setAlpha(0f);
++        mirror.setBackground(null);
++        mirror.setCursorVisible(false);
++        mirror.setSingleLine(true);
++        mirror.addTextChangedListener(new TextWatcher() {
++            @Override
++            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
++            }
++
++            @Override
++            public void onTextChanged(CharSequence text, int start, int before, int count) {
++            }
++
++            @Override
++            public void afterTextChanged(Editable text) {
++                sendChromeMirror();
++            }
++        });
++        mirror.selectionListener = this::sendChromeMirror;
++        mirror.setOnEditorActionListener((view, actionId, event) -> {
++            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
++            if (actionId != EditorInfo.IME_NULL || enterKey) {
++                applyChromeAction(Browser.ChromeAction.parse(Browser.chromeEnter()));
++                return true;
++            }
++            return false;
++        });
++        return mirror;
++    }
++
++    // UTF-8 bytes of text before UTF-16 index (the core's editors count bytes).
++    private static int utf8Offset(String text, int index) {
++        int clamped = Math.max(0, Math.min(index, text.length()));
++        return text.substring(0, clamped).getBytes(StandardCharsets.UTF_8).length;
++    }
++
++    // The IME changed the mirror (typing, composition, a selection): its whole state to the core.
++    private void sendChromeMirror() {
++        if (chromeMirrorUpdating || !chromeMirror.hasFocus() || !coreChrome) {
++            return;
++        }
++        Editable editable = chromeMirror.getText();
++        String text = editable.toString();
++        int compositionStart = BaseInputConnection.getComposingSpanStart(editable);
++        int compositionEnd = BaseInputConnection.getComposingSpanEnd(editable);
++        if (compositionStart < 0 || compositionEnd < 0) {
++            compositionStart = 0;
++            compositionEnd = 0;
++        }
++        Browser.chromeMirror(text.getBytes(StandardCharsets.UTF_8), utf8Offset(text, chromeMirror.getSelectionStart()),
++                utf8Offset(text, chromeMirror.getSelectionEnd()), utf8Offset(text, compositionStart), utf8Offset(text, compositionEnd));
++        refreshChrome();
++    }
++
++    // An editor of the core's took the keyboard: the mirror loads its text and selection and the
++    // IME comes up on it.
++    private void loadChromeMirror() {
++        byte[] packed = Browser.chromeEditor();
++        if (packed == null || packed.length < 12) {
++            return;
++        }
++        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(packed);
++        int which = buffer.getInt();
++        int selectionStart = buffer.getInt();
++        int selectionEnd = buffer.getInt();
++        String text = new String(packed, 12, packed.length - 12, StandardCharsets.UTF_8);
++        // Byte offsets back to UTF-16 units.
++        int start = new String(packed, 12, Math.min(selectionStart, packed.length - 12), StandardCharsets.UTF_8).length();
++        int end = new String(packed, 12, Math.min(selectionEnd, packed.length - 12), StandardCharsets.UTF_8).length();
++        chromeMirrorUpdating = true;
++        if (which == 1) {
++            chromeMirror.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++            chromeMirror.setImeOptions(EditorInfo.IME_ACTION_GO);
++        } else {
++            chromeMirror.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
++            chromeMirror.setImeOptions(EditorInfo.IME_ACTION_DONE);
++        }
++        chromeMirror.setText(text);
++        chromeMirror.setSelection(Math.min(start, text.length()), Math.min(end, text.length()));
++        chromeMirrorUpdating = false;
++        if (fieldMirror.hasFocus()) {
++            fieldMirror.clearFocus();
++        }
++        chromeMirror.requestFocus();
++        InputMethodManager manager = getSystemService(InputMethodManager.class);
++        if (manager != null) {
++            manager.restartInput(chromeMirror);
++        }
++        showKeyboard(chromeMirror);
++    }
++
++    private void leaveChromeMirror() {
++        if (chromeMirror != null && chromeMirror.hasFocus()) {
++            hideKeyboard(chromeMirror);
++            chromeMirror.clearFocus();
++        }
++    }
++
+     // An EditText that also reports caret moves (TextWatcher only sees text changes).
+     static final class FieldMirror extends EditText {
+         Runnable selectionListener;
+diff --git a/src/java/dev/meliksah/browser/PageView.java b/src/java/dev/meliksah/browser/PageView.java
+index d46522a..a16eedd 100644
+--- a/src/java/dev/meliksah/browser/PageView.java
++++ b/src/java/dev/meliksah/browser/PageView.java
+@@ -53,6 +53,42 @@ final class PageView extends View {
+     private boolean overlayVideos;
+     private final float[] videoBox = new float[4];
+     private final Paint clearPaint = new Paint();
++    // #107, android.chrome core: the core draws the chrome and places the page. The page is drawn
++    // in pageLeft..pageRight x pageTop..pageBottom (device px of this view) and every page metric
++    // below (scroll range, layout width, height) is that rect's, not the view's; the chrome's
++    // list and the panels' lists are drawn over the rest at density. Native mode: the rect is the
++    // whole view and nothing else changes.
++    interface ChromeListener {
++        // A touch on the chrome or a panel was classified: what the core said to do (packed ChromeAction).
++        void onChromeAction(byte[] action);
++    }
++
++    private boolean coreChrome;
++    private int pageLeft;
++    private int pageTop;
++    private int pageRight;
++    private int pageBottom;
++    private DisplayList chromeList = DisplayList.EMPTY;
++    private DisplayList[] panelLists = new DisplayList[0];
++    private float[] panelRects = new float[0];
++    private ChromeListener chromeListener;
++    // The chrome's touch in progress (UI): who it belongs to (chromeOwner at the down), where it
++    // went down and was last, CSS px, and whether it moved past the slop or fired a long press.
++    private int touchOwner = -1;
++    private float downX;
++    private float downY;
++    private float lastX;
++    private float lastY;
++    private boolean touchMoved;
++    private boolean longPressFired;
++    private final int touchSlop;
++    private final Runnable longPress = () -> {
++        longPressFired = true;
++        dispatchChromeTouch(Browser.TOUCH_LONG_PRESS, downX, downY, 0, 0);
++    };
++    // The scale the list being drawn uses (snap rounds to its device pixels): the page's scale, or
++    // density for the chrome and the panels.
++    private float drawScale;
+     // Reported to the owner when the width changes, so it can ask C for a new layout.
+     private Runnable widthListener;
+     private Runnable shrinkListener;
+@@ -98,6 +134,7 @@ final class PageView extends View {
+         setVerticalScrollBarEnabled(true);
+         clearPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+         scroller = new OverScroller(context);
++        touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+             @Override
+             public boolean onDown(MotionEvent event) {
+@@ -174,7 +211,107 @@ final class PageView extends View {
+     }
+ 
+     float heightCss() {
+-        return getHeight() / scale;
++        return pageHeightPixels() / scale;
++    }
++
++    // The page's rect in this view, device px: the whole view unless the core places it (#107).
++    int pageWidthPixels() {
++        return coreChrome ? pageRight - pageLeft : getWidth();
++    }
++
++    int pageHeightPixels() {
++        return coreChrome ? pageBottom - pageTop : getHeight();
++    }
++
++    // The page's size in CSS px at density (no zoom): what the viewport is.
++    float pageWidthDensity() {
++        return pageWidthPixels() / density;
++    }
++
++    float pageHeightDensity() {
++        return pageHeightPixels() / density;
++    }
++
++    boolean coreChrome() {
++        return coreChrome;
++    }
++
++    // Where the page's rect starts in this view, device px (videos are placed under it).
++    int pageLeft() {
++        return pageLeft;
++    }
++
++    int pageTop() {
++        return pageTop;
++    }
++
++    void setChromeListener(ChromeListener listener) {
++        chromeListener = listener;
++    }
++
++    // #107: the core draws the chrome (on) or the skin's views do (off). Off puts the page back
++    // over the whole view.
++    void setCoreChrome(boolean on) {
++        if (on == coreChrome) {
++            return;
++        }
++        coreChrome = on;
++        setVerticalScrollBarEnabled(!on);
++        if (!on) {
++            chromeList = DisplayList.EMPTY;
++            panelLists = new DisplayList[0];
++            panelRects = new float[0];
++        }
++        setPageRect(0, 0, getWidth(), getHeight());
++    }
++
++    // The chrome as the core last built it (Browser.chromeBuild), the page's rect (CSS px at
++    // density) and the panels (Browser.chromePanels' packing). UI.
++    void setChrome(DisplayList list, float[] page, byte[] panels) {
++        chromeList = list != null ? list : DisplayList.EMPTY;
++        if (panels == null) {
++            panelLists = new DisplayList[0];
++            panelRects = new float[0];
++        } else {
++            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(panels);
++            int count = buffer.getInt();
++            DisplayList[] lists = new DisplayList[count];
++            float[] rects = new float[count * 4];
++            for (int index = 0; index < count; index++) {
++                buffer.getInt();  // the panel's id: chromeTouch finds panels by position
++                for (int side = 0; side < 4; side++) {
++                    rects[index * 4 + side] = buffer.getFloat();
++                }
++                int length = buffer.getInt();
++                byte[] bytes = new byte[length];
++                buffer.get(bytes);
++                DisplayList parsed;
++                try {
++                    parsed = DisplayList.parse(bytes);
++                } catch (IllegalArgumentException malformed) {
++                    parsed = DisplayList.EMPTY;
++                }
++                lists[index] = parsed;
++            }
++            panelLists = lists;
++            panelRects = rects;
++        }
++        if (page != null && page.length == 4) {
++            setPageRect(Math.round(page[0] * density), Math.round(page[1] * density), Math.round((page[0] + page[2]) * density),
++                    Math.round((page[1] + page[3]) * density));
++        }
++        invalidate();
++    }
++
++    // The page moved or changed size inside the view: the same reactions as a view size change.
++    private void setPageRect(int left, int top, int right, int bottom) {
++        int oldWidth = pageWidthPixels();
++        int oldHeight = pageHeightPixels();
++        pageLeft = left;
++        pageTop = top;
++        pageRight = Math.max(left, right);
++        pageBottom = Math.max(top, bottom);
++        pageChanged(pageWidthPixels(), pageHeightPixels(), oldWidth, oldHeight);
+     }
+ 
+     float density() {
+@@ -199,8 +336,9 @@ final class PageView extends View {
+         int topPixels = Math.round(top * scale) - margin;
+         int bottomPixels = Math.round(bottom * scale) + margin;
+         int y = getScrollY();
+-        if (bottomPixels > y + getHeight()) {
+-            y = bottomPixels - getHeight();
++        int height = pageHeightPixels();
++        if (bottomPixels > y + height) {
++            y = bottomPixels - height;
+         }
+         if (topPixels < y) {
+             y = topPixels;
+@@ -219,7 +357,7 @@ final class PageView extends View {
+     }
+ 
+     private void updateScale() {
+-        float viewCss = getWidth() / density;
++        float viewCss = pageWidthPixels() / density;
+         scale = pageWidth > viewCss && viewCss > 0 ? density * viewCss / pageWidth : density;
+     }
+ 
+@@ -229,7 +367,7 @@ final class PageView extends View {
+ 
+     // Width in CSS px that layout should use, or 0 before the first measure.
+     float layoutWidth() {
+-        return getWidth() / scale;
++        return pageWidthPixels() / scale;
+     }
+ 
+     static final int KEEP_SCROLL = -1;
+@@ -259,11 +397,11 @@ final class PageView extends View {
+     }
+ 
+     private int maximumScrollX() {
+-        return Math.max(0, Math.round(list.contentWidth * scale) - getWidth());
++        return Math.max(0, Math.round(list.contentWidth * scale) - pageWidthPixels());
+     }
+ 
+     private int maximumScrollY() {
+-        return Math.max(0, Math.round(list.contentHeight * scale) - getHeight());
++        return Math.max(0, Math.round(list.contentHeight * scale) - pageHeightPixels());
+     }
+ 
+     @Override
+@@ -281,7 +419,7 @@ final class PageView extends View {
+ 
+     @Override
+     protected int computeVerticalScrollRange() {
+-        return Math.max(getHeight(), Math.round(list.contentHeight * scale));
++        return Math.max(pageHeightPixels(), Math.round(list.contentHeight * scale));
+     }
+ 
+     @Override
+@@ -291,12 +429,87 @@ final class PageView extends View {
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
+-        return gestures.onTouchEvent(event) || super.onTouchEvent(event);
++        if (!coreChrome) {
++            return gestures.onTouchEvent(event) || super.onTouchEvent(event);
++        }
++        float x = event.getX() / density;
++        float y = event.getY() / density;
++        int action = event.getActionMasked();
++        if (action == MotionEvent.ACTION_DOWN) {
++            touchOwner = Browser.chromeOwner(x, y);
++            downX = x;
++            downY = y;
++            lastX = x;
++            lastY = y;
++            touchMoved = false;
++            longPressFired = false;
++            if (touchOwner != 0) {
++                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
++            }
++        }
++        if (touchOwner == 0) {
++            // The page's own scrolling and taps, in the page rect's coordinates.
++            event.offsetLocation(-pageLeft, -pageTop);
++            boolean handled = gestures.onTouchEvent(event);
++            event.offsetLocation(pageLeft, pageTop);
++            return handled || super.onTouchEvent(event);
++        }
++        if (action == MotionEvent.ACTION_MOVE) {
++            if (!touchMoved && (Math.abs(x - downX) * density > touchSlop || Math.abs(y - downY) * density > touchSlop)) {
++                touchMoved = true;
++                removeCallbacks(longPress);
++            }
++            if (touchMoved && touchOwner == 2) {
++                dispatchChromeTouch(Browser.TOUCH_DRAG, x, y, x - lastX, y - lastY);
++            }
++            lastX = x;
++            lastY = y;
++        } else if (action == MotionEvent.ACTION_UP) {
++            removeCallbacks(longPress);
++            if (!longPressFired) {
++                if (!touchMoved) {
++                    dispatchChromeTouch(Browser.TOUCH_TAP, x, y, 0, 0);
++                } else if (touchOwner == 1) {
++                    dispatchChromeTouch(Browser.TOUCH_SWIPE, downX, downY, x - downX, y - downY);
++                }
++            }
++            touchOwner = -1;
++        } else if (action == MotionEvent.ACTION_CANCEL) {
++            removeCallbacks(longPress);
++            touchOwner = -1;
++        }
++        return true;
++    }
++
++    private void dispatchChromeTouch(int kind, float x, float y, float dx, float dy) {
++        byte[] packed = Browser.chromeTouch(kind, x, y, dx, dy);
++        if (chromeListener != null) {
++            chromeListener.onChromeAction(packed);
++        }
+     }
+ 
+     @Override
+     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+         super.onSizeChanged(width, height, oldWidth, oldHeight);
++        if (coreChrome) {
++            // The core places the page in the new window (the owner posts the area from its size
++            // listener); the page's reactions wait for that rect.
++            if (sizeListener != null) {
++                sizeListener.run();
++            }
++            return;
++        }
++        pageChanged(width, height, oldWidth, oldHeight);
++    }
++
++    // The core chrome's owner reposts the panel area when the view's size changes (#107).
++    private Runnable sizeListener;
++
++    void setSizeListener(Runnable listener) {
++        sizeListener = listener;
++    }
++
++    private void pageChanged(int width, int height, int oldWidth, int oldHeight) {
+         updateScale();
+         if (width != oldWidth && widthListener != null) {
+             widthListener.run();
+@@ -317,17 +530,47 @@ final class PageView extends View {
+     // fill edge at y=51.2 would blend a row half-and-half, and two boxes that meet at a
+     // fraction would show a seam. Layout stays fractional; only painting rounds.
+     private float snap(float value) {
+-        return Math.round(value * scale) / scale;
++        return Math.round(value * drawScale) / drawScale;
+     }
+ 
+     @Override
+     protected void onDraw(Canvas canvas) {
+-        DisplayList current = list;
+-        // View.draw has already translated by the scroll offset; only draw what shows.
+-        float scrolledTop = getScrollY() / scale;
+-        float viewHeight = getHeight() / scale;
++        if (!coreChrome) {
++            drawList(canvas, list, scale, getScrollY() / scale, getHeight() / scale);
++            return;
++        }
++        // View.draw translated the canvas by the scroll offset: the page's rect is placed in
++        // scrolled coordinates, the chrome and the panels in the view's own.
++        int scrollX = getScrollX();
++        int scrollY = getScrollY();
++        canvas.save();
++        canvas.clipRect(scrollX + pageLeft, scrollY + pageTop, scrollX + pageRight, scrollY + pageBottom);
++        canvas.translate(pageLeft, pageTop);
++        drawList(canvas, list, scale, scrollY / scale, pageHeightPixels() / scale);
++        canvas.restore();
++        canvas.save();
++        canvas.translate(scrollX, scrollY);
++        for (int index = 0; index < panelLists.length; index++) {
++            float left = panelRects[index * 4] * density;
++            float top = panelRects[index * 4 + 1] * density;
++            float width = panelRects[index * 4 + 2];
++            float height = panelRects[index * 4 + 3];
++            canvas.save();
++            canvas.clipRect(left, top, left + width * density, top + height * density);
++            canvas.translate(left, top);
++            drawList(canvas, panelLists[index], density, 0, height);
++            canvas.restore();
++        }
++        drawList(canvas, chromeList, density, 0, getHeight() / density);
++        canvas.restore();
++    }
++
++    // One display list at listScale (device px per its CSS px), the part from scrolledTop to
++    // scrolledTop + viewHeight (CSS px) only. The page's images and videos are this view's.
++    private void drawList(Canvas canvas, DisplayList current, float listScale, float scrolledTop, float viewHeight) {
++        drawScale = listScale;
+         canvas.save();
+-        canvas.scale(scale, scale);
++        canvas.scale(listScale, listScale);
+         // Inside a fixed layer items are in viewport coordinates: the scroll is undone there,
+         // and culling uses the viewport range. Clips nest with save/restore.
+         boolean fixed = false;
+diff --git a/tests/BrowserTest.java b/tests/BrowserTest.java
+index 45740ca..ea14b6d 100644
+--- a/tests/BrowserTest.java
++++ b/tests/BrowserTest.java
+@@ -83,6 +83,88 @@ public final class BrowserTest {
+ 
+         public void imageDiscard(long handle) {
+         }
++
++        volatile int panels;
++
++        @Override
++        public void panels() {
++            panels++;
++        }
++    }
++
++    static boolean waitFor(java.util.function.BooleanSupplier condition, long timeoutMs) throws InterruptedException {
++        long until = System.currentTimeMillis() + timeoutMs;
++        while (System.currentTimeMillis() < until) {
++            if (condition.getAsBoolean()) {
++                return true;
++            }
++            Thread.sleep(10);
++        }
++        return condition.getAsBoolean();
++    }
++
++    // #107: the phone's core-drawn chrome through the natives MainActivity calls (jni_browser.c's
++    // chrome* over chrome_phone.c), the core answering on this platform as on the phone.
++    static void corePanels(Browser browser, RecordingSkin skin) throws InterruptedException {
++        check(skin.chrome != null && !skin.chrome.chromePanels, "phone_chrome_native_by_default", null);
++        browser.command(Browser.Commands.CONFIG_SET, "global android.chrome core");
++        check(waitFor(() -> skin.chrome != null && skin.chrome.chromePanels, 3000), "phone_chrome_config_reaches_skin", null);
++        int before = skin.panels;
++        browser.panelArea(412, 800, Browser.chromeAreaFlags());
++        check(waitFor(() -> skin.panels > before, 3000), "phone_panels_reach_skin", skin.panels);
++        int[] keyboard = new int[1];
++        DisplayList list = DisplayList.parse(Browser.chromeBuild(412, 800, keyboard));
++        float[] page = Browser.chromePage();
++        check(list.count > 0 && page[1] == 0 && page[3] == 800 - 48, "phone_chrome_built_page_above_bar",
++                list.count + " items, page " + java.util.Arrays.toString(page));
++        check(Browser.chromeOwner(200, 100) == 0 && Browser.chromeOwner(200, 790) == 1, "phone_chrome_owner", null);
++        Browser.ChromeAction action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_TAP, 20, 776, 0, 0));
++        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.BACK), "phone_chrome_back_button",
++                action.kind + " " + action.command);
++        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_LONG_PRESS, 20, 776, 0, 0));
++        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.FORWARD), "phone_chrome_back_long_press",
++                action.kind + " " + action.command);
++        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_SWIPE, 200, 776, 10, -80));
++        byte[] editor = Browser.chromeEditor();
++        String url = skin.chrome.url;
++        String text = editor == null ? "" : new String(editor, 12, editor.length - 12, StandardCharsets.UTF_8);
++        int which = editor == null ? -1 : java.nio.ByteBuffer.wrap(editor).getInt(0);
++        int selectionEnd = editor == null ? -1 : java.nio.ByteBuffer.wrap(editor).getInt(8);
++        check(action.kind == Browser.ChromeAction.EDIT && action.keyboard == 1 && which == 1 && text.equals(url)
++                && selectionEnd == url.getBytes(StandardCharsets.UTF_8).length,
++                "phone_chrome_swipe_up_edits_the_url", action.kind + " '" + text + "'");
++        byte[] typed = "example.org".getBytes(StandardCharsets.UTF_8);
++        Browser.chromeMirror(typed, typed.length, typed.length, 0, 0);
++        action = Browser.ChromeAction.parse(Browser.chromeEnter());
++        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.NAVIGATE) && action.argument.equals("example.org")
++                && action.keyboard == -1, "phone_chrome_enter_navigates", action.command + " " + action.argument);
++        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_TAP, 412 - 26 - 52, 776, 0, 0));
++        check(action.kind == Browser.ChromeAction.AREA && (Browser.chromeAreaFlags() & Browser.PANEL_AREA_NO_TABS) == 0, "phone_chrome_tabs_button",
++                action.kind);
++        int beforeStrip = skin.panels;
++        browser.panelArea(412, 800, Browser.chromeAreaFlags());
++        waitFor(() -> skin.panels > beforeStrip, 3000);
++        Browser.chromeBuild(412, 800, keyboard);
++        page = Browser.chromePage();
++        check(page[3] == 800 - 48 - 40, "phone_chrome_strip_takes_room", java.util.Arrays.toString(page));
++        // Every native MainActivity calls crosses once here (a mismatched JNI signature fails on the
++        // first call, so the phone never has to find one).
++        action = Browser.ChromeAction.parse(Browser.chromeSkinCommand("console.toggle".getBytes(StandardCharsets.UTF_8), new byte[0]));
++        check(action.kind == Browser.ChromeAction.AREA && (Browser.chromeAreaFlags() & Browser.PANEL_AREA_CONSOLE) != 0, "phone_chrome_console_toggle",
++                action.kind);
++        browser.command(Browser.Commands.URL_FOCUS, "");
++        Browser.ChromeAction focused = Browser.ChromeAction.parse(Browser.chromeSkinCommand("url.focus".getBytes(StandardCharsets.UTF_8), new byte[0]));
++        Browser.ChromeAction back = Browser.ChromeAction.parse(Browser.chromeBack());
++        check(focused.kind == Browser.ChromeAction.EDIT && back.kind == Browser.ChromeAction.REDRAW && back.keyboard == -1 && Browser.chromePageTapped() == 0,
++                "phone_chrome_back_key_leaves_the_field", focused.kind + " " + back.kind);
++        browser.command("panel.add", "browser.tabs");
++        check(waitFor(() -> Browser.chromePanels() != null, 3000), "phone_chrome_panel_lists", null);
++        browser.panelInput(1, 2, 10, 40, 1);
++        browser.command("panel.reset", "");
++        check(waitFor(() -> Browser.chromePanels() == null, 3000), "phone_chrome_panel_reset", null);
++        browser.command(Browser.Commands.CONFIG_SET, "global android.chrome native");
++        check(waitFor(() -> skin.chrome != null && !skin.chrome.chromePanels, 3000), "phone_chrome_back_to_native", null);
++        browser.panelArea(0, 0, 0);
+     }
+ 
+     static Browser.Config config(Path js) throws java.io.IOException {
+@@ -362,6 +444,7 @@ public final class BrowserTest {
+             palette = Browser.palette("about:mem");
+             check(palette.mode == Browser.Palette.PAGES && palette.labels.length > 0 && palette.labels[0].equals("about:memory"), "palette_pages_through_jni",
+                     palette.labels.length > 0 ? palette.labels[0] : "(none)");
++            corePanels(browser, skin);
+         } finally {
+             browser.close();
+             server.stop(0);
+diff --git a/tests/measure/load_bench.sh b/tests/measure/load_bench.sh
+index f152aee..dc48286 100755
+--- a/tests/measure/load_bench.sh
++++ b/tests/measure/load_bench.sh
+@@ -39,8 +39,8 @@ A_NAMES="$COMMON jni_bridge"
+ # js_worker (#83), browser_about (#84) and browser_commands (#85) exist from those items on; a
+ # base before them has none to build.
+ # browser_download/download (#134) and sources/table/panels (#104) likewise.
+-for name in $A_NAMES js_worker browser_about browser_commands browser_download download sources table panels config config_shipped media media_mp4 media_webm media_player media_fake; do
+-    case $name in js_worker|browser_about|browser_commands|browser_download|download|sources|table|panels|config|config_shipped|media*) [ -f "$B/m18/src/c/$name.c" ] || continue ;; esac
++for name in $A_NAMES js_worker browser_about browser_commands browser_download download sources table panels chrome chrome_phone config config_shipped media media_mp4 media_webm media_player media_fake; do
++    case $name in js_worker|browser_about|browser_commands|browser_download|download|sources|table|panels|chrome|chrome_phone|config|config_shipped|media*) [ -f "$B/m18/src/c/$name.c" ] || continue ;; esac
+     A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"
+ done
+ timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$B/m18/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+@@ -59,7 +59,7 @@ fi
+ # B: this tree.
+ mkdir -p "$B/b"
+ B_SOURCES=""
+-for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels browser_download download config config_shipped url session page_store file_io text_decode; do
++for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome chrome_phone browser_download download config config_shipped url session page_store file_io text_decode; do
+     B_SOURCES="$B_SOURCES $ROOT/src/c/$name.c"
+ done
+ timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+diff --git a/tests/measure/ua-compare.sh b/tests/measure/ua-compare.sh
+index 6ca4baa..4c528fc 100755
+--- a/tests/measure/ua-compare.sh
++++ b/tests/measure/ua-compare.sh
+@@ -31,7 +31,7 @@ C=$ROOT/src/c
+ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+ CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c"
+ JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c $C/media.c $C/media_mp4.c $C/media_webm.c $C/media_player.c $C/media_fake.c"
+-BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
++BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/chrome.c $C/chrome_phone.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
+ timeout 900 cc -O1 -g -shared -fPIC $DEFINES -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+     "$C/jni_bridge.c" "$C/jni_browser.c" $BROWSER $JS $CORE "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" \
+     -lm -lpthread -o "$BUILD/libbrowser.so"
+diff --git a/tests/run.sh b/tests/run.sh
+index 394fb59..612e536 100755
+--- a/tests/run.sh
++++ b/tests/run.sh
+@@ -34,7 +34,7 @@ for suite in $JS_SUITES; do
+         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
+ done
+ # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
+-BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/sources.c $ROOT/src/c/table.c $ROOT/src/c/panels.c $ROOT/src/c/chrome.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
++BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/sources.c $ROOT/src/c/table.c $ROOT/src/c/panels.c $ROOT/src/c/chrome.c $ROOT/src/c/chrome_phone.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
+     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
+ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
+     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
+diff --git a/tests/test_chrome.c b/tests/test_chrome.c
+index 49389e1..a29b64f 100644
+--- a/tests/test_chrome.c
++++ b/tests/test_chrome.c
+@@ -8,6 +8,7 @@
+ #include "browser.h"
+ #include "check.h"
+ #include "chrome.h"
++#include "chrome_phone.h"
+ #include "config.h"
+ #include "layout.h"
+ #include "panels.h"
+@@ -60,26 +61,26 @@ static uint32_t hits_of_kind(int kind)
+ 
+ // Walks the list as raster.c would: every command's size, to the end. 1 when the header's count
+ // matches the commands found and the walk ends exactly at list_length.
+-static int list_well_formed(void)
++static int list_well_formed_bytes(const char *list, size_t list_length)
+ {
+-    if (view.list_length < 16)
++    if (list_length < 16)
+         return 0;
+     uint32_t magic;
+     uint32_t count;
+-    memcpy(&magic, view.list, 4);
+-    memcpy(&count, view.list + 4, 4);
++    memcpy(&magic, list, 4);
++    memcpy(&count, list + 4, 4);
+     if (magic != DISPLAY_LIST_MAGIC)
+         return 0;
+     size_t at = 16;
+     uint32_t found = 0;
+-    while (at < view.list_length) {
++    while (at < list_length) {
+         uint32_t command;
+-        memcpy(&command, view.list + at, 4);
++        memcpy(&command, list + at, 4);
+         if (command == DISPLAY_RECT) {
+             at += 28;
+         } else if (command == DISPLAY_TEXT) {
+             uint32_t length;
+-            memcpy(&length, view.list + at + 24, 4);
++            memcpy(&length, list + at + 24, 4);
+             at += 28 + ((length + 3) & ~3u);
+         } else if (command == DISPLAY_CLIP_PUSH) {
+             at += 20;
+@@ -90,7 +91,12 @@ static int list_well_formed(void)
+         }
+         found++;
+     }
+-    return at == view.list_length && found == count;
++    return at == list_length && found == count;
++}
++
++static int list_well_formed(void)
++{
++    return list_well_formed_bytes(view.list, view.list_length);
+ }
+ 
+ static void test_editor(void)
+@@ -398,6 +404,286 @@ static void test_panels_pieces(void)
+           "layout_from_panels_copies_all", NULL);
+ }
+ 
++
++// ---- #107: the phone's chrome drawn by the core --------------------------------------------------------
++
++// chrome_phone_layout and config_shipped_phone place the pieces at the same floats, for every
++// room the skin can post (console open or closed, tab strip shown or hidden).
++static void test_phone_layout_is_shipped(void)
++{
++    char error[300];
++    ConfigTree *config = config_tree_parse(config_shipped_phone, strlen(config_shipped_phone), NULL, 0, 1, error, sizeof error);
++    check(config != NULL, "phone_shipped_config_parses", error);
++    if (!config)
++        return;
++    Arena *arena = arena_create(64 * 1024);
++    float sizes[][2] = {{412, 800}, {412, 380}, {360, 640}, {800, 360}, {412, 915.4f}, {393, 787.3f}, {300, 200}, {412, 120}, {50, 20}};
++    uint32_t equal = 0;
++    uint32_t total = 0;
++    char first_difference[300] = "";
++    for (uint32_t size = 0; size < sizeof sizes / sizeof sizes[0]; size++) {
++        for (int flags = 0; flags <= 3; flags++) {
++            arena_reset(arena);
++            PanelTree tree;
++            panel_tree_from_config(config, arena, sizes[size][0], sizes[size][1], flags, &tree);
++            ChromeLayout expected;
++            memset(&expected, 0, sizeof expected);
++            chrome_phone_layout(sizes[size][0], sizes[size][1], flags, &expected);
++            ChromeLayout got;
++            memset(&got, 0, sizeof got);
++            int32_t pieces[4] = {tree.page, tree.tabs, tree.toolbar, tree.console};
++            ChromeRect *rects[4] = {&got.page, &got.tabs, &got.toolbar, &got.console};
++            for (uint32_t piece = 0; piece < 4; piece++) {
++                if (pieces[piece] >= 0)
++                    *rects[piece] = (ChromeRect){tree.nodes[pieces[piece]].x, tree.nodes[pieces[piece]].y, tree.nodes[pieces[piece]].width,
++                                                 tree.nodes[pieces[piece]].height};
++            }
++            total++;
++            if (tree.root >= 0 && !tree.fallback && memcmp(&got, &expected, sizeof got) == 0)
++                equal++;
++            else if (!first_difference[0])
++                snprintf(first_difference, sizeof first_difference,
++                         "%gx%g flags %d: page %g+%g vs %g+%g; console %g+%g vs %g+%g; tabs %g+%g vs %g+%g; toolbar %g+%g vs %g+%g",
++                         (double)sizes[size][0], (double)sizes[size][1], flags, (double)got.page.y, (double)got.page.height,
++                         (double)expected.page.y, (double)expected.page.height, (double)got.console.y, (double)got.console.height,
++                         (double)expected.console.y, (double)expected.console.height, (double)got.tabs.y, (double)got.tabs.height,
++                         (double)expected.tabs.y, (double)expected.tabs.height, (double)got.toolbar.y, (double)got.toolbar.height,
++                         (double)expected.toolbar.y, (double)expected.toolbar.height);
++        }
++    }
++    snprintf(error, sizeof error, "%u of %u equal; %.240s", equal, total, first_difference);
++    check(equal == total, "phone_layout_is_the_phone_shipped_layout", error);
++    // What the owner will see by default: the bar at the bottom edge, 48 px, the page above it.
++    ChromeLayout phone;
++    memset(&phone, 0, sizeof phone);
++    chrome_phone_layout(412, 800, PANEL_AREA_NO_TABS, &phone);
++    check(phone.toolbar.y == 752 && phone.toolbar.height == 48 && phone.page.y == 0 && phone.page.height == 752 && phone.tabs.height == 0 &&
++              phone.console.height == 0,
++          "phone_layout_bar_at_the_bottom", NULL);
++    chrome_phone_layout(412, 800, PANEL_AREA_CONSOLE, &phone);
++    check(phone.tabs.height == 40 && phone.tabs.y + 40 == phone.toolbar.y && phone.console.y + phone.console.height == phone.tabs.y &&
++              phone.console.height >= 140,
++          "phone_layout_strip_and_console_above_the_bar", NULL);
++    arena_destroy(arena);
++    config_tree_release(config);
++}
++
++static ChromePhone phone;
++
++static void phone_reset(uint32_t tabs)
++{
++    chrome_phone_free(&phone);
++    memset(&phone, 0, sizeof phone);
++    phone.shown.tab_count = tabs;
++    for (uint32_t index = 0; index < tabs; index++) {
++        phone.shown.tab_ids[index] = 100 + index;
++        snprintf(phone.shown.tab_labels[index], sizeof phone.shown.tab_labels[index], "Tab %u", index);
++    }
++    strcpy(phone.shown.url, "https://example.com/");
++    strcpy(phone.shown.title, "Example Domain");
++    chrome_phone_build(&phone, 412, 800, &metrics);
++}
++
++static const ChromeHit *phone_hit(int kind)
++{
++    for (uint32_t index = 0; index < phone.view.hit_count; index++) {
++        if (phone.view.hits[index].kind == kind)
++            return &phone.view.hits[index];
++    }
++    return NULL;
++}
++
++static ChromeAction touch_at(ChromeTouchKind kind, float x, float y, float dx, float dy)
++{
++    ChromeTouch touch = {kind, x, y, dx, dy};
++    ChromeAction action;
++    chrome_phone_touch(&phone, &touch, &action);
++    return action;
++}
++
++static ChromeAction tap_hit(int kind)
++{
++    const ChromeHit *hit = phone_hit(kind);
++    if (!hit) {
++        ChromeAction none;
++        memset(&none, 0, sizeof none);
++        return none;
++    }
++    return touch_at(CHROME_TOUCH_TAP, hit->x + hit->width / 2, hit->y + hit->height / 2, 0, 0);
++}
++
++static int is_command(const ChromeAction *action, const char *name, const char *argument)
++{
++    return action->kind == CHROME_ACTION_COMMAND && strcmp(action->command, name) == 0 && action->argument_length == strlen(argument) &&
++           memcmp(action->argument, argument, action->argument_length) == 0;
++}
++
++// Whether the list holds a text item with exactly this text.
++static int list_has_text(const char *list, size_t list_length, const char *text)
++{
++    size_t at = 16;
++    size_t length = strlen(text);
++    while (at + 8 <= list_length) {
++        uint32_t command;
++        memcpy(&command, list + at, 4);
++        if (command == DISPLAY_RECT) {
++            at += 28;
++        } else if (command == DISPLAY_TEXT) {
++            uint32_t text_length;
++            memcpy(&text_length, list + at + 24, 4);
++            if (text_length == length && memcmp(list + at + 28, text, length) == 0)
++                return 1;
++            at += 28 + ((text_length + 3) & ~3u);
++        } else if (command == DISPLAY_CLIP_PUSH) {
++            at += 20;
++        } else {
++            at += 8;
++        }
++    }
++    return 0;
++}
++
++static void test_phone_toolbar(void)
++{
++    phone_reset(3);
++    ChromeRect toolbar = {0, 752, 412, 48};
++    const ChromeHit *back = phone_hit(CHROME_HIT_BACK);
++    const ChromeHit *url = phone_hit(CHROME_HIT_URL);
++    const ChromeHit *tabs = phone_hit(CHROME_HIT_TABS_TOGGLE);
++    const ChromeHit *console = phone_hit(CHROME_HIT_CONSOLE_TOGGLE);
++    int all = back && url && tabs && console;
++    check(all, "phone_toolbar_has_back_url_tabs_console", NULL);
++    if (!all)
++        return;
++    check(back->y == toolbar.y && back->height == toolbar.height && back->width == CHROME_PHONE_BUTTON_WIDTH && back->x < url->x &&
++              url->x + url->width <= tabs->x && tabs->x + tabs->width <= console->x && console->x + console->width <= 412,
++          "phone_toolbar_order_left_to_right_at_the_bottom", NULL);
++    check(!phone_hit(CHROME_HIT_FORWARD) && !phone_hit(CHROME_HIT_RELOAD) && !phone_hit(CHROME_HIT_TAB),
++          "phone_toolbar_no_forward_reload_or_strip_until_shown", NULL);
++    check(list_has_text(phone.view.list, phone.view.list_length, "Example Domain") && list_has_text(phone.view.list, phone.view.list_length, "3"),
++          "phone_toolbar_shows_title_and_tab_count", NULL);
++    phone.shown.loading = 1;
++    chrome_phone_build(&phone, 412, 800, &metrics);
++    check(list_has_text(phone.view.list, phone.view.list_length, "https://example.com/"), "phone_toolbar_shows_url_while_loading", NULL);
++    phone.shown.loading = 0;
++    check(list_well_formed_bytes(phone.view.list, phone.view.list_length), "phone_toolbar_list_well_formed", NULL);
++}
++
++static void test_phone_touch(void)
++{
++    phone_reset(3);
++    ChromeAction action = tap_hit(CHROME_HIT_BACK);
++    check(action.kind == CHROME_ACTION_BACKGROUND, "phone_back_without_history_backgrounds", NULL);
++    phone.shown.can_go_back = 1;
++    action = tap_hit(CHROME_HIT_BACK);
++    check(is_command(&action, "back", ""), "phone_back_tap_goes_back", NULL);
++    const ChromeHit *back = phone_hit(CHROME_HIT_BACK);
++    action = touch_at(CHROME_TOUCH_LONG_PRESS, back->x + 4, back->y + 4, 0, 0);
++    check(is_command(&action, "forward", ""), "phone_back_long_press_goes_forward", NULL);
++    const ChromeHit *url = phone_hit(CHROME_HIT_URL);
++    action = touch_at(CHROME_TOUCH_LONG_PRESS, url->x + 20, url->y + 4, 0, 0);
++    check(action.kind == CHROME_ACTION_SEARCH_ENGINES, "phone_url_long_press_search_engines", NULL);
++    action = tap_hit(CHROME_HIT_CONSOLE_TOGGLE);
++    check(is_command(&action, "console.toggle", ""), "phone_console_button_posts_the_command", NULL);
++
++    // Swipes from the bar: left is the next tab, right the previous, no wrap; up opens the field.
++    phone.shown.active = 1;
++    float y = 752 + 24;
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, -80, 10);
++    check(is_command(&action, "tab.switch", "102"), "phone_swipe_left_next_tab", NULL);
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, 80, -10);
++    check(is_command(&action, "tab.switch", "100"), "phone_swipe_right_previous_tab", NULL);
++    phone.shown.active = 2;
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, -80, 0);
++    check(action.kind == CHROME_ACTION_NONE, "phone_swipe_left_on_the_last_tab_nothing", NULL);
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, -30, 0);
++    check(action.kind == CHROME_ACTION_NONE, "phone_swipe_under_48_px_nothing", NULL);
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, 300, -80, 0);
++    check(action.kind == CHROME_ACTION_NONE, "phone_swipe_off_the_bar_nothing", NULL);
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, 20, -60);
++    check(action.kind == CHROME_ACTION_EDIT && action.keyboard == 1 && phone.view.focus == CHROME_FOCUS_URL &&
++              strcmp(phone.view.url_editor.text, "https://example.com/") == 0 && phone.view.url_editor.select_all,
++          "phone_swipe_up_opens_the_url_field", NULL);
++    action = touch_at(CHROME_TOUCH_SWIPE, 200, y, 80, 0);
++    check(action.kind == CHROME_ACTION_NONE, "phone_no_swipes_while_the_field_is_edited", NULL);
++    check(chrome_phone_page_tapped(&phone) == 1 && phone.view.focus == CHROME_FOCUS_PAGE, "phone_page_tap_leaves_the_field", NULL);
++    check(chrome_phone_page_tapped(&phone) == 0, "phone_page_tap_without_editor_keeps_the_keyboard", NULL);
++
++    // The tabs button shows the strip: the room changes and the strip's hits come after the core
++    // (or the shipped arithmetic) gives it a rect.
++    action = tap_hit(CHROME_HIT_TABS_TOGGLE);
++    check(action.kind == CHROME_ACTION_AREA && !(chrome_phone_area_flags(&phone) & PANEL_AREA_NO_TABS), "phone_tabs_button_shows_the_strip", NULL);
++    chrome_phone_build(&phone, 412, 800, &metrics);
++    check(phone_hit(CHROME_HIT_TAB) != NULL && phone_hit(CHROME_HIT_NEW_TAB) != NULL, "phone_strip_drawn_when_shown", NULL);
++    action = tap_hit(CHROME_HIT_TAB);
++    check(is_command(&action, "tab.switch", "100"), "phone_strip_tab_switches", NULL);
++    action = tap_hit(CHROME_HIT_NEW_TAB);
++    check(is_command(&action, "tab.new", ""), "phone_strip_new_tab", NULL);
++
++    check(chrome_phone_owner(&phone, 200, 100) == 0 && chrome_phone_owner(&phone, 200, 790) == 1, "phone_owner_page_and_bar", NULL);
++    ChromeRect page = chrome_phone_page(&phone);
++    check(page.y == 0 && page.height == 800 - 48 - 40, "phone_page_rect_above_strip_and_bar", NULL);
++}
++
++static void test_phone_keyboard(void)
++{
++    phone_reset(1);
++    ChromeAction action = tap_hit(CHROME_HIT_URL);
++    check(action.kind == CHROME_ACTION_EDIT && action.keyboard == 1 && chrome_phone_editor(&phone) == &phone.view.url_editor,
++          "phone_url_tap_takes_the_keyboard", NULL);
++    // The IME composes "exa" inside "exa|": underlined, caret at the end.
++    chrome_phone_mirror(&phone, "exa", 3, 3, 3, 0, 3);
++    chrome_phone_build(&phone, 412, 800, &metrics);
++    const ChromeLineEditor *editor = &phone.view.url_editor;
++    check(editor->length == 3 && editor->caret == 3 && editor->composition_start == 0 && editor->composition_end == 3 && !editor->select_all,
++          "phone_mirror_text_caret_composition", NULL);
++    check(list_has_text(phone.view.list, phone.view.list_length, "exa"), "phone_mirror_text_drawn", NULL);
++    // A selection inside the text; offsets past the end or inside a code point are clamped.
++    chrome_phone_mirror(&phone, "a\xC3\xA9z", 4, 1, 99, 2, 2);
++    check(editor->selection_start == 1 && editor->selection_end == 4 && editor->caret == 4 && editor->composition_end == editor->composition_start,
++          "phone_mirror_offsets_clamped", NULL);
++    chrome_phone_mirror(&phone, "a\xC3\xA9z", 4, 0, 4, 0, 0);
++    check(editor->select_all, "phone_mirror_whole_selection_is_select_all", NULL);
++    chrome_phone_mirror(&phone, "example.org", 11, 11, 11, 0, 0);
++    chrome_phone_enter(&phone, &action);
++    check(is_command(&action, "navigate", "example.org") && action.keyboard == -1 && phone.view.focus == CHROME_FOCUS_PAGE,
++          "phone_enter_navigates", NULL);
++
++    // The palette: ">" lists commands above the bar (it opens upward at the window's bottom).
++    ChromeAction skin;
++    chrome_phone_skin_command(&phone, "palette.open", "", 0, &skin);
++    check(skin.kind == CHROME_ACTION_EDIT && strcmp(phone.view.url_editor.text, ">") == 0, "phone_palette_open_command", NULL);
++    chrome_phone_mirror(&phone, ">tab.new", 8, 8, 8, 0, 0);
++    chrome_phone_build(&phone, 412, 800, &metrics);
++    const ChromeHit *entry = phone_hit(CHROME_HIT_PALETTE_ENTRY);
++    check(entry != NULL && entry->y + entry->height <= 752, "phone_palette_above_the_bar", NULL);
++    action = tap_hit(CHROME_HIT_PALETTE_ENTRY);
++    check(action.kind == CHROME_ACTION_COMMAND && strcmp(action.command, "tab.new") == 0 && action.keyboard == -1, "phone_palette_row_tap_runs_it",
++          NULL);
++
++    // The console: toggled by the core's command, its input takes the keyboard, Enter sends.
++    chrome_phone_skin_command(&phone, "console.toggle", "", 0, &skin);
++    check(skin.kind == CHROME_ACTION_AREA && phone.view.console_open && (chrome_phone_area_flags(&phone) & PANEL_AREA_CONSOLE),
++          "phone_console_toggle_opens", NULL);
++    chrome_phone_build(&phone, 412, 800, &metrics);
++    action = tap_hit(CHROME_HIT_CONSOLE_INPUT);
++    check(action.kind == CHROME_ACTION_EDIT && chrome_phone_editor(&phone) == &phone.view.console_editor, "phone_console_input_takes_the_keyboard",
++          NULL);
++    chrome_phone_mirror(&phone, "1+1", 3, 3, 3, 0, 0);
++    chrome_phone_enter(&phone, &action);
++    check(action.kind == CHROME_ACTION_CONSOLE_LINE && action.argument_length == 3 && memcmp(action.argument, "1+1", 3) == 0 &&
++              phone.view.console_editor.length == 0,
++          "phone_console_enter_sends_the_line", NULL);
++    chrome_phone_back(&phone, &action);
++    check(action.kind == CHROME_ACTION_REDRAW && action.keyboard == -1 && phone.view.focus == CHROME_FOCUS_PAGE, "phone_back_leaves_the_editor", NULL);
++    phone.shown.can_go_back = 1;
++    chrome_phone_back(&phone, &action);
++    check(is_command(&action, "back", ""), "phone_back_key_goes_back", NULL);
++    chrome_phone_skin_command(&phone, "console.toggle", "", 0, &skin);
++    check(!phone.view.console_open, "phone_console_toggle_closes", NULL);
++    chrome_phone_free(&phone);
++}
++
+ int main(void)
+ {
+     for (int face = 0; face < FONT_FACE_COUNT; face++) {
+@@ -412,6 +698,10 @@ int main(void)
+     test_build();
+     test_default_is_shipped();
+     test_panels_pieces();
++    test_phone_layout_is_shipped();
++    test_phone_toolbar();
++    test_phone_touch();
++    test_phone_keyboard();
+     chrome_view_free(&view);
+     return check_summary("chrome");
+ }
+diff --git a/tests/test_config.c b/tests/test_config.c
+index fc8e87c..5f94589 100644
+--- a/tests/test_config.c
++++ b/tests/test_config.c
+@@ -26,6 +26,14 @@ static void grammar_cases(void)
+     ConfigTree *shipped = parse(config_shipped, NULL, error, sizeof error);
+     check(shipped != NULL, "shipped_defaults_parse", error);
+     config_tree_release(shipped);
++    // #107: the phone's shipped text parses, and android.chrome is native until the owner says core.
++    ConfigTree *phone = parse(config_shipped_phone, NULL, error, sizeof error);
++    check(phone != NULL && strcmp(config_value(phone, CONFIG_ANDROID_CHROME, 0, NULL), "native") == 0, "phone_shipped_defaults_parse_native_chrome",
++          error);
++    config_tree_release(phone);
++    ConfigTree *core = parse(config_shipped_phone, "config 1\nglobal android.chrome core\n", error, sizeof error);
++    check(core != NULL && strcmp(config_value(core, CONFIG_ANDROID_CHROME, 0, NULL), "core") == 0, "android_chrome_core_set", error);
++    config_tree_release(core);
+ 
+     ConfigTree *tree = parse(NULL,
+                              "# mine\n"
+@@ -49,6 +57,8 @@ static void grammar_cases(void)
+     refused("config 1\nsite example.com search.engine google\n", "line 2: search.engine cannot be set per site", "key_in_wrong_scope_refused");
+     refused("config 1\nglobal images maybe\n", "line 2: images is on or off", "bad_switch_refused");
+     refused("config 1\nglobal ua firefox\n", "ua is one of: honest chrome", "bad_choice_refused");
++    refused("config 1\nglobal android.chrome views\n", "android.chrome is one of: native core", "android_chrome_bad_choice_refused");
++    refused("config 1\nsite example.com android.chrome core\n", "android.chrome cannot be set per site", "android_chrome_global_only");
+     refused("config 1\nuser images off\n", "'user' is not a scope", "bad_scope_refused");
+     refused("config 1\nsite Example.com images off\n", "is not a host", "uppercase_host_refused");
+     refused("config 1\ntab x images off\n", "is not a tab id", "bad_tab_refused");
+diff --git a/tests/test_panels.c b/tests/test_panels.c
+index 6d8b344..f14e108 100644
+--- a/tests/test_panels.c
++++ b/tests/test_panels.c
+@@ -41,6 +41,9 @@ static char *read_file(const char *path, size_t *length)
+     return bytes;
+ }
+ 
++// #107: the next start() is the phone's (BrowserConfig.phone_layout).
++static int start_phone;
++
+ static Browser *start(HostPlatform *host, const char *files_directory, int panels)
+ {
+     host_platform_init(host, 1);
+@@ -60,6 +63,7 @@ static Browser *start(HostPlatform *host, const char *files_directory, int panel
+     config.viewport_width = 412;
+     config.viewport_height = 780;
+     config.device_pixel_ratio = 1;
++    config.phone_layout = start_phone;
+     Browser *browser = browser_create(&config);
+     host->browser = browser;
+     char map[1024];
+@@ -910,6 +914,52 @@ static void edit_cases(void)
+         printf("  (could not remove %s)\n", directory);
+ }
+ 
++// #107: the phone's shipped layout through the core: the bar at the bottom, the tab strip taking
++// room only while shown, the console above them, a view beside the page, and back.
++static void phone_cases(void)
++{
++    char directory[] = "/tmp/test-panels-phone-XXXXXX";
++    if (!mkdtemp(directory)) {
++        check(0, "phone_directory", NULL);
++        return;
++    }
++    HostPlatform host;
++    start_phone = 1;
++    Browser *browser = start(&host, directory, 1);
++    start_phone = 0;
++    browser_post_panel_area(browser, 412, 800, PANEL_AREA_NO_TABS);
++    typed(&host, "example.com");
++    char detail[512];
++    snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f; toolbar %.0f,%.0f %.0fx%.0f; tabs %.0fx%.0f; console %.0fx%.0f", host.page_rect[0],
++             host.page_rect[1], host.page_rect[2], host.page_rect[3], host.toolbar_rect[0], host.toolbar_rect[1], host.toolbar_rect[2],
++             host.toolbar_rect[3], host.tabs_rect[2], host.tabs_rect[3], host.console_rect[2], host.console_rect[3]);
++    check(host.page_rect[1] == 0 && host.page_rect[3] == 752 && host.toolbar_rect[1] == 752 && host.toolbar_rect[3] == 48 && host.tabs_rect[3] == 0 &&
++              host.console_rect[3] == 0,
++          "phone_layout_bar_at_the_bottom", detail);
++    browser_post_panel_area(browser, 412, 800, 0);
++    host_run_for(&host, 50);
++    snprintf(detail, sizeof detail, "page %.0fx%.0f; tabs %.0f,%.0f %.0fx%.0f; toolbar y %.0f", host.page_rect[2], host.page_rect[3], host.tabs_rect[0],
++             host.tabs_rect[1], host.tabs_rect[2], host.tabs_rect[3], host.toolbar_rect[1]);
++    check(host.page_rect[3] == 712 && host.tabs_rect[1] == 712 && host.tabs_rect[3] == 40 && host.toolbar_rect[1] == 752, "phone_tab_strip_above_the_bar",
++          detail);
++    browser_post_panel_area(browser, 412, 800, PANEL_AREA_CONSOLE | PANEL_AREA_NO_TABS);
++    host_run_for(&host, 50);
++    snprintf(detail, sizeof detail, "page %.0f; console %.0f,%.0f; toolbar %.0f", host.page_rect[3], host.console_rect[1], host.console_rect[3],
++             host.toolbar_rect[1]);
++    check(host.console_rect[3] > 140 && host.console_rect[1] + host.console_rect[3] == 752 && host.page_rect[3] == host.console_rect[1],
++          "phone_console_above_the_bar", detail);
++    browser_post_panel_area(browser, 412, 800, PANEL_AREA_NO_TABS);
++    command(&host, "panel.add", "browser.tabs");
++    host_run_for(&host, 300);
++    snprintf(detail, sizeof detail, "panels %u; page %.0fx%.0f; toolbar y %.0f", host.panel_count, host.page_rect[2], host.page_rect[3], host.toolbar_rect[1]);
++    check(host.panel_count == 1 && host.page_rect[2] < 412 && host.toolbar_rect[1] == 752, "phone_view_beside_the_page_bar_stays", detail);
++    command(&host, "panel.reset", "");
++    host_run_for(&host, 300);
++    snprintf(detail, sizeof detail, "panels %u; page %.0fx%.0f", host.panel_count, host.page_rect[2], host.page_rect[3]);
++    check(host.panel_count == 0 && host.page_rect[2] == 412 && host.page_rect[3] == 752, "phone_reset_gives_the_page_back", detail);
++    stop(&host);
++}
++
+ int main(int argument_count, char **arguments)
+ {
+     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
+@@ -936,6 +986,7 @@ int main(int argument_count, char **arguments)
+     tree_cases();
+     panel_cases();
+     edit_cases();
++    phone_cases();
+     free(prelude);
+     for (uint32_t index = 0; index < module_count; index++)
+         free((char *)modules[index].source);
+diff --git a/tests/wpt/build-lib.sh b/tests/wpt/build-lib.sh
+index 401dc57..c66cd52 100755
+--- a/tests/wpt/build-lib.sh
++++ b/tests/wpt/build-lib.sh
+@@ -10,7 +10,7 @@ C=$ROOT/src/c
+ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+ CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c $C/text_select.c"
+ JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c $C/media.c $C/media_mp4.c $C/media_webm.c $C/media_player.c $C/media_fake.c"
+-BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
++BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/chrome.c $C/chrome_phone.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
+ timeout 600 cc -O1 -g -shared -fPIC $DEFINES -Wall -Wextra -Werror \
+     -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+     "$C/jni_bridge.c" "$C/jni_browser.c" $BROWSER $JS $CORE "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread \

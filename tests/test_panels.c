@@ -41,6 +41,9 @@ static char *read_file(const char *path, size_t *length)
     return bytes;
 }
 
+// #107: the next start() is the phone's (BrowserConfig.phone_layout).
+static int start_phone;
+
 static Browser *start(HostPlatform *host, const char *files_directory, int panels)
 {
     host_platform_init(host, 1);
@@ -60,6 +63,7 @@ static Browser *start(HostPlatform *host, const char *files_directory, int panel
     config.viewport_width = 412;
     config.viewport_height = 780;
     config.device_pixel_ratio = 1;
+    config.phone_layout = start_phone;
     Browser *browser = browser_create(&config);
     host->browser = browser;
     char map[1024];
@@ -910,6 +914,52 @@ static void edit_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// #107: the phone's shipped layout through the core: the bar at the bottom, the tab strip taking
+// room only while shown, the console above them, a view beside the page, and back.
+static void phone_cases(void)
+{
+    char directory[] = "/tmp/test-panels-phone-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "phone_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    start_phone = 1;
+    Browser *browser = start(&host, directory, 1);
+    start_phone = 0;
+    browser_post_panel_area(browser, 412, 800, PANEL_AREA_NO_TABS);
+    typed(&host, "example.com");
+    char detail[512];
+    snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f; toolbar %.0f,%.0f %.0fx%.0f; tabs %.0fx%.0f; console %.0fx%.0f", host.page_rect[0],
+             host.page_rect[1], host.page_rect[2], host.page_rect[3], host.toolbar_rect[0], host.toolbar_rect[1], host.toolbar_rect[2],
+             host.toolbar_rect[3], host.tabs_rect[2], host.tabs_rect[3], host.console_rect[2], host.console_rect[3]);
+    check(host.page_rect[1] == 0 && host.page_rect[3] == 752 && host.toolbar_rect[1] == 752 && host.toolbar_rect[3] == 48 && host.tabs_rect[3] == 0 &&
+              host.console_rect[3] == 0,
+          "phone_layout_bar_at_the_bottom", detail);
+    browser_post_panel_area(browser, 412, 800, 0);
+    host_run_for(&host, 50);
+    snprintf(detail, sizeof detail, "page %.0fx%.0f; tabs %.0f,%.0f %.0fx%.0f; toolbar y %.0f", host.page_rect[2], host.page_rect[3], host.tabs_rect[0],
+             host.tabs_rect[1], host.tabs_rect[2], host.tabs_rect[3], host.toolbar_rect[1]);
+    check(host.page_rect[3] == 712 && host.tabs_rect[1] == 712 && host.tabs_rect[3] == 40 && host.toolbar_rect[1] == 752, "phone_tab_strip_above_the_bar",
+          detail);
+    browser_post_panel_area(browser, 412, 800, PANEL_AREA_CONSOLE | PANEL_AREA_NO_TABS);
+    host_run_for(&host, 50);
+    snprintf(detail, sizeof detail, "page %.0f; console %.0f,%.0f; toolbar %.0f", host.page_rect[3], host.console_rect[1], host.console_rect[3],
+             host.toolbar_rect[1]);
+    check(host.console_rect[3] > 140 && host.console_rect[1] + host.console_rect[3] == 752 && host.page_rect[3] == host.console_rect[1],
+          "phone_console_above_the_bar", detail);
+    browser_post_panel_area(browser, 412, 800, PANEL_AREA_NO_TABS);
+    command(&host, "panel.add", "browser.tabs");
+    host_run_for(&host, 300);
+    snprintf(detail, sizeof detail, "panels %u; page %.0fx%.0f; toolbar y %.0f", host.panel_count, host.page_rect[2], host.page_rect[3], host.toolbar_rect[1]);
+    check(host.panel_count == 1 && host.page_rect[2] < 412 && host.toolbar_rect[1] == 752, "phone_view_beside_the_page_bar_stays", detail);
+    command(&host, "panel.reset", "");
+    host_run_for(&host, 300);
+    snprintf(detail, sizeof detail, "panels %u; page %.0fx%.0f", host.panel_count, host.page_rect[2], host.page_rect[3]);
+    check(host.panel_count == 0 && host.page_rect[2] == 412 && host.page_rect[3] == 752, "phone_reset_gives_the_page_back", detail);
+    stop(&host);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -936,6 +986,7 @@ int main(int argument_count, char **arguments)
     tree_cases();
     panel_cases();
     edit_cases();
+    phone_cases();
     free(prelude);
     for (uint32_t index = 0; index < module_count; index++)
         free((char *)modules[index].source);

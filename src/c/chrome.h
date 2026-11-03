@@ -78,6 +78,13 @@ typedef struct ChromeLineEditor {
     size_t length;
     size_t caret;
     int select_all;
+    // #107: the phone's soft keyboard edits a platform text field and hands over its whole state
+    // (chrome_editor_mirror): a selection and the IME's composing region, byte offsets into text.
+    // Empty (start == end) everywhere else: the desktop editors never set them.
+    size_t selection_start;
+    size_t selection_end;
+    size_t composition_start;
+    size_t composition_end;
 } ChromeLineEditor;
 
 // The editing keys, whatever the skin's key codes are (X keysyms, Win32 virtual keys).
@@ -111,6 +118,7 @@ enum {
     CHROME_HIT_PALETTE_ENTRY,
     CHROME_HIT_OTHER_PAGE,  // #106: a page that is not live, or its toolbar (value: the page's id)
     CHROME_HIT_SEAM,        // #106: an edge between panels to drag (value: index into ChromeLayout.seams)
+    CHROME_HIT_TABS_TOGGLE, // #107: the phone toolbar's tab count: shows or hides the tab strip
 };
 
 typedef struct ChromeHit {
@@ -134,6 +142,7 @@ typedef struct ChromeView {
     ChromeLineEditor console_editor;
     ChromeLineEditor field_editor;
     int console_open;
+    int tabs_shown;             // #107, the phone: the tab strip is shown (it takes room only then)
     uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
     float url_x;                // the URL field as last built, CSS px: the palette hangs under it
     float url_y;                // the toolbar's top
@@ -197,6 +206,11 @@ int chrome_apply_focus(ChromeView *view, const ChromeLayout *layout, const Chrom
 // answer from the core yet (its first paint, or a core with no config at all). The two are the
 // same arithmetic and test_chrome holds them equal; the core's answer wins once it arrives.
 void chrome_default_layout(float width, float height, int console_open, ChromeLayout *layout);
+// #107: the same for the phone's shipped lines (config_shipped_phone): the page, the console, the
+// tab strip, the 48 px toolbar at the bottom. area_flags: browser_post_panel_area's.
+void chrome_phone_layout(float width, float height, int area_flags, ChromeLayout *layout);
+#define CHROME_PHONE_TOOLBAR_HEIGHT 48.0f
+#define CHROME_PHONE_BUTTON_WIDTH 52.0f
 
 // One paint's inputs besides the view. Pointers are the skin's copies, read under its lock.
 typedef struct ChromeFrame {
@@ -207,6 +221,7 @@ typedef struct ChromeFrame {
     const char *console;  // the active tab's console text (NULL: none)
     size_t console_length;
     const ChromeLayout *layout;  // the status bubble sits on the page's bottom-left corner
+    int phone;                   // #107: the phone's toolbar (back, the URL field, tab count, console)
 } ChromeFrame;
 
 // Rebuilds view->list and view->hits: the strip and the toolbar in their rects, the status
@@ -221,6 +236,11 @@ const ChromeHit *chrome_hit_at(const ChromeView *view, float x, float y);
 
 
 void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length);
+// #107: the platform text field's whole state (the phone's IME): text, the selection [start, end)
+// with the caret at end, the composing region (start == end: none). Byte offsets, clamped to the
+// text and moved back to a code point's first byte.
+void chrome_editor_mirror(ChromeLineEditor *editor, const char *text, size_t length, size_t selection_start, size_t selection_end,
+                          size_t composition_start, size_t composition_end);
 void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length);
 // Applies an editing key; 1 when key was one (the caret moved or the text changed).
 int chrome_editor_key(ChromeLineEditor *editor, ChromeEditKey key);

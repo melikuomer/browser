@@ -77,6 +77,9 @@ typedef struct BrowserConfig {
     // honest_user_agent. platform: "Windows x86_64", "Linux x86_64", "Android"; NULL: not said.
     const char *build_label;
     const char *build_platform;
+    // #107: the shipped layout is the phone's (config_shipped_phone: the toolbar at the bottom)
+    // instead of the desktop window's. Android sets it; what the skin draws is android.chrome's call.
+    int phone_layout;
 } BrowserConfig;
 
 // Core thread. NULL when the JS process could not start.
@@ -117,6 +120,13 @@ int browser_post_console_open(Browser *browser, int open);
 // console takes no room). Not browser_post_console_open: that one only says whether the console
 // text is wanted, which a skin writing it to a file wants with the console closed. Until a skin
 // posts an area, nothing is laid out (Android). Platform.panels answers.
+// #107: console_shown is a set of flags now: PANEL_AREA_CONSOLE (1, what a desktop skin's 0/1 always
+// meant) and PANEL_AREA_NO_TABS (the phone hides its tab strip until the tabs button shows it; the
+// strip takes no room meanwhile, as a closed console).
+enum {
+    PANEL_AREA_CONSOLE = 1,
+    PANEL_AREA_NO_TABS = 2,
+};
 int browser_post_panel_area(Browser *browser, float width, float height, int console_shown);
 // A click (x, y from the panel's top left; the header's close mark closes it) or a wheel
 // (delta rows) in panel id. kind: 1 click, 2 wheel, 3 close.

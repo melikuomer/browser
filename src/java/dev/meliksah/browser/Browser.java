@@ -77,6 +77,10 @@ final class Browser {
         default void command(String name, String argument) {
         }
 
+        // #107: the core laid the page and the chrome out again (android.chrome core). Core thread.
+        default void panels() {
+        }
+
         // Media (#91; the phone's decoders are media_android.c). A <video>'s surface: something
         // a decoder can render into (an android.view.Surface over a SurfaceTexture the skin
         // keeps and shows), or null when the skin has none (then frames come as videoPixels).
@@ -189,7 +193,62 @@ final class Browser {
         boolean canGoForward;
         int searchEngine;
         String searchTemplate;
+        // #107: android.chrome is core: the skin draws the core's chrome (chromeBuild) instead of
+        // its own views.
+        boolean chromePanels;
     }
+
+    // #107: what a touch, Enter, back or a skin command on the core-drawn chrome asks the skin to
+    // do (chrome_phone.h ChromeAction; jni_browser.c packs it).
+    static final class ChromeAction {
+        static final int NONE = 0;
+        static final int REDRAW = 1;
+        static final int COMMAND = 2;
+        static final int EDIT = 3;
+        static final int AREA = 4;
+        static final int PANEL = 5;
+        static final int CONSOLE_LINE = 6;
+        static final int BACKGROUND = 7;
+        static final int SEARCH_ENGINES = 8;
+
+        int kind;
+        int keyboard;  // 1 show the soft keyboard, -1 hide it, 0 leave it
+        int panel;
+        int panelKind;
+        float x;
+        float y;
+        int delta;
+        String command = "";
+        String argument = "";
+
+        static ChromeAction parse(byte[] packed) {
+            ChromeAction action = new ChromeAction();
+            if (packed == null) {
+                return action;
+            }
+            ByteBuffer buffer = ByteBuffer.wrap(packed);
+            action.kind = buffer.getInt();
+            action.keyboard = buffer.getInt();
+            action.panel = buffer.getInt();
+            action.panelKind = buffer.getInt();
+            action.x = buffer.getFloat();
+            action.y = buffer.getFloat();
+            action.delta = buffer.getInt();
+            action.command = readText(buffer);
+            action.argument = readText(buffer);
+            return action;
+        }
+    }
+
+    // The touch kinds chromeTouch takes (chrome_phone.h ChromeTouchKind).
+    static final int TOUCH_TAP = 1;
+    static final int TOUCH_LONG_PRESS = 2;
+    static final int TOUCH_SWIPE = 3;
+    static final int TOUCH_DRAG = 4;
+
+    // browser_post_panel_area's flags (browser.h PANEL_AREA_*).
+    static final int PANEL_AREA_CONSOLE = 1;
+    static final int PANEL_AREA_NO_TABS = 2;
 
     static final class Field {
         int tab;
@@ -520,6 +579,17 @@ final class Browser {
         posted(postConsoleLine(handle, utf8(text)));
     }
 
+    // #107: the window the core lays the phone's chrome and the page out in (CSS px), with
+    // PANEL_AREA_* flags. A 0 x 0 area hands the page the whole view again (android.chrome native).
+    void panelArea(float width, float height, int flags) {
+        posted(postPanelArea(handle, width, height, flags));
+    }
+
+    // A click (1), wheel (2), close (3) or focus (4) in panel (browser_post_panel_input).
+    void panelInput(int panel, int kind, float x, float y, int delta) {
+        posted(postPanelInput(handle, panel, kind, x, y, delta));
+    }
+
     // ---- core-thread queries for tools (they hop to the core thread themselves) ----------------
 
     static final class Result {
@@ -695,6 +765,7 @@ final class Browser {
         chrome.canGoForward = buffer.get() != 0;
         chrome.searchEngine = buffer.getInt();
         chrome.searchTemplate = readText(buffer);
+        chrome.chromePanels = buffer.hasRemaining() && buffer.get() != 0;
         skin.chrome(chrome);
     }
 
@@ -744,6 +815,13 @@ final class Browser {
             select.labels[index] = readText(buffer);
         }
         skin.select(select);
+    }
+
+    // #107: the core placed the page and the chrome again (Platform.panels); jni_browser.c kept
+    // the rects and lists for chromeBuild. Core thread.
+    void panels() {
+        transitions.incrementAndGet();
+        skin.panels();
     }
 
     void skinCommand(byte[] name, byte[] argument) {
@@ -972,6 +1050,10 @@ final class Browser {
 
     private static native boolean postViewport(long handle, float width, float height, float scrollX, float scrollY, float density);
 
+    private static native boolean postPanelArea(long handle, float width, float height, int flags);
+
+    private static native boolean postPanelInput(long handle, int panel, int kind, float x, float y, int delta);
+
     private static native boolean postTap(long handle, float x, float y, byte[] nearbyHref);
 
     private static native boolean postNavigate(long handle, byte[] url);
@@ -1004,4 +1086,40 @@ final class Browser {
     private static native byte[] text(long handle, int what, int tab);
 
     private static native long[] counters(long handle);
+
+    // ---- #107: the phone's core-drawn chrome (UI thread; jni_browser.c, chrome_phone.h) ----------------
+
+    // The chrome's display list for a window of width x height CSS px; keyboard[0] gets 1 when the
+    // core moved the keyboard into the URL field or the console, -1 when out of one.
+    static native byte[] chromeBuild(float width, float height, int[] keyboard);
+
+    // The page's rect in the window, CSS px: x, y, width, height.
+    static native float[] chromePage();
+
+    // The panels' rects and lists (null: none): i32 count, per panel i32 id, 4 x f32 rect, i32
+    // length, the list.
+    static native byte[] chromePanels();
+
+    static native int chromeAreaFlags();
+
+    // Who a finger that went down at (x, y) CSS px belongs to: 0 the page, 1 the chrome, 2 a panel.
+    static native int chromeOwner(float x, float y);
+
+    static native byte[] chromeTouch(int kind, float x, float y, float dx, float dy);
+
+    // 1 when an editor gave up the keyboard to the page.
+    static native int chromePageTapped();
+
+    // The skin's text field's UTF-8 text, selection and composing region (byte offsets).
+    static native void chromeMirror(byte[] text, int selectionStart, int selectionEnd, int compositionStart, int compositionEnd);
+
+    // The focused editor (i32 which: 1 URL field, 2 console input; i32 selection start, end in
+    // bytes; then UTF-8 text) or null.
+    static native byte[] chromeEditor();
+
+    static native byte[] chromeEnter();
+
+    static native byte[] chromeBack();
+
+    static native byte[] chromeSkinCommand(byte[] name, byte[] argument);
 }
