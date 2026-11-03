@@ -7510,3 +7510,7 @@
   complete 1.025 [0.997, 1.064], floor 1.006 [0.976, 1.054]: within noise (floor about +-4-5 %). Caveat: B was the
   slower of A/B on 10 (first paint) and 11 (complete) of 12 sites, against 5 for A2; I see no mechanism in the change
   (the prelude got shorter, one more native entry) and did not re-run it on a quiet host. Phone: not measured.
+- Vendor options measured: QuickJS -O3 vs -O2 (out/c154/flags_ab.sh, 9 rounds, 9 micro.js rows near the widget's
+  profile, clang 22.1.8, load 1.5-2.1) [logs/*-154-quickjs-O3-ab.log + .verdict.txt]: geomean B/A 1.011, A/A 1.002
+  (range 0.980-1.025): no gain. PGO refuted earlier (NOTES "Milestone 12"). DIRECT_DISPATCH already on. The rest is
+  engine design (NOTES "#154"), not patched.
