@@ -7288,3 +7288,31 @@
 - Speedometer on 77afc63 [logs/111911-147-speedometer.log]: 20 "done true", 20 "no error" (PORT 8147, own server, stopped
   after: 2 -> 0; mirror copied in from main since it is gitignored).
 - Result: main fast-forwarded to this tree, contains viz cddb0e0. No release build, nothing published.
+
+## #149 (worker w-edb1f7): Happy Eyeballs for the Linux skin's HTTP client (2026-11-03)
+
+- Start: claude-usage weekly all-models 27 % (< 85 %). INBOX read (newest entry 2026-10-28 #131). Worktree
+  ~/projects/browser-wt/eyeballs, branch eyeballs from main cdd1996. Disk / 8.9 GB free.
+- #148's diagnosis does not hold on this VM [logs/170421-149-dns-probe.log]: IPv6 connects do not hang, they fail in
+  0 ms (ENETUNREACH: no v6 default route), and getaddrinfo already sorts IPv4 first here. The ~5 s is getaddrinfo
+  itself: the FIRST AF_UNSPEC lookup on each thread takes 5127-5138 ms (claude.ai, example.com), the second on the
+  same thread 125-132 ms. glibc sends A and AAAA in parallel from one socket, one answer is lost on this network,
+  it waits RES_TIMEOUT (5 s), then switches that thread's resolver state to single-request mode. linux_http.c runs
+  each exchange on a new thread (pthread_create, src/linux/linux_http.c:1215), so every new connection pays it.
+  One getaddrinfo per family, concurrently on two fresh threads: 60-65 ms each, no stall.
+- Plan: RFC 8305 whole, not only section 5: section 3 (separate AAAA and A lookups, concurrently; start on AAAA at
+  once, on A after a 50 ms Resolution Delay) fixes this VM; section 4/5 (interleave families, 250 ms Connection
+  Attempt Delay, first connect wins, losers closed) fixes networks where v6 connects blackhole.
+- Red [logs/170651-149-red-linux-http.log]: new suite tests/test_linux_http.c (linux_http.c included whole, getaddrinfo
+  faked, real loopback sockets; "never answers" = a listener with backlog 0 and a full accept queue, so the SYN is
+  dropped) -> "passed 6 failed 6 skipped 0": blackholed first address 3000 ms (its whole timeout), v6 holes x2 then
+  v4 4001 ms, all-blackholed 1601 ms for an 800 ms timeout, stalling AF_UNSPEC 1500 ms, slow AAAA not raced, cancel
+  during lookup 2000 ms.
+- Fix src/linux/linux_http.c ("name lookup and connection racing" section, connection_open): Lookup shared by the
+  exchange and two detached lookup threads (refcount, eventfd wake), one getaddrinfo per family; Race interleaves
+  families from IPv6, 250 ms Connection Attempt Delay or at once on failure, 50 ms Resolution Delay, one deadline
+  (timeout_ms) over lookup + race, losers closed, TLS on the winner only. Old file in snapshots/linux_http.c.pre-149.
+- Green: "passed 12 failed 0 skipped 0" x5 [logs/*-149-green-linux-http.log, logs/*-149-green-repeat5.log]; measured
+  in-suite: blackhole then good 252 ms, interleave 252 ms, refused then good 0 ms, all-blackholed 800 ms, slow AAAA
+  50 ms (the Resolution Delay), cancel 201 ms. gcc ASan+UBSan x3 and TSan x3: 12/0/0 each, no reports
+  [logs/*-149-linux-http-asan-tsan.log]. Suite wired into tests/run.sh (build + "== suite linux_http").

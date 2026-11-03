@@ -111,6 +111,10 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_win32/in
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/src/linux" -I/usr/include/freetype2 -I"$ROOT/tests" \
     "$ROOT/tests/test_linux_media.c" "$ROOT/src/c/media_fake.c" -lasound -lavcodec -lswscale -lswresample -lavutil -lm -lpthread \
     -o "$BUILD/test_linux_media"
+# The Linux skin's connection setup (#149): linux_http.c included whole, the resolver faked, the
+# sockets real on loopback (RFC 8305 lookups and connection racing).
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/linux" -I/usr/include/freetype2 -I"$ROOT/tests" \
+    "$ROOT/tests/test_linux_http.c" "$ROOT/src/c/url.c" "$ROOT/src/c/arena.c" -lssl -lcrypto -lz -lpthread -o "$BUILD/test_linux_http"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -153,6 +157,8 @@ echo "== suite media_windows"
 timeout 300 "$BUILD/test_media_windows" || failed_suites=$((failed_suites + 1))
 echo "== suite linux_media"
 timeout 300 "$BUILD/test_linux_media" || failed_suites=$((failed_suites + 1))
+echo "== suite linux_http"
+timeout 120 "$BUILD/test_linux_http" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"
