@@ -7288,3 +7288,33 @@
 - Speedometer on 77afc63 [logs/111911-147-speedometer.log]: 20 "done true", 20 "no error" (PORT 8147, own server, stopped
   after: 2 -> 0; mirror copied in from main since it is gitignored).
 - Result: main fast-forwarded to this tree, contains viz cddb0e0. No release build, nothing published.
+
+## #148 (worker w-d87724): claude.ai stops on Cloudflare's "Performing security verification" (2026-11-03)
+
+- Start: claude-usage weekly all-models 26 % (< 85 %). INBOX read up to 2026-10-28 (#131), nothing newer. Worktree
+  ~/projects/browser-wt/turnstile, branch turnstile from main cdd1996. Disk / 9.8 GB free.
+- Linux dev binary built [logs/*-148-build-linux-dev.log]. Diagnostic copies (never in the tree) under out/c148/diagtree:
+  a QuickJS that logs each distinct failed property read / `in` (owner constructor + name) to $QJS_MISS_LOG, a
+  js_worker.c that dumps worker sources and worker<->page messages to $DIAG_DIR, a prelude whose crypto.subtle is a
+  logging Proxy. Live loads so far: 6 (out/c148/live-loads.txt), each one page load, 45-100 s, no loop.
+- Step 1 reproduced (live 1, honest UA, out/c148/honest-50s.png, HAR out/c148/honest-1.har): 403, orchestrate, api.js,
+  fo POST, widget frame (663 KB), widget fo POST (2 MB), eb POST, then the GET to brunhild.challenges.cloudflare.com/.../i/
+  made by a worker: **it does not stall, it fails to connect** ("ConnectException: Failed to connect", 5.1 s).
+  brunhild.challenges.cloudflare.com has AAAA records only (dig @1.1.1.1: no A, SOA only) and this VM has no IPv6
+  route; `curl https://brunhild.challenges.cloudflare.com/` fails the same way (exit 7, 5.1 s). Environment, not ours.
+  Side observation: every new connection here costs ~5.7 s (claude.ai, api.js, favicon) because linux_http.c tries
+  getaddrinfo's order, IPv6 first, with no Happy Eyeballs (RFC 8305), and v6 connects hang ~5 s on this VM.
+- The probe's worker (dumped, out/c148/diag2/worker-*.js and worker-messages.txt): a blob worker that evals what the
+  frame posts; the frame posts `fetch(brunhild/.../i/..., {mode:'cors', credentials:'omit', cache:'no-store'})` and the
+  worker posts back status+headers or String(error). Ours posted "TypeError: Failed to fetch: ConnectException: ...".
+  So the fetch rejects as Fetch says (test_browser worker_fetch_connect_failure_rejects, passes today, kept as guard).
+  Other worker probes: navigator fields, performance.now() resolution (ours 5 us; HR Time coarsens to 100 us when not
+  cross-origin isolated: a deviation, not shown to matter), timers.
+- Live 2 (honest, parent message log): init, requestExtraParams, translationInit, food 1..2, overrunBegin at ~34 s,
+  food to 54, then api.js says "Turnstile Widget seem to have crashed", the page goes to /login (403 again, new
+  challenge). Live 5 (`config.set site claude.ai ua chrome`): the same, overrunBegin at ~29 s, same crash and reload.
+  Neither UA gets further.
+- Failed reads seen in the widget's run (out/c148/diag2/miss.txt): `?.getExtentOfChar` followed by `Object.subtle` (the
+  page's crypto is a plain frozen object, no Crypto/SubtleCrypto interfaces), plus HTMLScriptElement.nonce,
+  EventTarget.baseURI, Navigator.plugins, Storage/Performance prototype members. Live 6 with a logging subtle:
+  the widget calls crypto.subtle.digest('SHA-256', <2 bytes>) and digest('SHA-256', <1 byte>).

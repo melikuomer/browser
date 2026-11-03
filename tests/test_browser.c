@@ -500,6 +500,8 @@ static void *serve_connection(void *argument)
                                                 ".then(function (piece) { postMessage(new TextDecoder().decode(piece.value).slice(0, 9)); });"},
             {"/w/cookies.js", "text/javascript", "fetch('/echo').then(function (r) { return r.text(); }).then(function (t) { postMessage(t.slice(t.indexOf('cookie='))); });"},
             {"/w/html-type.js", "text/html", "postMessage('should not run');"},
+            {"/w/fetch-refused.js", "text/javascript", "fetch('http://127.0.0.1:1/i/x').then(function (r) { postMessage('resolved ' + r.status); },"
+                                                       " function (e) { postMessage('rejected ' + e.name); });"},
             {"/w/nest-parent.js", "text/javascript", "var c = new Worker('nest-child.js'); c.onmessage = function (e) { postMessage('parent: ' + e.data); };"},
             {"/w/nest-child.js", "text/javascript", "importScripts('/w/lib.js'); fetch('/echo', { method: 'POST', body: 'deep' })"
                                                     ".then(function (r) { return r.text(); }).then(function (t) { postMessage(libValue + ' ' + t); });"},
@@ -1044,6 +1046,7 @@ static void worker_cases(void)
     worker_case(&host, "nested_worker_stream_through_parent", "/w/nest-stream-parent.js", NULL, NULL, "parent: one;two;");
     worker_case(&host, "missing_worker_script_fires_error", "/w/missing.js", NULL, NULL, "error Event");
     worker_case(&host, "html_worker_script_refused", "/w/html-type.js", NULL, NULL, "error Event");
+    worker_case(&host, "worker_fetch_connect_failure_rejects", "/w/fetch-refused.js", NULL, NULL, "rejected TypeError");
     if (!console_has(browser, "did not load"))
         print_console(browser);
     check(console_has(browser, "Worker script http://127.0.0.1:") && console_has(browser, "did not load: HTTP 404"),
