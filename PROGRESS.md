@@ -7270,3 +7270,21 @@
   30/0/0, windows_compile 52/0/0, macos_compile 48/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
   improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0 [logs/092612-112-asan2.log]:
   "suites failed 0", 0 runtime errors, only SEGV the deliberate test_crash_child.
+
+## #147 merge viz cddb0e0 (#112: network requests view) into main (worker w-3feaf4, 2026-11-03)
+
+- start 10:45: claude-usage weekly all-models 23 %; inbox read up to 2026-10-28 (#131), nothing new. Disk / 10 GB free.
+  Worktree ~/projects/browser-wt/merge147 (detached) from main f051ba9 (after #146); `git merge --no-ff cddb0e0` -> 77afc63.
+  NOTES/PROGRESS: the branch had merged main in another section order; kept main's order plus the branch-only #112
+  sections, checked every line of both sides present (comm: 0 missing each) and no duplicated heading. No code conflict
+  (browser_fetch.c auto-merged; no A/B per brief). Suites + ASan started 10:49 (logs/104942-147-*.log).
+- Host suites on 77afc63, clang 22.1.8, openjdk 21.0.12.1 [logs/104942-147-suites.log]: "suites failed 0"; network 34/0/0,
+  panels 137/0/0, chrome 99/0/0, browser 207/0/0, layout 293/0/0, web_globals 466/0/0, linux_smoke 30/0/0, wpt_fast
+  "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips).
+- ASan+UBSan on 77afc63, gcc 14.2.0 [logs/104942-147-asan.log]: "suites failed 0", 44 suite summary lines all failed 0;
+  network 34/0/0, panels 137/0/0, chrome 99/0/0, html5lib_tokenizer 6976/0/60; "runtime error" 0; the one SEGV is
+  test_error_log.c:140 test_crash_child (deliberate). Not run under SANITIZE: linux_smoke, DomTest, BrowserTest, raster_diff
+  (printed as skipped), wpt_fast and kagi_stream (not printed).
+- Speedometer on 77afc63 [logs/111911-147-speedometer.log]: 20 "done true", 20 "no error" (PORT 8147, own server, stopped
+  after: 2 -> 0; mirror copied in from main since it is gitignored).
+- Result: main fast-forwarded to this tree, contains viz cddb0e0. No release build, nothing published.
