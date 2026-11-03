@@ -4053,3 +4053,9 @@ Evidence: reports/myanimelist/2026-11-03-owner-windows.png. Reproduced on the Li
   text shows (`.btn-play{text-indent:-9999px}` draws "play" over the trailer cards). getBoundingClientRect of a fixed
   box reports a scrolled top; getComputedStyle(...).zIndex is "". Out of scope per the brief: cmp.inmobi.com console
   errors, reCAPTCHA's DataCloneError.
+- **Relative top/bottom percentages** (found by wpt_fast after the measure fix): they resolved against the width;
+  now of the containing block's height, auto when that is not definite (position-relative-010 passes on its merits).
+- **Cost**: layout A/B, clang -O2, base 6c40c38 vs 9307cf4, 15 rounds x 21 first frames, A/B/A2, host load 1.9
+  [logs/220058-155-layout-ab-verdict.log]: total within noise on hackernews (-0.4 %, floor +-3.7 %), wikipedia
+  (-0.0 %, +-4.3 %), kagi (+0.3 %, +-2.1 %). The live collections cost one native call per read and a query only after
+  a change; not benched separately (Speedometer 20/20 with them). Phone: not measured. Kept.
