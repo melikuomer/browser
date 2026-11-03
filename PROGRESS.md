@@ -7339,3 +7339,10 @@
   Re-run of the tail [logs/174800-149-host-suites-rest.log]: about 113/0/0, panels 137/0/0, network 34/0/0, chrome
   99/0/0, ShellTest 14/0/0. linux_smoke alone [logs/174828-149-linux-smoke.log]: "passed 30 failed 0 skipped 0"
   (dev binary out/browser-dev-linux, local http/https and example.com live through the new connect path).
+- ASan+UBSan (gcc) [logs/174934-149-asan.log]: "suites failed 0"; 45 suites "failed 0" incl. linux_http 12/0/0;
+  html5lib_tokenizer 6976/0/60 (standing known list); the one AddressSanitizer report is test_error_log.c:140
+  test_crash_child (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff
+  (printed), wpt_fast and kagi_stream (not printed). TSan on the new suite only (the thread added is there): 12/0/0 x3,
+  no reports [logs/170937-149-linux-http-asan-tsan.log].
+- Result: branch eyeballs ready for /browser-merge. Not done: a page load through the Linux skin A/B (see the
+  loopback cost above), anything on Windows or a phone. No release build, nothing published.
