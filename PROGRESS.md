@@ -7692,3 +7692,19 @@
 - ASan/UBSan: deferred (owner 2026-11-03). No release build.
 - Screenshots (1920x1010, the owner's width): reports/myanimelist/155-before-{top,scrolled}-1920.png (main 6c40c38),
   155-after-top-1920.png (consent dialog on top, ad rail in place), 155-after-scrolled-agreed-1920.png.
+
+## #158 merge mal 9827702 (#155: myanimelist layout fixes) into main (worker w-c9cce6, 2026-11-03)
+
+- start 23:00 after #156 landed (main 39fafe8): claude-usage weekly all-models 37 %; INBOX read (no entry after
+  2026-10-28 #131). Disk / 5779 MB free. Worktree ~/projects/browser-wt/merge155 (detached) from 39fafe8;
+  `git merge --no-ff 9827702` -> 62975df. Conflicts only in NOTES.md and PROGRESS.md, appended sections on each side
+  (#154/#156 on main, #155 on mal): kept both, main's first; no line of either side dropped; no duplicate NOTES
+  headings. Code: js_web.c, prelude.js, test_web_globals.c auto-merged (both #154 and #155 touched them); layout.c and
+  style.c changed only on mal, no conflict, so #155's layout A/B (within noise on hackernews/wikipedia/kagi) not redone.
+- Host suites on 62975df [logs/225205-158-host-suites.log]: `suites failed 0`; clang 22.1.8, openjdk 21.0.12.1.
+  layout 300/0/0, style 100/0/0, web_globals 501/0/0 (496 + 3 from #154 + 2 from #155), js_workers 56/0/0,
+  browser 215/0/0, linux_smoke 30/0/0 (first run). wpt_fast `passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)`. html5lib_tokenizer 6976/0/60 (the 60 standing skips), html5lib_tree 1792/0/0.
+- Speedometer on 62975df, PORT 8158 [logs/231903-158-speedometer.log]: 20 "done true", 20 "no error". Server left
+  listening by the script, stopped by PID (0 listeners after).
+- ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill; the Windows exe is the next queue item).
