@@ -1,0 +1,9 @@
+== zig 0.17.0, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/mal2/out/browser-probe.exe
+-rwxrwxr-x 1 meliksah meliksah 3714560 Nov  4 00:44 /home/meliksah/projects/browser-wt/mal2/out/browser-probe.exe
+fee54032810621dd741e564a6453fc8da3d4272b7ec02622fc5f5a6c065890dd  /home/meliksah/projects/browser-wt/mal2/out/browser-probe.exe

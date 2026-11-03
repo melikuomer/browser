@@ -2738,6 +2738,12 @@ static void test_user_timing(JsProcess *process)
                 "performance.clearMeasures('a'); var measures = performance.getEntriesByType('measure').length; performance.clearMeasures();"
                 "[left, performance.getEntriesByType('mark').length, measures, performance.getEntriesByType('measure').length].join()",
            "1,0,6,0", "clear_marks_and_measures");
+    // #161: Taboola's loader calls setResourceTimingBufferSize unguarded before its first
+    // request; without it the request path threw and the widget was never asked for.
+    EXPECT(tab, "var names = [typeof performance.setResourceTimingBufferSize, typeof performance.clearResourceTimings,"
+                " String(performance.setResourceTimingBufferSize(performance.getEntries().length + 1000)), String(performance.clearResourceTimings())];"
+                "try { performance.setResourceTimingBufferSize(); names.push('none'); } catch (e) { names.push(e.name); } names.join()",
+           "function,function,undefined,undefined,TypeError", "resource_timing_buffer_controls");
     EXPECT(tab, "var seen = []; var o = new PerformanceObserver(function (list) { seen.push(list.getEntries().map(function (e) { return e.entryType + ':' + e.name; }).join('+')); });"
                 "o.observe({ entryTypes: ['mark', 'measure'] }); performance.mark('one'); performance.measure('two', 'one'); seen.length",
            "0", "observer_mark_measure_is_a_task");

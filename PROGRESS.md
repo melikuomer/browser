@@ -7725,3 +7725,45 @@
   download-page/index-windows-50b42ad28d9e.html; notes download-page/notes-2125084d66a8-exe.html; page rendered and
   `verify-download-page.py download-page/index-windows.html 7ced7957...` printed OK [logs/234757-160-download-page.log].
   Not run on Windows (no device); not published.
+
+## #161 myanimelist anime page: Taboola loader.js "out of memory" + "Uncaught null" (branch mal2 from cc49d4f, worktree ~/projects/browser-wt/mal2, worker w-7d3599)
+- Usage at start 42 % weekly all-models; df 5.0 GB free. INBOX read (last entry 2026-10-28). Dev build
+  [logs/002833-161-build-dev.log]. Driver: DRIVE=out/mal2-drive (own profile), 1920x1010.
+- Taboola's loader is injected by MAL's header-43fd41088e.js only after TCF consent purpose 3/4 (AGREE, then reload).
+- loader.js today (52 lines, 1264442 B, "//ab -> 32"): 52:404655 is inside `function ut(){const e=PB();
+  setTimeout(()=>{ct.push(PB()-e)},0)}`, run by `setInterval(ut, "rbox-perf-el-interval"=1e3)`; pt() every 5e3 drains ct
+  only while dt<=20 (then ct grows by one number per second: ~16 B/s, not a runaway). The one-frame `<anonymous>` stack
+  matches that timer arrow: it is where an allocation fails once the heap is already full, not what fills it.
+- "Uncaught null": vendor/quickjs-ng/quickjs.c:8481-8484 JS_ThrowError2 throws JS_NULL when the InternalError object
+  itself cannot be allocated ("out of memory: throw JS_NULL to avoid recursing"). Same OOM; no page throws null.
+- Seen on Linux: Taboola's request path calls performance.setResourceTimingBufferSize (missing here), caught as
+  "Error in sendTaskToFader" (x2), so no widget content is requested.
+- Heap probe (temporary, not committed: a trace line per tab every 5 s from js_tab_heap, src/c/browser.c browser_run;
+  binaries out/browser-probe-linux, out/browser-probe.exe [logs/003804-161-build-probe.log,
+  logs/004245-161-build-windows-probe.log]). Live = JS_ComputeMemoryUsage malloc_size, the figure the 320 MB cap checks.
+  Linux, consent AGREE + reload, main's prelude: 69.3 MB at 2 min, 0 "out of memory"; again 63.07 MB flat over 2.5 min.
+  Linux, ?taboola-force-perf=true (perf sampling forced on), scrolled to the bottom: 64.17 -> 64.18 MB over 11 min, objects
+  128642 constant, fast-array elements +60/min (Taboola's ct, one per second), 0 OOM.
+  Windows exe under Wine (private prefix copy out/wine-prefix, Xvfb :100): 63.75 -> 64.03 MB over 6 min, 0 OOM, Taboola
+  loaded and logged the same setResourceTimingBufferSize errors; page timers looked stopped there (fast-array count
+  frozen), so that run is weaker evidence than Linux.
+  Not reproduced: the owner's runaway was not seen in about 21 min on Linux or 8 min under Wine.
+- setResourceTimingBufferSize: the loader's TrcCall path calls pf.sb unguarded (`e.sb(e.ge().length+1e3)`) and its
+  perf module's WK() calls it before its first mark. With it missing the widget request (trc.taboola.com/.../trc/3/json)
+  was never sent. Added performance.setResourceTimingBufferSize / clearResourceTimings (src/js/prelude.js; no resource
+  entries are recorded, so both are no-ops). Red on main: web_globals `passed 501 failed 1 skipped 0`
+  (resource_timing_buffer_controls); green `passed 502 failed 0 skipped 0` [logs/011429-161-web-globals-red.log,
+  logs/011521-161-web-globals-green.log].
+  After, Linux, forced perf: widget requested (trc/3/json + log/3/bulk) and rendered (container innerHTML 11130 chars);
+  heap 77.4 MB at 30 s, then 71.85 -> 71.86 MB from 1.5 to 8 min, 0 OOM.
+- Host suites on mal2 with the fix (clang 22.1.8; no Node in these suites) [logs/011539-161-host-suites.log]:
+  `suites failed 1`. Every suite failed 0 except wpt_fast `passed 273 failed 265 skipped 0 (regressions 1, improved 15)`:
+  /url/failure.html 249 -> 0 subtests (load 3.1-3.7). Alone, twice, with the fix: `passed 0 failed 1 skipped 0
+  (regressions 0, improved 1)` [logs/014726-161-wpt-url-failure.log]: the known load timeout (PROGRESS #2368), not
+  this change. web_globals 502/0/0, js_dom 105/0/0, browser 215/0/0, layout 300/0/0; html5lib_tokenizer 60 skipped (the
+  standing skips). ASan/UBSan: deferred (owner 2026-11-03). No hot path changed (two methods on the performance
+  object): no A/B.
+- Speedometer, PORT 8161, fixtures served from the main tree (the worktree has no tests/fixtures/speedometer; a first
+  run without them loaded nothing and was stopped and its log deleted) [logs/021933-161-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the
+  trailing grep, as in #153/#155. Own server stopped after (0 listening on 8161).
+- Not done: the runaway itself (not reproduced). Blocked on the owner: needs heap make-up at the cap from their machine.

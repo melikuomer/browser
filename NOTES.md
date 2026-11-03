@@ -4102,3 +4102,38 @@ Evidence: reports/myanimelist/2026-11-03-owner-windows.png. Reproduced on the Li
   [logs/220058-155-layout-ab-verdict.log]: total within noise on hackernews (-0.4 %, floor +-3.7 %), wikipedia
   (-0.0 %, +-4.3 %), kagi (+0.3 %, +-2.1 %). The live collections cost one native call per read and a query only after
   a change; not benched separately (Speedometer 20/20 with them). Phone: not measured. Kept.
+
+## #161: myanimelist anime page, Taboola's "out of memory" and "Uncaught null" (owner's Windows build, 2026-11-04)
+
+Evidence: reports/myanimelist/2026-11-04-owner-windows-taboola-oom.png. Every error at
+cdn.taboola.com/libtrc/myanimelist/loader.js:52:404655, one `<anonymous>` frame each.
+
+- **Where the errors land is not what fills the heap.** In today's loader (52 lines, "//ab -> 32") 52:404655 is inside
+  `function ut(){const e=PB();setTimeout(()=>{ct.push(PB()-e)},0)}`, which `setInterval(ut, 1e3)` runs for Taboola's
+  event-loop-lag measure. One small push per second. Once the heap is at the cap, the push that has to grow `ct` fails
+  every second, so it is the line the console shows. The growth itself was not seen here.
+- **"Uncaught null" is the same OOM.** vendor/quickjs-ng/quickjs.c:8481-8484: when the InternalError object can't be
+  allocated either, QuickJS throws JS_NULL ("out of memory: throw JS_NULL to avoid recursing"). No page script throws
+  null, and other engines would show their own OOM, not this. In the screenshot one null comes per ~10-11 OOM lines.
+  That fits Taboola's 10 s perf timer (gt, measureInterval 1e4) failing on a smaller allocation next to the 1 s one.
+  This is an inference from the rhythm and was not measured.
+- **Not reproduced.** Heap measured with a temporary probe: js_tab_heap every 5 s into the trace, the malloc_size the
+  320 MB cap checks. Runs on the Linux dev build, consent accepted so the loader loads:
+  - Plain: 63-69 MB, flat.
+  - Taboola's perf sampling forced on (`?taboola-force-perf=true`; it is otherwise on for `traffic:50` = half the
+    loads), scrolled to the bottom: 64.17 -> 64.18 MB over 11 min. Object count was constant; fast-array elements
+    rose 60 a minute, which is `ct`.
+  - Windows exe under Wine: 63.8 -> 64.0 MB over 6 min. Page timers looked stopped under Wine, so this run is weak
+    evidence.
+  0 "out of memory" in every run. Which of (a)-(d) it is stays open: nothing here grew.
+- **Fixed on the way: performance.setResourceTimingBufferSize / clearResourceTimings were missing.** Taboola calls
+  `pf.sb(...)` unguarded, both on its widget request path (TrcCall) and in its perf module's WK() before its first
+  mark. Here that threw "Error in sendTaskToFader", and the widget request (trc.taboola.com/myanimelist/trc/3/json)
+  was never sent: a path no other browser takes. Both are no-ops now, because the timeline records no resource
+  entries. With them, the widget is requested and rendered (11130 chars). The heap was 77.4 MB at 30 s, then held at
+  71.85-71.86 MB from 1.5 to 8 min with perf forced on, 0 OOM. The owner's build took the throwing path, so this is
+  not the fix for the runaway. It only takes away one difference from Chrome.
+- **What would find the runaway:** the heap's make-up at the moment the cap is hit on the owner's machine. Two ways
+  to get it: about:memory's "JS heap (tab N)" rows when it happens, plus how long the tab was open and what was done
+  in it; or a one-time error-log line with js_tab_heap's breakdown the first time a page hits the cap, so log.export
+  carries it. The second is not built; it waits for the owner's call.
