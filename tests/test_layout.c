@@ -2492,6 +2492,26 @@ static void test_positioned_percent_width(void)
         snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
     check(drawer && near(drawer->x, 85) && near(drawer->size, 310), "absolute_shrink_to_fit_fixed_width_child_past_containing_block", detail);
     free(parsed.items);
+    // A relative box's top/bottom percentages are of its containing block's height, and act as
+    // auto when that height is not definite (WPT css-position/position-relative-010; they were
+    // resolved against the width). Found when #155's measure change gave this table its width.
+    parsed = layout_html("<style>body{margin:0}</style><table style='border-spacing:0;background:#ff0000'><tbody><tr>"
+                         "<td style='position:relative;top:100%;padding:0'><div style='width:100px;height:100px;background:#00ff00'></div>"
+                         "</td></tr></tbody></table>",
+                         800);
+    drawer = rect_position(&parsed, 0xFF00FF00u) != UINT32_MAX ? &parsed.items[rect_position(&parsed, 0xFF00FF00u)] : NULL;
+    if (drawer)
+        snprintf(detail, sizeof detail, "green at y %.2f", drawer->y);
+    check(drawer && near(drawer->y, 0), "relative_top_percent_of_indefinite_height_is_auto", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:200px;width:400px'>"
+                         "<div style='position:relative;top:50%;height:10px;background:#00ff00'></div></div>",
+                         800);
+    drawer = rect_position(&parsed, 0xFF00FF00u) != UINT32_MAX ? &parsed.items[rect_position(&parsed, 0xFF00FF00u)] : NULL;
+    if (drawer)
+        snprintf(detail, sizeof detail, "green at y %.2f", drawer->y);
+    check(drawer && near(drawer->y, 100), "relative_top_percent_of_containing_height", detail);
+    free(parsed.items);
 }
 
 // #99, the same pages: black and white discs over YouTube's icon buttons. Its touch feedback

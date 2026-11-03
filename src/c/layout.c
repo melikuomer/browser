@@ -7948,8 +7948,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         if (computed->position == POSITION_RELATIVE) {
             dx = computed->inset[SIDE_LEFT].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_LEFT], containing)
                  : computed->inset[SIDE_RIGHT].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_RIGHT], containing) : 0;
-            dy = computed->inset[SIDE_TOP].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_TOP], containing)
-                 : computed->inset[SIDE_BOTTOM].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_BOTTOM], containing) : 0;
+            // top/bottom percentages are of the containing block's height, and act as auto when
+            // it is not definite (layout->containing_height < 0 here: the parent's, restored).
+            float vertical = layout->containing_height;
+            const Length *top = &computed->inset[SIDE_TOP];
+            const Length *bottom = &computed->inset[SIDE_BOTTOM];
+            int top_set = top->kind == LENGTH_FIXED && (top->percent == 0 || vertical >= 0);
+            int bottom_set = bottom->kind == LENGTH_FIXED && (bottom->percent == 0 || vertical >= 0);
+            dy = top_set ? resolve_length(top, vertical) : bottom_set ? -resolve_length(bottom, vertical) : 0;
         }
         // transform: translate(): percentages are of the box itself (off-canvas menus use
         // translateX(-100%) to hide).
