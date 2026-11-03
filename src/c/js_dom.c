@@ -3640,6 +3640,11 @@ int64_t js_dom_run_timers(JsPage *page)
         }
     }
     arena_release(page->document->arena, ids);
+    return js_dom_next_timer(page);
+}
+
+int64_t js_dom_next_timer(JsPage *page)
+{
     if (page->timer_count == 0)
         return -1;
     int64_t next = page->timers[0].due_ms;
@@ -3647,7 +3652,7 @@ int64_t js_dom_run_timers(JsPage *page)
         if (page->timers[index].due_ms < next)
             next = page->timers[index].due_ms;
     }
-    int64_t delay = next - js_process_now(process);
+    int64_t delay = next - js_process_now(page->tab->process);
     return delay > 0 ? delay : 0;
 }
 

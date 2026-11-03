@@ -1,0 +1,46 @@
+| site | metric | A median | B median | B/A median | B/A min | A/A floor (95 %) | verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| example | first_paint_ms | 5.73 | 5.92 | 1.033 | 0.985 | ±9.8 % | within noise (floor ±9.8 %) |
+| example | complete_ms | 6.02 | 6.14 | 1.020 | 0.984 | ±24.8 % | floor > 20 %: slowest B vs fastest A 53 % |
+| hackernews | first_paint_ms | 11.65 | 10.90 | 0.936 | 0.991 | ±15.6 % | within noise (floor ±15.6 %) |
+| hackernews | complete_ms | 17.19 | 16.64 | 0.968 | 0.995 | ±32.3 % | floor > 20 %: slowest B vs fastest A 81 % |
+| wikipedia | first_paint_ms | 34.94 | 36.62 | 1.048 | 1.008 | ±12.0 % | within noise (floor ±12.0 %) |
+| wikipedia | complete_ms | 49.11 | 49.14 | 1.001 | 1.002 | ±8.4 % | within noise (floor ±8.4 %) |
+| github | first_paint_ms | 114.76 | 115.09 | 1.003 | 0.977 | ±10.4 % | within noise (floor ±10.4 %) |
+| github | complete_ms | 127.97 | 127.82 | 0.999 | 0.980 | ±15.4 % | within noise (floor ±15.4 %) |
+| google-home | first_paint_ms | 12.26 | 12.44 | 1.015 | 0.978 | ±9.4 % | within noise (floor ±9.4 %) |
+| google-home | complete_ms | 49.73 | 51.51 | 1.036 | 1.002 | ±7.6 % | within noise (floor ±7.6 %) |
+| kagi | first_paint_ms | 12.49 | 12.52 | 1.002 | 0.998 | ±8.2 % | within noise (floor ±8.2 %) |
+| kagi | complete_ms | 14.73 | 14.74 | 1.001 | 0.997 | ±8.3 % | within noise (floor ±8.3 %) |
+| dotnet | first_paint_ms | 30.71 | 31.25 | 1.018 | 0.992 | ±12.0 % | within noise (floor ±12.0 %) |
+| dotnet | complete_ms | 455.13 | 461.75 | 1.015 | 1.003 | ±7.5 % | within noise (floor ±7.5 %) |
+| marginalia | first_paint_ms | 12.98 | 13.64 | 1.051 | 1.016 | ±13.0 % | within noise (floor ±13.0 %) |
+| marginalia | complete_ms | 15.82 | 16.40 | 1.037 | 1.016 | ±11.4 % | within noise (floor ±11.4 %) |
+| wikipedia-portal | first_paint_ms | 13.17 | 13.11 | 0.995 | 0.998 | ±9.0 % | within noise (floor ±9.0 %) |
+| wikipedia-portal | complete_ms | 33.99 | 32.98 | 0.970 | 0.985 | ±5.5 % | within noise (floor ±5.5 %) |
+| facebook | first_paint_ms | 18.92 | 20.38 | 1.077 | 0.996 | ±17.1 % | within noise (floor ±17.1 %) |
+| facebook | complete_ms | 768.09 | 781.33 | 1.017 | 1.003 | ±4.3 % | within noise (floor ±4.3 %) |
+| google-signin | first_paint_ms | 44.93 | 45.32 | 1.009 | 0.995 | ±6.6 % | within noise (floor ±6.6 %) |
+| google-signin | complete_ms | 264.83 | 272.52 | 1.029 | 0.995 | ±6.2 % | within noise (floor ±6.2 %) |
+| kagi-home | first_paint_ms | 12.17 | 12.03 | 0.988 | 0.985 | ±7.4 % | within noise (floor ±7.4 %) |
+| kagi-home | complete_ms | 17.82 | 17.42 | 0.978 | 0.995 | ±6.6 % | within noise (floor ±6.6 %) |
+
+| site | JNI before (first paint / complete / settled) | JNI after (first paint / complete / settled) |
+|---|---:|---:|
+| example | 10 / 15 / 15 | 10 / 15 / 15 |
+| hackernews | 15 / 27 / 111 | 14 / 36 / 94 |
+| wikipedia | 18 / 29 / 45 | 17 / 28 / 42 |
+| github | 80 / 88 / 92 | 78 / 86 / 90 |
+| google-home | 12 / 30 / 42 | 12 / 30 / 42 |
+| kagi | 26 / 38 / 64 | 22 / 34 / 60 |
+| dotnet | 44 / 72 / 93 | 66 / 79 / 100 |
+| marginalia | 23 / 29 / 31 | 21 / 25 / 27 |
+| wikipedia-portal | 12 / 22 / 25 | 12 / 22 / 25 |
+| facebook | 47 / 80 / 98 | 44 / 77 / 96 |
+| google-signin | 10 / 26 / 33 | 10 / 26 / 33 |
+| kagi-home | 20 / 32 / 58 | 21 / 33 / 58 |
+
+| metric | B/A geomean [95 %] | A2/A geomean [95 %] (the floor) | sites B < A | sites A2 < A | sites, rounds |
+|---|---:|---:|---:|---:|---|
+| first_paint_ms | 1.014 [0.996, 1.060] | 1.011 [0.990, 1.043] | 3 | 3 | 12, 15 |
+| complete_ms | 1.005 [0.987, 1.058] | 1.015 [0.987, 1.063] | 4 | 3 | 12, 15 |

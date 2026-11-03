@@ -1,0 +1,19 @@
+== t4
+[top got] inner img load 0 (x2)
+[top got] inner script ran #data
+[top got] inner script ran #http
+[top got] inner timeout1500 fired #data
+[top got] inner timeout1500 fired #http
+== t5
+[top got] inner img load 0 (x2)
+[top got] inner script ran #data
+[top got] inner script ran #data2
+[top got] inner script ran #none
+[top got] inner timeout1500 fired #data
+[top got] inner timeout1500 fired #data2
+[top got] inner timeout1500 fired #none
+== t6
+[top got] inner5 script ran #a
+[top got] inner5 script ran #b
+[top got] inner5 timeout1500 fired #a
+[top got] inner5 timeout1500 fired #b

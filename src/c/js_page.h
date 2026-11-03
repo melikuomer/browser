@@ -157,6 +157,7 @@ typedef struct JsPage {
 
     // Set by every mutation that can change what layout draws; the shell takes it once
     // per frame (js_tab_take_dirty), so a loop of 1000 appendChild calls costs one layout.
+    // A frame's is taken by the frame image pass instead (js_tab_frame_image_requests).
     int dirty;
 
     // Forms. A submission waits here for the shell (form.submit(), a submit button,
@@ -555,6 +556,8 @@ JsPage *js_dom_page_of_node(JsPage *page, JSValueConst value);
 int js_dom_summary_activate(JsPage *page, uint32_t node);
 // Runs due timers; returns ms until the next one is due, or -1 when none are pending.
 int64_t js_dom_run_timers(JsPage *page);
+// ms until this page's soonest timer is due (0: due now), -1 with none. Reads, runs nothing.
+int64_t js_dom_next_timer(JsPage *page);
 // Moves focus (NODE_NONE: none), firing 'change' at a text field that was edited since
 // it got focus, then 'blur' and 'focus'. Bumps focus_generation.
 void js_dom_focus(JsPage *page, uint32_t node);

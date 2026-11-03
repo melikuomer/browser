@@ -308,6 +308,27 @@ int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedIma
 int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, uint32_t pixel_width, uint32_t pixel_height,
                                   uint32_t natural_width, uint32_t natural_height);
 void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index);
+// Images in frames (#151). A frame's images are fetched so their load and error events fire
+// and their natural size is known, as in any document (HTML "update the image data"). They are
+// not painted (layout.c leaves IMAGE items out of a frame's list: the skin's bitmaps are keyed
+// by the top document's image table), so every one is asked for whatever its box, and the
+// pixels are dropped once installed.
+typedef struct JsFrameImageRequest {
+    uint32_t realm;          // the frame page's realm_id: a frame navigated since has another
+    uint32_t version;        // the PageImage generation when asked: a src changed since is stale
+    const char *base;        // the frame's URL, to resolve the source against (frame arena: use now)
+    const char *source;      // the raw source, request.source_length bytes (frame arena: use now)
+    ImageRequest request;
+} JsFrameImageRequest;
+// Images every frame (at any depth) wants now, moved to LOADING. Writes up to capacity.
+uint32_t js_tab_frame_image_requests(JsTab *tab, JsFrameImageRequest *output, uint32_t capacity);
+// The document of the frame page with this realm, or NULL when it is gone.
+Document *js_tab_frame_image_document(JsTab *tab, uint32_t realm);
+// A frame image settled: decoded (pixels; taken and freed), decoded by the platform
+// (platform_size: pixel width, height, natural width, height), or neither (broken). Fires
+// load or error in the frame's document. A stale answer (frame gone, src changed) is dropped.
+void js_tab_frame_image_settled(JsTab *tab, uint32_t realm, uint32_t index, uint32_t version, DecodedImage *decoded,
+                                const uint32_t *platform_size);
 
 // ---- web globals (milestone 5.1) -------------------------------------------------------
 

@@ -586,6 +586,28 @@ static void *serve_connection(void *argument)
                  "<script>window.runs++</script><script src='/slow?frame-%s'></script>",
                  first ? "first" : "second", first ? "first" : "second");
         respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/frame-images") == 0) {
+        // #151: images inside iframes. Each frame makes one Image (a data: URL, an http GIF, a
+        // 404) and a 300 ms timer, and posts what fires to the top page (a postMessage is a task
+        // in the receiving window: #148's "lost" frame timer was a message nobody ran).
+        const char *page = "<title>frame images</title><script>window.got = []; window.addEventListener('message', function (e) { got.push(e.data); });</script>"
+                           "<iframe src='/frame-img?data'></iframe><iframe src='/frame-img?http'></iframe><iframe src='/frame-img?missing'></iframe>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/frame-img") == 0) {
+        const char *kind = strstr(target, "data") ? "data" : strstr(target, "http") ? "http" : "missing";
+        const char *source = strcmp(kind, "data") == 0 ? "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+                             : strcmp(kind, "http") == 0 ? "/pixel.gif" : "/gone.gif";
+        snprintf(answer, sizeof answer,
+                 "<script>var img = new Image(); img.onload = function () { parent.postMessage('%s load ' + img.naturalWidth, '*'); };"
+                 " img.onerror = function () { parent.postMessage('%s error', '*'); }; img.src = '%s';"
+                 " setTimeout(function () { parent.postMessage('%s timer', '*'); }, 300);</script>",
+                 kind, kind, source, kind);
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/pixel.gif") == 0) {
+        static const unsigned char gif[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                            0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00,
+                                            0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x01, 0x44, 0x00, 0x3b};
+        respond(connection, 200, "Content-Type: image/gif\r\n", (const char *)gif, sizeof gif);
     } else if (strcmp(path, "/dl-page") == 0) {
         // #134: a page with a download link whose server would have it shown, and a failing one.
         const char *page = "<title>downloads</title><p><a id=named href='/dl-html' download='chosen.bin'>save</a></p>"
@@ -1108,6 +1130,25 @@ static void script_mime_cases(void)
     if (syntax)
         print_console(browser);
     check(!syntax, "no_html_parsed_as_script", detail);
+    stop(&host);
+}
+
+// #151: an image in a child document fires load or error exactly as one in the top document
+// (HTML "update the image data"), and the child's timers keep running while its image loads.
+static void frame_image_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    open_path(&host, "/frame-images");
+    // Only the browser's own loop runs here: an evaluate would run due timers itself and hide a
+    // timer the loop forgot (the read below runs before evaluate's own timer pass).
+    host_run_for(&host, 2500);
+    char *got = evaluate(browser, "window.got.slice().sort().join()");
+    printf("  (frame images: %s)\n", got);
+    check(strstr(got, "data load 1") != NULL, "frame_data_image_fires_load", got);
+    check(strstr(got, "http load 1") != NULL, "frame_http_image_fires_load", got);
+    check(strstr(got, "missing error") != NULL, "frame_missing_image_fires_error", got);
+    check(strstr(got, "data timer") && strstr(got, "http timer") && strstr(got, "missing timer"), "frame_timers_run_while_images_load", got);
     stop(&host);
 }
 
@@ -2394,6 +2435,7 @@ int main(int argument_count, char **arguments)
         session_cases();
         cancel_cases();
         slot_table_full_cases();
+        frame_image_cases();
         script_mime_cases();
         download_cases();
     } else
