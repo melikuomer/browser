@@ -7425,3 +7425,12 @@
   [logs/194000-151-load-ab2.log + .verdict.txt]: same setup, 15 rounds x 12 sites: first paint B/A geomean 1.014
   [0.996, 1.060], floor A2/A 1.011 [0.990, 1.043]; complete 1.005 [0.987, 1.058], floor 1.015 [0.987, 1.063]:
   within noise (floor about +-5 %). Phone: not measured.
+- Live 7 on a958171's tree (plain dev binary, 120 s) [out/c151/live7-retest/{out.log,console.txt,shot-*.png}]: the
+  first challenge passed again (ci 200, pat, brunhild, the parent's result POST, claude.ai/ 302 -> /login), and
+  /login answered 403 with a second challenge, which stalled at "Verifying... Stuck? Troubleshoot" and ended with an
+  eb POST (shot-120s.png). Tally of plain loads since the fixes: first challenge passed 3 of 4 (live 5, 6, 7; live 4
+  overran), /login 200 once (live 5, assets then failed under gdb), 403 twice. #148's 15 loads: 0 passed.
+- Result: (1) and (2) fixed with tests (a958171); (3) answered above; claude.ai not opened yet. Next blocker: the
+  second challenge on /login (cf_clearance is stored for claude.ai, out/c151/live6-plain/browser/cookies.bin) stalls
+  the way the first used to, on the same ~11.6 s synchronous VM run against the widget's 10 s budget; whether
+  /login's request carried cf_clearance was not checked (the trace does not log request headers). 7 live loads.
