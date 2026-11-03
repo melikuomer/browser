@@ -3599,3 +3599,85 @@ panel.reset (a new command) in its rows. tests/panels-layouts.sh [logs/232534-10
 the bottom, the console on the right, a vertical tab list on the left, all three at once, two pages, views split
 and stacked, a seam dragged with the mouse (tests/linux_input.c drag) and the reset; PNGs in
 out/panels-layouts-106 (looked at).
+
+## #107: panels, phase 4 of 4: Android
+
+The brief: core-drawn panels on Android behind a config key, the native bottom bar staying the default until the owner
+has tried the core one on the phone; PageView draws the core's chrome; the URL field gets the soft keyboard through an
+InputConnection like page inputs; the default Android layout reproduces today's thumb-reach bottom bar and its swipes.
+
+**The switch.** `global android.chrome native|core` (config.c, global only, default native). The core resolves it in
+send_chrome into PlatformChrome.chrome_panels; jni_browser.c packs it as one more byte at the end of the chrome message
+(Browser.Chrome.chromePanels, read only when present). MainActivity.showChrome flips modes when it differs:
+setCoreChrome hides the native bar, strip, palette, status line, load bar and console views, tells PageView, and posts
+the panel area; back to native posts a 0 x 0 area (panels_run then does nothing) and the views come back. Set it with
+the palette: `>config.set global android.chrome core`, or about:config.
+
+**The phone's layout is shipped config, its own text.** config_shipped_phone (config_shipped.c), picked by
+BrowserConfig.phone_layout, which jni_browser.c always sets (it is the phone's skin; WPT on the JVM posts no area, so
+nothing is laid out there). Same settings text as the desktop's (one macro), other layout lines, the same ids per piece
+so a hand-written `panel 4 ...` is the toolbar in both:
+
+    panel 1 layout 0 split-y 1
+    panel 5 layout 1 page 0.6
+    panel 6 layout 1 console 0.4,140px
+    panel 3 layout 1 tabs 40px
+    panel 4 layout 1 toolbar 48px
+
+Why no column: nothing shares the page's width on a phone by default; a panel.split / panel.add makes one when needed
+(tested: panel.add browser.tabs puts the view beside the page and the bar stays at the bottom; panel.reset gives the
+page back).
+
+**The tab strip takes room only while shown**, as the closed console already did. browser_post_panel_area's last
+argument became flags: PANEL_AREA_CONSOLE (1: what every desktop skin's 0/1 meant, so no desktop caller changed) and
+PANEL_AREA_NO_TABS (2). panels.c is_hidden reads both (the parameter is area_flags now; it was console_open). The phone
+posts NO_TABS until the tab count button is pressed, so the default screen is today's: page, then the 48 px bar.
+
+**The bar.** chrome.c build_phone_toolbar (ChromeFrame.phone): back (enabled while the tab has history either way, as
+the native one), the URL field (the title at rest, the address while loading or edited, "Search or type a URL" when
+empty), the tab count in a rounded box (CHROME_HIT_TABS_TOGGLE, new), the console button; 52 px buttons, the field the
+rest; the load bar 3 px on its top edge. The palette hangs from the whole bar's width and opens upward (#105's rule
+for a bottom toolbar). chrome_phone_layout is the shipped arithmetic for the skin's first frames, held equal to
+panels.c's placement as floats at 9 sizes x 4 rooms (test_chrome phone_layout_is_the_phone_shipped_layout).
+
+**What a touch means is decided in C** (chrome_phone.{h,c}, plain C, no JNI): PageView classifies the finger (down on
+the page: the page's own GestureDetector as before, its events offset into the page rect; down elsewhere: a tap, a
+long press after the system's timeout, a swipe past the touch slop, or drags in a panel) and calls chromeTouch; the
+answer is one ChromeAction (post a command, an editor took the keyboard, post the area again, a panel input, a console
+line, go to the background, the search engine menu) that MainActivity.applyChromeAction carries out. The native
+BottomBar's rules, now in chrome_phone.c swipe(): from anywhere on the toolbar, 48 px of travel, more along than
+across: up opens the URL field with the address selected, left the next tab, right the previous, no wrap; off while
+the field is edited. Long press on back: forward. Long press on the field at rest: the search engine menu. Tap on back
+with no history: moveTaskToBack, as goBack did. The system back key: leave the field if editing, else back or the
+background (chrome_phone_back). Why in C: the host tests drive exactly what the phone runs (test_chrome 45 cases,
+BrowserTest 15 over JNI), and the next skin with touch gets them for free.
+
+**The keyboard.** chromeMirror is a second FieldMirror (1 px, transparent, under the page, as the page fields' one):
+the IME talks to a real EditText, so composition, autocorrect, backspace, selection and the IME's own paste are the
+platform's. Every change sends its whole state (text, selection, composing region; UTF-16 offsets turned into UTF-8
+bytes in Java) to chrome_phone_mirror -> chrome_editor_mirror (offsets clamped to the text and onto a code point's first
+byte). ChromeLineEditor gained selection_start/end and composition_start/end, which only the phone toolbar draws (the
+selection tinted, the composing word underlined); desktop editors never set them. Which editor (URL field or console
+input) and its selection come back through chromeEditor when an editor takes the keyboard; Enter is chromeEnter (the
+URL field: chrome_url_enter as on the desktop; the console: the line out of a copy, the input emptied).
+
+**State and threads.** One process-lifetime ChromePhone in jni_browser.c under a mutex (the core outlives Activities,
+so does this): the core thread copies PlatformChrome, Platform.panels (rects and the panels' lists; Android now sets
+Platform.panels) and the console text into it; the UI thread's natives build, hit-test and edit. The metrics are the
+page's (copied once at create). PageView keeps the last chrome list, page rect and panel lists; refreshChrome rebuilds
+them after a chrome message, a panels message, an action, a mirror edit or a size change, not per frame.
+
+**PageView.** The page is drawn in its rect (clip + translate inside the scrolled canvas) and every page metric
+(scroll range, layout width, height, revealCss, the viewport posted) is the rect's; the chrome's and the panels' lists
+are drawn at density over the view in its own coordinates. The draw loop moved into drawList(canvas, list, scale,
+top, height) unchanged; native mode calls it once with the view's numbers (snap reads drawScale instead of scale). The
+vertical scrollbar is off in core mode (it would cross the bar). Videos' TextureViews are offset by the page rect.
+
+**Not done, on purpose or for later.**
+- Seams on the phone: the console's top edge is not draggable (a 6 px band nobody can aim at; a tap there is the
+  page's). Resizing is panel.* commands or config.txt for now.
+- Selecting text in the drawn URL field by dragging: the IME's cursor keys and its select-all work; a long press on the
+  field opens the search engine menu as the native one did (that native field's own selection handles are gone).
+- <select> keeps the platform dialog; the status line is the core's bubble on the page's bottom-left corner instead of
+  the native yellow strip above the bar.
+- Two live pages, as on the desktop (#106's limit).

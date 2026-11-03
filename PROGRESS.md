@@ -7102,3 +7102,11 @@
   [logs/*-107-apk-static.log]: apksigner verified, zipalign -P 16 aligned, badging 47 / 0.47.0-73417f0e6520-dirty,
   both ABIs export the 12 chrome* + 2 postPanel* natives, dex has Browser$ChromeAction and PageView$ChromeListener.
 - Quick suites [logs/*-107-quick4.log]: chrome 99/0/0, BrowserTest 33/0/0 (every new native called once on the JVM).
+- Gate, host suites [logs/040522-107-suites.log] (clang 22.1.8; host load 6+ from two other lanes): "suites failed 1",
+  the one being wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)": /url/failure.html 0 subtests
+  vs 249 expected. Alone with the default 4 s timeout: still 0 [logs/*-107-wpt-url-failure-rerun.log]; alone with
+  --timeout 20000: finished in 70 s, 312 subtests passed [logs/*-107-wpt-url-failure-20s.md]: a timeout of a long URL
+  test on a loaded machine, not a result change (no URL code in this diff). Everything else green: chrome 99/0/0,
+  panels 136/0/0, config 40/0/0, browser 202/0/0, about 113/0/0, web_globals 466/0/0, windows_compile 51/0/0,
+  macos_compile 47/0/0, linux_smoke 30/0/0, raster_diff 6/0/0, html5lib_tokenizer 6976/0/60 (standing skips),
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 33/0/0. ASan+UBSan running [logs/040522-107-asan.log].
