@@ -486,6 +486,24 @@ static void test_cross_realm_post_message(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #162: a frame removed with console entries waiting: they are written unread (its context is
+// about to go), and the top page's own entries around them keep their places.
+static void test_frame_console_settled_unread(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=host></div>", "https://example.com/top.html");
+    EXPECT(tab, "window.reads = 0; var f = document.createElement('iframe'); document.body.appendChild(f);"
+                "console.log({get top1() { reads++; return 1; }});"
+                "f.contentWindow.console.log({get inFrame() { window.reads++; return 1; }});"
+                "console.log({get top2() { reads++; return 2; }}); f.remove(); reads",
+           "0", "frame_console_logged_unread");
+    js_tab_run_timers(tab);
+    char *text = take_console(tab);
+    check(strcmp(text, "{\"top1\":1}\n[unread object]\n{\"top2\":2}\n") == 0, "frame_console_settled_in_place", text);
+    free(text);
+    EXPECT(tab, "reads", "2", "frame_console_frame_getter_never_ran");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -502,6 +520,7 @@ int main(int argc, char **argv)
     test_frames_in_subtrees_and_shadow_trees(process);
     test_cross_realm_post_message(process);
     test_history_methods_follow_this(process);
+    test_frame_console_settled_unread(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

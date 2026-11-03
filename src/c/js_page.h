@@ -395,6 +395,36 @@ struct JsProcess {
     struct MediaRuntime *media_runtime;
 };
 
+// A console.* call that logged an object (#162), waiting to be formatted. Nothing of the
+// arguments is read when the call is made: no getter, toString, valueOf or property walk runs
+// inside the page's code. They are read once, when someone looks (the console shown, the
+// error log exported, about:log), or never: an entry pushed out of the bound, cleared, or
+// left when its page ended is written without reading any object ("[unread object]").
+// A call with no object among its arguments runs no page code to format, so it is formatted
+// at once and never waits here.
+typedef struct JsConsoleEntry {
+    // The realm that logged it: its context formats it. An entry never outlives it: frame_destroy
+    // and page_destroy settle their entries before the context goes.
+    JsPage *page;
+    JSValue *arguments;  // malloc'd, argument_count values held (one reference each)
+    uint32_t argument_count;
+    uint32_t arguments_not_kept;  // past CONSOLE_ARGUMENT_LIMIT: counted, not held
+    // Where its text goes in JsTab.console: entries are in call order and so are their
+    // offsets, and the bytes before the oldest entry's offset are the ones ready to show.
+    size_t offset;
+    // console.error's: the error log entry is written when it is formatted, at the call's time.
+    int64_t wall_ms;
+    int64_t monotonic_ms;
+    uint8_t is_error;
+} JsConsoleEntry;
+
+// At most this many calls wait per tab, oldest settled unread first. Each holds its arguments
+// alive in the page's heap, so the bound is what keeps a page that logs in a loop from keeping
+// everything it ever logged. Chrome's console message storage keeps 1000 (recalled, not checked
+// against its source here).
+#define CONSOLE_PENDING_LIMIT 1000
+#define CONSOLE_ARGUMENT_LIMIT 64
+
 struct JsTab {
     JsProcess *process;
     uint32_t id;  // error log entries name the tab by this (1, 2, ... per process)
@@ -403,6 +433,13 @@ struct JsTab {
     size_t console_length;
     size_t console_capacity;
     int console_overflowed;
+    // The waiting calls: a ring of CONSOLE_PENDING_LIMIT, allocated on the first one (tab
+    // lifetime). generation moves on every clear, so a format that ran page code can tell that
+    // the console it was writing into was emptied meanwhile.
+    JsConsoleEntry *console_entries;
+    uint32_t console_entry_first;
+    uint32_t console_entry_count;
+    uint32_t console_generation;
     uint32_t navigation_count;
     // Web globals: sessionStorage for this tab, what the shell says about the viewport
     // (CSS px: inner width, inner height, scroll x, scroll y) and its history length, and

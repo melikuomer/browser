@@ -1195,34 +1195,8 @@
     // ---- console -----------------------------------------------------------------------
 
     if (global.console) {
-        // The Console Standard's Formatter (#113): a first argument with %s %d %i %f %o %O %c takes
-        // the arguments after it; %c's CSS is consumed and not drawn. The formatted text is one
-        // argument, so the error log, which keeps the first, keeps the whole message.
-        ['log', 'info', 'warn', 'error', 'debug'].forEach(function (name) {
-            var print = global.console[name];
-            if (typeof print !== 'function')
-                return;
-            define(global.console, name, function () {
-                var list = Array.prototype.slice.call(arguments);
-                if (typeof list[0] !== 'string' || list[0].indexOf('%') < 0 || list.length < 2)
-                    return print.apply(this, list);
-                var used = 1;
-                var text = list[0].replace(/%([sdifoOc])/g, function (whole, specifier) {
-                    if (used >= list.length)
-                        return whole;
-                    var current = list[used++];
-                    switch (specifier) {
-                    case 's': return typeof current === 'symbol' ? current.toString() : String(current);
-                    case 'd':
-                    case 'i': return typeof current === 'symbol' ? 'NaN' : String(parseInt(current, 10));
-                    case 'f': return typeof current === 'symbol' ? 'NaN' : String(parseFloat(current));
-                    case 'c': return '';
-                    default: return typeof current === 'object' && current !== null ? JSON.stringify(current) || String(current) : String(current);
-                    }
-                });
-                return print.apply(this, [text].concat(list.slice(used)));
-            });
-        });
+        // log/info/warn/error/debug are C's (js_seam.c console_log): the Console Standard's
+        // Formatter (#113) runs there, and only when someone looks at the console (#162).
         define(global.console, 'clear', function () { native.clearConsole(); });
         ['trace', 'dir', 'dirxml', 'table', 'group', 'groupCollapsed'].forEach(function (name) {
             if (!global.console[name])

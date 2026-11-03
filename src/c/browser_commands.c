@@ -305,6 +305,8 @@ static void run_log_export(Browser *browser, const BrowserCommand *command, cons
 {
     (void)argument;
     (void)length;
+    // console.error calls still waiting (#162) are formatted first, so the ring holds their text.
+    browser_console_format_all(browser);
     size_t navigations_capacity = RECENT_NAVIGATIONS * 330;
     size_t log_capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES;
     // The User-Agent in effect (#86's ua key, global), then each site or tab override with

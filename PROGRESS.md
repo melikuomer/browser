@@ -7725,3 +7725,32 @@
   download-page/index-windows-50b42ad28d9e.html; notes download-page/notes-2125084d66a8-exe.html; page rendered and
   `verify-download-page.py download-page/index-windows.html 7ced7957...` printed OK [logs/234757-160-download-page.log].
   Not run on Windows (no device); not published.
+
+## #162: lazy console (worker w-e5c336, 2026-11-04, worktree ~/projects/browser-wt/console, branch console from main cc49d4f)
+
+- Start: usage 44 % weekly all-models; INBOX read (nothing after 2026-10-28 #131); disk / 4.7 GB free; load 0.5.
+  Read JOB-RULES, NOTES #113/#117/#154, the owner's screenshot reports/2026-11-04-owner-windows-claude-console.png.
+- Where formatting happens today: src/js/prelude.js:1201-1224 (the Formatter wraps log/info/warn/error/debug; %o is
+  JSON.stringify, which is why the widget's `'%c%o', css, error` prints "{}"), then src/c/js_seam.c console_log
+  (js_display_string: JSON.stringify / toString / .stack for every argument, error_log_add for console.error), all
+  inside the call. JS runs on the core thread; browser_tab.c take_console drains JsTab.console into the tab after
+  each script task; browser->console_open is "console text wanted" (EVENT_CONSOLE_OPEN).
+- Red first [logs/011900-162-red-browser.log]: tests/test_browser.c lazy_console_cases on main's code: `suite browser:
+  passed 220 failed 7 skipped 0`; red: console_closed_reads_no_logged_object (reads 5), console_closed_formats_nothing_yet,
+  console_percent_c_and_error_object ("{}"), console_error_closed_reads_nothing (1), console_bound_closed_reads_nothing
+  (1500), console_bound_reads_only_kept_entries (1500), console_bound_drops_oldest_unread. Not committed (red tree).
+- Implemented (uncommitted until suites pass): src/c/js_seam.c console_log records a call that has an object among its
+  arguments (JsConsoleEntry, src/c/js_page.h: realm page, held argument values, text offset, console.error's time) and
+  reads nothing; the Formatter moved from src/js/prelude.js into C (console_format; %d/%i/%f parse the numeric prefix
+  and use the engine's string-to-number, %o of an Error shows the error, not JSON "{}"). Formatting: js_tab_console_format
+  (browser.c send_console while the console is wanted; browser_commands.c run_log_export; sources.c source_log =
+  about:log; the `errors` console command). Bound: CONSOLE_PENDING_LIMIT 1000 per tab, 64 arguments per call, a waiting
+  entry holds back at most 256 KB of later text; past them, and at frame/page end, entries are written "[unread object]"
+  without running page code. error_log_add_at keeps console.error's call time.
+- Targeted runs [logs/012425-162-browser-after.log] browser 227/0/0; [logs/012629-162-seam-frames.log] js_seam 58/0/0,
+  js_frames 52/0/0, error_log 20/0/0 (new: 15 lazy_* in js_seam, 3 frame_console_* in js_frames).
+- Host suites [logs/012929-162-host-suites.log]: `suites failed 0`, exit 0; clang 22.1.8 (zig cc); browser 227/0/0,
+  js_seam 58/0/0, js_frames 52/0/0, error_log 20/0/0, web_globals 501/0/0, js_events 51/0/0, about 113/0/0, panels
+  137/0/0, linux_smoke 30/0/0; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`;
+  html5lib_tokenizer 6976/0/60 (the 60 standing skips, the only skips), html5lib_tree 1792/0/0. No Node in these
+  suites (C + Java). ASan+UBSan: deferred (owner 2026-11-03).
