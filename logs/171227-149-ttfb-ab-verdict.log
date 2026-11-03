@@ -1,0 +1,10 @@
+example.com: n A 12 B 12 A2 12; errors A 0 B 0 A2 0
+  median A 5678 ms  B 618 ms  A2 5672 ms
+  min    A 5328 ms  B 608 ms  A2 5657 ms;  max A 5699  B 644  A2 5703
+  B/A median 0.109  min 0.114
+  A/A floor (A2/A median, 95 % bootstrap) 0.997 .. 1.001  = -0.3 % .. +0.1 %
+claude.ai: n A 12 B 12 A2 12; errors A 0 B 0 A2 0
+  median A 5680 ms  B 608 ms  A2 5669 ms
+  min    A 5330 ms  B 594 ms  A2 5655 ms;  max A 10689  B 639  A2 5698
+  B/A median 0.107  min 0.111
+  A/A floor (A2/A median, 95 % bootstrap) 0.995 .. 1.003  = -0.5 % .. +0.3 %

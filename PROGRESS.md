@@ -7316,3 +7316,26 @@
   in-suite: blackhole then good 252 ms, interleave 252 ms, refused then good 0 ms, all-blackholed 800 ms, slow AAAA
   50 ms (the Resolution Delay), cancel 201 ms. gcc ASan+UBSan x3 and TSan x3: 12/0/0 each, no reports
   [logs/*-149-linux-http-asan-tsan.log]. Suite wired into tests/run.sh (build + "== suite linux_http").
+- TTFB A/B on this VM [logs/171227-149-ttfb-ab.log, -verdict.log]: tests/measure/ttfb_ab.sh (new; harness
+  tests/measure/ttfb_bench.c includes linux_http.c whole, A = cdd1996's file, B = this tree, same clang 22 -O2,
+  one fresh thread per sample as in the browser, lookup+connect+TLS+GET+first byte), 12 rounds A/B/A2 rotated,
+  load ~1.1. example.com median A 5678 ms, B 618 ms, A2 5672 ms: B/A 0.109 (min 0.114), floor -0.3..+0.1 %.
+  claude.ai median A 5680, B 608, A2 5669 ms: B/A 0.107 (min 0.111), floor -0.5..+0.3 %. Faster by 89 %.
+- Loopback connection-setup A/B [logs/171746-149-loopback-ab.log, -verdict.log]: same harness, plain HTTP to a local
+  python http.server (IPv4 only), median of 40 setups per process, 15 rounds. "localhost": A 1161 us, B 1369 us,
+  A2 1147 us: slower by 18 % (+~210 us per new connection; floor -6.9..+5.8 %): two lookup threads and two
+  getaddrinfo calls instead of one. "127.0.0.1" (no lookup threads): A 837, B 894, A2 848 us: B/A 1.068, floor
+  -7.2..+3.7 %, so slower by ~7 % (+~57 us) at the edge of the floor. The existing page-load benches
+  (tests/measure/load_bench.sh and friends) answer from an in-process fixture network and never reach linux_http.c,
+  so they cannot see this change; a page load through the Linux skin was not run (needs a Linux binary build).
+- Windows: src/win32/win32_platform.c:652 WinHttpConnect, WinHTTP resolves and connects itself; set
+  WINHTTP_OPTION_IPV6_FAST_FALLBACK (140, in zig's mingw winhttp.h:176) on the session after WinHttpOpen. Not run on
+  Windows. Android: src/java/dev/meliksah/browser/Browser.java:948 HttpURLConnection, :954 setConnectTimeout per
+  connect; addresses come from Android's resolver and the platform's okhttp tries routes one by one (not verified
+  on a device); changing that means owning the connect, not a small fix: left, reported.
+- Host suites [logs/171828-149-host-suites.log]: every suite through raster_diff "failed 0" (linux_http 12/0/0,
+  windows_compile 52/0/0, html5lib_tokenizer 6976/0/60 skipped = the standing known list, wpt_fast 273/265/0 with
+  "regressions 0, improved 16" = its known failures); the run hit my outer 1750 s timeout inside linux_smoke.
+  Re-run of the tail [logs/174800-149-host-suites-rest.log]: about 113/0/0, panels 137/0/0, network 34/0/0, chrome
+  99/0/0, ShellTest 14/0/0. linux_smoke alone [logs/174828-149-linux-smoke.log]: "passed 30 failed 0 skipped 0"
+  (dev binary out/browser-dev-linux, local http/https and example.com live through the new connect path).
