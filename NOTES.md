@@ -3655,3 +3655,32 @@ out/panels-layouts-106 (looked at).
 - WPT: html/webappapis/scripting/processing-model-2 is not in the sparse checkout or in wpt_fast. In wpt_fast,
   /dom/events/event-global-is-still-set-when-reporting-exception-onerror.html still fails on "cannot read property
   'Function' of undefined" in its setup (another gap; not traced).
+
+## #68 under Wine (2026-11-03): what ran, what did not, numbers
+
+Wine is not Windows: this is evidence that the exe's Win32 calls do what the skin expects on one implementation of
+them, not the owner's test on Windows. wine-10.0 (Debian 10.0~repack-6), a private Xvfb (:100, no window manager),
+WINEPREFIX=~/.wine-browser. The exe: out/browser-dev.exe built from main 8ed9ea3 (scripts/build-windows.sh dev, zig
+0.17.0) [logs/*-68-build-windows-dev.log], 3 618 304 bytes.
+- Input: Wine ignores XSendEvent's synthetic key events (tests/linux_input.c typed nothing into the URL field); real
+  device events through XTest work. tests/wine_input.c (new; libXtst.so.6 is installed, its header is not) lists the
+  top-level windows and clicks, types, presses keys, scrolls and drags through XTest.
+- Worked (screenshots in out/wine68, looked at): first paint and the chrome; typing an address and Enter; a page over
+  plain HTTP from the fixtures server; HTTPS through WinHTTP (example.com, en.wikipedia.org, news.ycombinator.com);
+  JavaScript (demo.html: timers, click handlers, DOM changes); a page text field (typed text shown, caret drawn);
+  PNG, JPEG, GIF and BMP images in a page (the core decodes them); the console (F12, a line evaluated); Ctrl+T, the
+  palette (">panel.split.right page"), two pages side by side and a seam dragged with the mouse (#106); Alt+F4 exits
+  cleanly (session.bin, cookies.bin written under %LOCALAPPDATA%\Browser), and the next start restores the tabs.
+- Numbers, Wine on this VM (not Windows, not measured on Windows) [logs/073056-68-wine-startup.log]: launch to the window viewable 1115 ms on the
+  first run (Wine's own start), then 371, 382, 371, 383 ms; Alt+F4 to the process gone 19-135 ms. Resident memory
+  with 3 tabs (example, demo, duckduckgo fixture) 74.9 MB, peak 80.6 MB (VmRSS/VmHWM of the exe's process).
+- Seen, Wine only (fonts): the reload button's U+21BB, a CJK paragraph and U+FFFD draw as empty boxes. The fallback list
+  (win32_text.c) names Windows fonts (Segoe UI Symbol, Microsoft YaHei...) that this Wine does not have; Windows has
+  them. Not changed: a Windows skin naming Linux fonts for Wine's sake is the wrong fix.
+- Seen, not Wine (the Linux skin shows the same): an image URL opened as the page shows its bytes as text (no image
+  documents in the core); SVG in <img> is not decoded (HN's logo is an empty box); en.wikipedia.org's images and then
+  its pages were refused by Wikimedia's robot policy ("Please respect our robot policy", seen on the Linux skin right
+  after). Each is its own item if wanted.
+- Disk: the prefix was 1.4 GB after wineboot (Debian's Wine copies every builtin DLL into system32 and syswow64); the
+  1407 copies identical to /usr/lib/*/wine/*-windows/*.dll were replaced with symlinks: 1375 MB -> 136 MB, and the exe
+  runs from it unchanged. ~/.wine-browser is kept (152 MB) for the next run.

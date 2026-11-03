@@ -7124,3 +7124,16 @@
   [logs/065235-145-asan-rerun.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
   Speedometer [logs/052718-145-speedometer.log]: 20 done true, 20 no error. No A/B (script error path only). The disk is the next
   gate's risk: ~700 MB free after this run. No release build, nothing published.
+
+## #68 resumed (worker w-542317, 2026-11-03): the exe under Wine
+
+- Claimed 07:2x. Owner 2026-11-02: wine 10.0 (Debian 10.0~repack-6) with wine32:i386 installed. Usage: weekly 18 %.
+  Disk: / 1.7 GB free (a full disk stopped #145's ASan an hour ago): the Wine prefix goes on disk at
+  ~/.wine-browser (WINEPREFIX), its size checked after wineboot. Wine is not Windows: what runs here is evidence, not
+  the owner's test.
+- Wine run: wineboot [logs/*-68-wineboot.log], prefix 1.4 GB -> 136 MB by symlinking identical DLLs (disk at 278 MB
+  otherwise); exe from main 8ed9ea3 [logs/*-68-build-windows-dev.log], 3 618 304 B. Ran: chrome, HTTP + HTTPS (WinHTTP),
+  JS, forms, images, console, tabs, palette, two pages + seam drag, clean exit + restore. Startup to window 371-383 ms
+  (first 1115 ms), RSS 74.9 MB with 3 tabs [logs/073056-68-wine-startup.log]. Findings (NOTES.md "#68 under Wine"): Wine-only missing fonts; image
+  documents and SVG <img> missing in the core (Linux too). No code fix needed for Wine; tests/wine_input.c added (XTest
+  driver: Wine ignores synthetic X key events). Xvfb, servers and Wine stopped (counts before/after in the transcript).
