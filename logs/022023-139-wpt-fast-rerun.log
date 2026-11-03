@@ -1,0 +1,3 @@
+ran 538 tests in 126 s: 273 passed, 265 failed, 0 skipped; subtests 13341 passed 6921 failed
+suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 16)
+exit 0
