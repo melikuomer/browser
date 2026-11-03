@@ -7085,3 +7085,10 @@
   - Tests: test_config (key), test_panels (phone tree, tabs flag), test_chrome (phone toolbar hits, layout
     equality), test_chrome_phone cases in test_chrome (taps, swipes, long press, mirror), BrowserTest (JNI end to
     end on the host JVM). APK: dev build + static checks only; no emulator.
+- Step A (core + JNI) written, not committed (one gate for A+B): android.chrome key (config.c/h), config_shipped_phone +
+  BrowserConfig.phone_layout (config_shipped.c, browser.c config_load), PANEL_AREA_* flags on the area post (browser.h;
+  panels.c is_hidden: the tab strip hidden), PlatformChrome.chrome_panels, chrome.c phone toolbar + chrome_phone_layout +
+  chrome_editor_mirror, chrome_phone.{h,c} (touch/IME/back -> ChromeAction), jni_browser.c (skin_panels, chrome*
+  natives, postPanelArea/postPanelInput), Browser.java (ChromeAction, natives, panels()). Build lists: scripts/build.sh,
+  tests/run.sh, tests/wpt/build-lib.sh, tests/measure/load_bench.sh, ua-compare.sh. Diff: logs/035600-107-stepA.diff.
+  Quick suites [logs/*-107-quick1..3.log]: config 40/0/0, chrome 99/0/0, panels 136/0/0, BrowserTest 29/0/0.
