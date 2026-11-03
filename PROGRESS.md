@@ -7110,3 +7110,5 @@
   panels 136/0/0, config 40/0/0, browser 202/0/0, about 113/0/0, web_globals 466/0/0, windows_compile 51/0/0,
   macos_compile 47/0/0, linux_smoke 30/0/0, raster_diff 6/0/0, html5lib_tokenizer 6976/0/60 (standing skips),
   ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 33/0/0. ASan+UBSan running [logs/040522-107-asan.log].
+- ASan+UBSan [logs/040522-107-asan.log]: "exit 124": the 3600 s timeout ended it while still compiling (host load ~6 on
+  2 vCPUs from other lanes all hour). Re-run with 7000 s: [logs/055113-107-asan2.log].
