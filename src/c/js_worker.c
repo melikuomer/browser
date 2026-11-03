@@ -782,6 +782,17 @@ static JSValue worker_net(JSContext *context, JSValueConst this_value, int argum
     return JS_NewUint32(context, id);
 }
 
+// #112: a worker's CORS refusals are not noted (its requests are logged as the page's, under the
+// page's ids, which the worker does not know): net.js calls this all the same.
+static JSValue worker_net_note(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)context;
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    return JS_UNDEFINED;
+}
+
 static JSValue worker_net_cancel(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -1221,7 +1232,7 @@ static int install_scope(WorkerThread *thread)
         JSCFunction *function;
         int length;
     } functions[] = {
-        {"net", worker_net, 5},           {"netCancel", worker_net_cancel, 1},
+        {"net", worker_net, 5},           {"netCancel", worker_net_cancel, 1}, {"netNote", worker_net_note, 1},
         {"syncFetch", worker_sync_fetch, 5}, {"importScript", worker_import_script, 1},
         {"post", worker_post, 2},         {"close", worker_close, 0},
         {"postError", worker_post_error, 4}, {"now", worker_now, 0},

@@ -819,6 +819,7 @@
                                 if (!whole)
                                     native.netCancel(id);
                                 settled = true;
+                                native.netNote(id);
                                 reject(typeError('Failed to fetch: blocked by CORS (no Access-Control-Allow-Origin for ' + pageOrigin + ')'));
                                 return;
                             } else {
@@ -1035,6 +1036,7 @@
             if (state.generation !== generation) return;
             var headers = error ? null : parseHeaderLines(headerText);
             if (error || !readable(headers, pageOrigin, url || state.url, credentials && !sameOrigin)) {
+                if (!error) native.netNote(state.id);  // the answer came; CORS kept it (#112's log says so)
                 fail('error');
                 return;
             }
@@ -1063,7 +1065,8 @@
             finish(null, answer[0], answer[1], answer[2], answer[3]);
             return;
         }
-        state.id = send(state.method, state.url, state.headers, payload, credentials, finish);
+        // Flag 8: an XMLHttpRequest, for the network log (#112).
+        state.id = send(state.method, state.url, state.headers, payload, (credentials ? 1 : 0) | 8, finish);
     };
     XMLHttpRequest.prototype.abort = function () {
         var state = this._state;
@@ -1257,7 +1260,7 @@
             }
             text = text.slice(start);
         }
-        var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2);
+        var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2 | 16);
         source._request = id;
         streamedRequests.set(id, {
             // last: the whole answer came at once (netDone); a failure then cancels nothing.
@@ -1267,6 +1270,7 @@
                     var response = parseHeaderLines(headerText);
                     var type = (response.get('content-type') || '').split(';')[0].trim().toLowerCase();
                     if (status !== 200 || type !== 'text/event-stream' || !readable(response, pageOrigin, url || source.url, credentials)) {
+                        if (status === 200 && type === 'text/event-stream') native.netNote(id);
                         if (last) source._request = 0;
                         eventSourceFail(source);
                         return;

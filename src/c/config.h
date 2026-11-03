@@ -57,6 +57,7 @@ typedef enum ConfigKeyId {
     CONFIG_VIDEO_OFFSCREEN_PAUSE,
     CONFIG_LAYOUT,
     CONFIG_ANDROID_CHROME,
+    CONFIG_NETWORK_BODIES,
     CONFIG_KEY_COUNT,
     // Not a key: a comment or blank line of the user's file, kept so a rewrite keeps it.
     CONFIG_COMMENT = 255,

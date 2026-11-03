@@ -1741,6 +1741,7 @@ const Source source_table[] = {
     {"tab.displaylist", SOURCE_TAB_PAGE, "What exactly is drawn, in paint order: kind, rect, clip, colour?", source_displaylist},
     {"tab.media", SOURCE_TAB_PAGE, "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?", source_media},
     {"tab.timing", SOURCE_TAB_PAGE, "Where did the page's load time go, and what has the engine counted so far?", source_timing},
+    {"tab.network", SOURCE_TAB, "Which requests did this page make: what, from whom, how big, how long, and what went wrong?", net_rows},
     {"tab.log", SOURCE_BROWSER, "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?", source_log},
     {"config", SOURCE_BROWSER, "Which settings are in effect for this tab's site, where does each come from?", source_config},
     {"browser.tabs", SOURCE_BROWSER, "Which tabs are open, what each shows, which is active?", source_tabs},

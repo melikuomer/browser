@@ -137,7 +137,7 @@ for abi in arm64-v8a x86_64; do
     # media_android.c is the phone's decoders and sink (#91): libmediandk, libaaudio, libandroid
     # (ANativeWindow), all in the NDK's API 26 stubs; later APIs are found with dlsym.
     C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config media_android js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
-             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome chrome_phone config config_shipped url session page_store file_io text_decode download browser_download"
+             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels netlog chrome chrome_phone config config_shipped url session page_store file_io text_decode download browser_download"
     C_OBJECTS=""
     for name in $C_NAMES; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \

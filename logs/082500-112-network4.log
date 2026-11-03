@@ -1,0 +1,4 @@
+suite network: passed 34 failed 0 skipped 0
+suite panels: passed 137 failed 0 skipped 0
+suite about: passed 113 failed 0 skipped 0
+suite chrome: passed 99 failed 0 skipped 0

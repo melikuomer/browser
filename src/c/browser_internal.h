@@ -174,6 +174,7 @@ typedef struct FetchSlot {
     size_t gathered_length;
     size_t gathered_capacity;
     char *suggested_name;  // OWNER_DOWNLOAD from <a download="name">, in the slot arena
+    uint32_t net_record;   // #112: its record in the tab's network log (NetLog), 0: none
 } FetchSlot;
 
 // What an owner hears when its request is over (redirects already followed). body and
@@ -209,7 +210,85 @@ typedef struct FetchSpec {
     size_t page_headers_length;
     const uint8_t *body;
     size_t body_length;
+    uint8_t net_type;      // #112: NET_TYPE_* for the network log; 0: from owner and destination
+    const char *initiator; // #112: who asked (a script's URL, "parser"); NULL: from the owner
 } FetchSpec;
+
+// ---- the network log (#112, netlog.c) ------------------------------------------------------------
+//
+// Every request a tab's page makes, as the fetch layer saw it: one NetRecord per request (redirect
+// hops folded in), in a ring per tab. Tab lifetime: the strings and body previews are malloc'd per
+// record and freed when the record is overwritten, the log cleared (a new page, network.clear) or the
+// tab closed. Caps: NET_RECORDS records and NET_TEXT_BYTES of strings; bodies, captured only while a
+// network view looked at the tab in the last NET_VIEW_MS or its network.bodies switch is on, have
+// their own NET_BODY_BYTES (the oldest bodies go first) and NET_BODY_PREVIEW each.
+
+enum {
+    NET_TYPE_OTHER = 0,
+    NET_TYPE_DOCUMENT,
+    NET_TYPE_FRAME,       // a frame's document
+    NET_TYPE_STYLE,
+    NET_TYPE_SCRIPT,
+    NET_TYPE_MODULE,      // a module import (fetched while script waits)
+    NET_TYPE_IMAGE,
+    NET_TYPE_FETCH,
+    NET_TYPE_XHR,
+    NET_TYPE_SYNC_XHR,
+    NET_TYPE_EVENTSOURCE,
+    NET_TYPE_MEDIA,       // a media element's file or a range of it
+    NET_TYPE_WORKER,      // a request a Web Worker made
+    NET_TYPE_DOWNLOAD,
+    NET_TYPE_COUNT,
+};
+
+#define NET_RECORDS 512
+#define NET_TEXT_BYTES (2u * 1024u * 1024u)
+#define NET_BODY_BYTES (4u * 1024u * 1024u)
+#define NET_BODY_PREVIEW (64u * 1024u)
+#define NET_HEADER_BYTES (16u * 1024u)   // a header block longer than this is kept cut
+#define NET_VIEW_MS 3000
+
+typedef struct NetRecord {
+    uint32_t id;           // per tab, from 1, never reused
+    uint32_t request;      // the owner's index (a fetch()/XHR id), for notes from script
+    uint8_t type;          // NET_TYPE_*
+    uint8_t cancelled;     // its owner stopped it (abort(), a page left, a load stopped)
+    uint8_t blocked;       // the answer came, but CORS kept it from the page
+    uint8_t truncated;     // headers kept cut at NET_HEADER_BYTES, or the body preview at its cap
+    int32_t status;        // HTTP status of the last hop; 0: none yet (or failed)
+    uint32_t redirects;
+    uint64_t received;     // body bytes as the platform delivered them (decoded)
+    int64_t wire;          // Content-Length of an encoded answer: its size on the wire; -1: unknown
+    int64_t wall_ms;       // wall clock at fetch_start (HAR's startedDateTime)
+    int64_t queued_ms;     // monotonic: fetch_start
+    int64_t sent_ms;       // the first hop handed to the platform
+    int64_t head_ms;       // the last hop's status line and headers
+    int64_t done_ms;       // 0: in flight
+    char *method;
+    char *url;             // as asked
+    char *final_url;       // after redirects; NULL: the same
+    char *initiator;
+    char *mime;
+    char *error;
+    char *request_headers; // the last hop's, as sent ("Name: value\n" lines)
+    size_t request_headers_length;
+    char *response_headers;
+    size_t response_headers_length;
+    uint8_t *body;         // preview, NET_BODY_PREVIEW at most
+    uint32_t body_length;
+    size_t text_bytes;     // malloc'd strings this record holds (the text cap)
+} NetRecord;
+
+typedef struct NetLog {
+    NetRecord *records;    // NET_RECORDS, allocated at the first request
+    uint32_t first;        // ring position of the oldest
+    uint32_t count;
+    uint32_t next_id;
+    uint32_t dropped;      // records that left the ring for the caps since the last clear
+    size_t text_bytes;
+    size_t body_bytes;
+    int64_t view_ms;       // monotonic: a network view last built rows for this tab
+} NetLog;
 
 // ---- page loads --------------------------------------------------------------------------------
 
@@ -391,6 +470,7 @@ typedef struct BrowserTab {
     ImageRequest *image_queue;
     uint32_t image_queue_count;
     uint32_t image_queue_capacity;
+    NetLog net;            // #112: this tab's requests (netlog.c)
 } BrowserTab;
 
 // ---- decode worker ----------------------------------------------------------------------------------
@@ -484,6 +564,7 @@ struct Browser {
     uint32_t download_capacity;
     uint32_t next_download_id;
     char build_label[64];          // the commit the skin was built from ("515612d1b25d"), or "dev"
+    char net_filter[256];          // #112: network.filter's words ("type:script status:4xx text"); "" shows all
     char build_platform[64];
     // #104 panels (panels.c). panel_frame holds one refresh's tree, rows and lists: reset at the
     // start of each refresh; nothing in it outlives the Platform.panels call that copies them.
@@ -563,6 +644,22 @@ void panels_reset(Browser *browser);
 // from first, every row's children wanted (as an about: page).
 void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, const char *filter, BrowserTab *viewer, Arena *arena, uint32_t first,
                  uint32_t capacity, RowSink *sink);
+// netlog.c (#112), core thread. The fetch layer's hooks: a record for a slot's request, each hop
+// sent, the head, body pieces, the end (error NULL: done), and a stop by its owner.
+void net_begin(Browser *browser, FetchSlot *slot, const FetchSpec *spec);
+void net_sent(Browser *browser, FetchSlot *slot, const char *method, const char *headers, size_t headers_length);
+void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length);
+void net_body(Browser *browser, FetchSlot *slot, const uint8_t *bytes, size_t length);
+void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error);
+// Script's note that it refused an answer (CORS) for its request id.
+void net_note_blocked(Browser *browser, BrowserTab *tab, uint32_t request);
+void net_clear(BrowserTab *tab);
+// The tab's log as HAR 1.2 JSON (malloc'd; NULL when out of memory). redact: Cookie,
+// Set-Cookie and Authorization values written as "(redacted)".
+char *net_har(Browser *browser, BrowserTab *tab, int redact, size_t *length);
+// The tab.network source's rows (sources.c lists it).
+void net_rows(RowSink *sink, const SourceContext *context);
+
 // sources.c: the title a tab shows, read in place.
 void source_tab_identity(BrowserTab *tab, char *output, size_t capacity);
 
