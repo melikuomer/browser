@@ -3928,3 +3928,10 @@ draws SVG text today. Options: (a) implement SVG text layout and painting for th
 <text>, no textPath, no rotate) with these methods reading the laid-out glyphs; (b) keep the methods absent and
 remove the 0-returning placeholder, so feature checks fail cleanly. (a) is a real feature with a visible benefit
 (charts' labels); (b) is a small honest change. Either is the owner's call; neither is shown to unblock Turnstile.
+
+### #150 page-load cost of #148's per-page objects (Crypto, plugin arrays)
+
+Merged with the cost accepted as unmeasurable at this floor: load_bench A/B cdd1996 vs ec3d3c8, n = 15 rounds, no row
+slower beyond its A/A floor, 17/24 rows within noise (floors ±4.6-19.7 %), 7 rows with floors over 20 % (host under load
+from another lane, loadavg 1.05-1.97). Min ratios lean slightly slower (>= 1.0 on 19/24 rows), so a quiet-machine rerun
+is the way to find a 1-3 % cost if one exists. Log: logs/185115-150-load-ab.log and .verdict.txt.

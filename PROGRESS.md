@@ -7362,3 +7362,26 @@
 - Commit on turnstile: crypto.subtle, Crypto interface, loopback secure contexts, nonce, Node.baseURI,
   navigator.plugins/mimeTypes. claude.ai still stops at "Performing security verification"; blocker not identified
   (NOTES "#148"). No release build, nothing published.
+
+## #150 merge turnstile 114e69d (#148: crypto.subtle, Crypto, secure contexts, nonce, baseURI, plugins) into main (worker w-0cb734, 2026-11-03)
+
+- start 18:10: claude-usage weekly all-models 29 %; INBOX read (last entry 2026-10-28 #131). Disk / 7908 MB free.
+  Worktree ~/projects/browser-wt/merge150 (detached) from main cdd1996; `git merge --no-ff 114e69d` -> ec3d3c8. No
+  conflicts; NOTES duplicate-heading check empty. main fast-forwarded cdd1996 -> ec3d3c8 (main did not move while gating).
+- Host suites on ec3d3c8, clang 22.1.8, openjdk 21.0.12.1 [logs/181100-150-suites.log]: "suites failed 0"; web_globals
+  496/0/0, browser 209/0/0, js_workers 55/0/0, js_scripts 36/0/0, js_dom 105/0/0, linux_smoke 30/0/0, wpt_fast "passed
+  273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips).
+- ASan+UBSan: deferred (owner 2026-11-03: sanitizers wait for a release candidate). The run started at 18:11 was stopped
+  while still compiling, no results [logs/181100-150-asan.log]; processes before 6, after 0.
+- Speedometer on ec3d3c8, PORT 8150 [logs/185003-150-speedometer.log]: 20 "done true", 20 "no error"; own server stopped.
+  (The script's exit status 1 comes from its trailing grep pipeline, not from a workload.)
+- Page-load A/B (item gate; every page now builds Crypto and plugin arrays): tests/measure/load_bench.sh A_KIND=core
+  BEFORE_REV=cdd1996, B = ec3d3c8, clang 22.1.8 -O2 both sides, 15 rounds x A,B,A2, 5 loads per site per process after a
+  warm-up, 13 fixture sites, 0 TIMEOUT [logs/185115-150-load-ab.log, verdict logs/185115-150-load-ab.verdict.txt].
+  Host under load from one other lane (load bench in the turnstile worktree; #149's ASan early on); loadavg per round 1.05-1.97.
+  No row is slower beyond its A/A floor. 17 of 24 rows within noise (floors ±4.6-19.7 %), e.g. wikipedia first paint
+  B/A 1.018 (floor ±12.8 %), github first paint 1.055 (±7.5 %), dotnet complete 0.994 (±4.6 %), google-signin complete
+  0.981 (±10.4 %). 7 rows have floors over 20 % and cannot be judged: example (both), hackernews complete, marginalia
+  (both), wikipedia-portal (both), facebook complete. Hypothesis, not measured beyond the floor: B/A min ratios are
+  >= 1.0 on 19 of 24 rows (1.000-1.036, facebook first paint 1.106), consistent with a small per-page cost.
+- Not run: release build (skill), ASan+UBSan (deferred, above).
