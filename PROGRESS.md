@@ -7213,3 +7213,22 @@
   (first 1115 ms), RSS 74.9 MB with 3 tabs [logs/073056-68-wine-startup.log]. Findings (NOTES.md "#68 under Wine"): Wine-only missing fonts; image
   documents and SVG <img> missing in the core (Linux too). No code fix needed for Wine; tests/wine_input.c added (XTest
   driver: Wine ignores synthetic X key events). Xvfb, servers and Wine stopped (counts before/after in the transcript).
+
+## #112: network requests view (worker w-542317, 2026-11-03)
+
+- Claimed 07:35. Usage weekly 19 %. INBOX: nothing new. #107 done on viz; phase 0 `git merge --no-ff main` -> 1f8f1ea
+  (NOTES/PROGRESS append conflicts, both kept).
+- Design (before code): per-tab ring of NetRecord (netlog.c, new): 512 records, 2 MB of strings, bodies in their own
+  4 MB store per tab, 64 KB preview each, freed with the tab; cleared when the tab navigates. Hooks in browser_fetch.c
+  (fetch_start, send_hop per hop, fetch_handle_event: head/body/end/cancel). Kinds from the owner and destination;
+  fetch/XHR/EventSource/media/worker from new NetRequest kind bits; initiator = the calling script's URL (QuickJS
+  JS_GetScriptOrModuleName; no line). CORS blocks noted from net.js. Phases the core knows: queued, sent, first byte,
+  done; DNS/connect/TLS are not reported by the platform interface (said in the view). Source tab.network + about:network;
+  commands network.clear, network.filter, network.export (HAR 1.2 through the download path), network.bodies.
+- 08:0x Code written (not committed: one gate for the item): src/c/netlog.c (ring, hooks, rows, HAR), hooks in
+  browser_fetch.c, kinds/initiator/CORS note through js_web.c (NetRequest kind, initiator, netNote), js_worker.c
+  (no-op netNote), net.js (XHR flag 8, EventSource 16, netNote on CORS refusals), browser_tab.c (poll_net reads the
+  kind and initiator, the log freed with the tab), source tab.network + about:network, commands network.clear /
+  .filter / .export / .bodies, config key network.bodies; netlog.c in every build list. tests/test_network.c (new,
+  in run.sh). Diff: logs/075218-112-wip.diff. Quick: network 34/0/0 [logs/*-112-network3.log]; browser 207/0/0, panels 137/0/0, about
+  113/0/0 [logs/*-112-quick2.log]. The exported HAR parses as JSON (python json; 15 entries, 9 types).
