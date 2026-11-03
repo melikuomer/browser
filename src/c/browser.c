@@ -191,7 +191,7 @@ int browser_post_viewport(Browser *browser, float width, float height, float scr
 
 int browser_post_panel_area(Browser *browser, float width, float height, int console_shown)
 {
-    float area[3] = {width, height, console_shown ? 1.0f : 0.0f};
+    float area[3] = {width, height, (float)(console_shown & (PANEL_AREA_CONSOLE | PANEL_AREA_NO_TABS))};
     return post_simple(browser, EVENT_PANEL_AREA, area, sizeof area);
 }
 
@@ -498,6 +498,7 @@ static void send_chrome(Browser *browser)
     chrome.can_go_forward = tab->history_index >= 0 && (uint32_t)(tab->history_index + 1) < tab->history_count;
     chrome.search_engine = browser->search_engine;
     chrome.search_template = browser->search_template;
+    chrome.chrome_panels = strcmp(config_value(browser->config, CONFIG_ANDROID_CHROME, 0, NULL), "core") == 0;
     browser->counters.platform_calls++;
     browser->counters.chromes++;
     browser->platform.chrome(browser->platform.context, &chrome);
@@ -671,13 +672,14 @@ static void config_load(Browser *browser)
         browser->config_file_missing = stat(path, &status) != 0;
         user = (char *)file_read_all(path, 1u << 20, &length, NULL);
     }
-    ConfigTree *tree = config_tree_parse(config_shipped, strlen(config_shipped), user, length, browser->config_generation++, error, sizeof error);
+    const char *shipped = browser->config_shipped;
+    ConfigTree *tree = config_tree_parse(shipped, strlen(shipped), user, length, browser->config_generation++, error, sizeof error);
     if (!tree && user) {
         char bad[1100];
         if (file_path(bad, sizeof bad, browser->files_directory, CONFIG_BAD_FILE_NAME) == 0)
             rename(path, bad);
         error_log_add(ERROR_CONFIG, 0, CONFIG_FILE_NAME, strlen(CONFIG_FILE_NAME), error, strlen(error), NULL, 0);
-        tree = config_tree_parse(config_shipped, strlen(config_shipped), NULL, 0, browser->config_generation++, error, sizeof error);
+        tree = config_tree_parse(shipped, strlen(shipped), NULL, 0, browser->config_generation++, error, sizeof error);
     }
     free(user);
     if (!tree)
@@ -1069,7 +1071,7 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
     case EVENT_PANEL_AREA: {
         float area[3];
         memcpy(area, payload, sizeof area);
-        panels_area(browser, area[0], area[1], area[2] != 0);
+        panels_area(browser, area[0], area[1], (int)area[2]);
         break;
     }
     case EVENT_PANEL_INPUT: {
@@ -1430,6 +1432,7 @@ Browser *browser_create(const BrowserConfig *config)
     browser->next_tab_id = 1;
     browser->search_engine = SEARCH_GOOGLE;
     browser->load_all_images = (uint8_t)(config->load_all_images != 0);
+    browser->config_shipped = config->phone_layout ? config_shipped_phone : config_shipped;
     browser->fetch_slot_limit = FETCH_SLOT_LIMIT;
     layout_set_viewport(browser->view_height, browser->density);
     if (config->files_directory) {

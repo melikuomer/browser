@@ -269,7 +269,7 @@ typedef struct PanelTree {
 // left out, and a tree that places no page or no toolbar is replaced by the shipped one, so a
 // bad hand edit can never hide the page or the URL field (the one way to fix the file from
 // inside).
-void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree);
+void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int area_flags, PanelTree *tree);
 
 // A node's size as the config line writes it ("0.3", "40px", "0.4,140px"), for panel.add and
 // panel.close when they rewrite a line in place.

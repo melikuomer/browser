@@ -83,6 +83,88 @@ public final class BrowserTest {
 
         public void imageDiscard(long handle) {
         }
+
+        volatile int panels;
+
+        @Override
+        public void panels() {
+            panels++;
+        }
+    }
+
+    static boolean waitFor(java.util.function.BooleanSupplier condition, long timeoutMs) throws InterruptedException {
+        long until = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < until) {
+            if (condition.getAsBoolean()) {
+                return true;
+            }
+            Thread.sleep(10);
+        }
+        return condition.getAsBoolean();
+    }
+
+    // #107: the phone's core-drawn chrome through the natives MainActivity calls (jni_browser.c's
+    // chrome* over chrome_phone.c), the core answering on this platform as on the phone.
+    static void corePanels(Browser browser, RecordingSkin skin) throws InterruptedException {
+        check(skin.chrome != null && !skin.chrome.chromePanels, "phone_chrome_native_by_default", null);
+        browser.command(Browser.Commands.CONFIG_SET, "global android.chrome core");
+        check(waitFor(() -> skin.chrome != null && skin.chrome.chromePanels, 3000), "phone_chrome_config_reaches_skin", null);
+        int before = skin.panels;
+        browser.panelArea(412, 800, Browser.chromeAreaFlags());
+        check(waitFor(() -> skin.panels > before, 3000), "phone_panels_reach_skin", skin.panels);
+        int[] keyboard = new int[1];
+        DisplayList list = DisplayList.parse(Browser.chromeBuild(412, 800, keyboard));
+        float[] page = Browser.chromePage();
+        check(list.count > 0 && page[1] == 0 && page[3] == 800 - 48, "phone_chrome_built_page_above_bar",
+                list.count + " items, page " + java.util.Arrays.toString(page));
+        check(Browser.chromeOwner(200, 100) == 0 && Browser.chromeOwner(200, 790) == 1, "phone_chrome_owner", null);
+        Browser.ChromeAction action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_TAP, 20, 776, 0, 0));
+        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.BACK), "phone_chrome_back_button",
+                action.kind + " " + action.command);
+        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_LONG_PRESS, 20, 776, 0, 0));
+        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.FORWARD), "phone_chrome_back_long_press",
+                action.kind + " " + action.command);
+        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_SWIPE, 200, 776, 10, -80));
+        byte[] editor = Browser.chromeEditor();
+        String url = skin.chrome.url;
+        String text = editor == null ? "" : new String(editor, 12, editor.length - 12, StandardCharsets.UTF_8);
+        int which = editor == null ? -1 : java.nio.ByteBuffer.wrap(editor).getInt(0);
+        int selectionEnd = editor == null ? -1 : java.nio.ByteBuffer.wrap(editor).getInt(8);
+        check(action.kind == Browser.ChromeAction.EDIT && action.keyboard == 1 && which == 1 && text.equals(url)
+                && selectionEnd == url.getBytes(StandardCharsets.UTF_8).length,
+                "phone_chrome_swipe_up_edits_the_url", action.kind + " '" + text + "'");
+        byte[] typed = "example.org".getBytes(StandardCharsets.UTF_8);
+        Browser.chromeMirror(typed, typed.length, typed.length, 0, 0);
+        action = Browser.ChromeAction.parse(Browser.chromeEnter());
+        check(action.kind == Browser.ChromeAction.COMMAND && action.command.equals(Browser.Commands.NAVIGATE) && action.argument.equals("example.org")
+                && action.keyboard == -1, "phone_chrome_enter_navigates", action.command + " " + action.argument);
+        action = Browser.ChromeAction.parse(Browser.chromeTouch(Browser.TOUCH_TAP, 412 - 26 - 52, 776, 0, 0));
+        check(action.kind == Browser.ChromeAction.AREA && (Browser.chromeAreaFlags() & Browser.PANEL_AREA_NO_TABS) == 0, "phone_chrome_tabs_button",
+                action.kind);
+        int beforeStrip = skin.panels;
+        browser.panelArea(412, 800, Browser.chromeAreaFlags());
+        waitFor(() -> skin.panels > beforeStrip, 3000);
+        Browser.chromeBuild(412, 800, keyboard);
+        page = Browser.chromePage();
+        check(page[3] == 800 - 48 - 40, "phone_chrome_strip_takes_room", java.util.Arrays.toString(page));
+        // Every native MainActivity calls crosses once here (a mismatched JNI signature fails on the
+        // first call, so the phone never has to find one).
+        action = Browser.ChromeAction.parse(Browser.chromeSkinCommand("console.toggle".getBytes(StandardCharsets.UTF_8), new byte[0]));
+        check(action.kind == Browser.ChromeAction.AREA && (Browser.chromeAreaFlags() & Browser.PANEL_AREA_CONSOLE) != 0, "phone_chrome_console_toggle",
+                action.kind);
+        browser.command(Browser.Commands.URL_FOCUS, "");
+        Browser.ChromeAction focused = Browser.ChromeAction.parse(Browser.chromeSkinCommand("url.focus".getBytes(StandardCharsets.UTF_8), new byte[0]));
+        Browser.ChromeAction back = Browser.ChromeAction.parse(Browser.chromeBack());
+        check(focused.kind == Browser.ChromeAction.EDIT && back.kind == Browser.ChromeAction.REDRAW && back.keyboard == -1 && Browser.chromePageTapped() == 0,
+                "phone_chrome_back_key_leaves_the_field", focused.kind + " " + back.kind);
+        browser.command("panel.add", "browser.tabs");
+        check(waitFor(() -> Browser.chromePanels() != null, 3000), "phone_chrome_panel_lists", null);
+        browser.panelInput(1, 2, 10, 40, 1);
+        browser.command("panel.reset", "");
+        check(waitFor(() -> Browser.chromePanels() == null, 3000), "phone_chrome_panel_reset", null);
+        browser.command(Browser.Commands.CONFIG_SET, "global android.chrome native");
+        check(waitFor(() -> skin.chrome != null && !skin.chrome.chromePanels, 3000), "phone_chrome_back_to_native", null);
+        browser.panelArea(0, 0, 0);
     }
 
     static Browser.Config config(Path js) throws java.io.IOException {
@@ -362,6 +444,7 @@ public final class BrowserTest {
             palette = Browser.palette("about:mem");
             check(palette.mode == Browser.Palette.PAGES && palette.labels.length > 0 && palette.labels[0].equals("about:memory"), "palette_pages_through_jni",
                     palette.labels.length > 0 ? palette.labels[0] : "(none)");
+            corePanels(browser, skin);
         } finally {
             browser.close();
             server.stop(0);

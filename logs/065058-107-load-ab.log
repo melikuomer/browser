@@ -1,0 +1,6 @@
+# #107 load A/B: A = core at 0615c2c (phase 0 merge), B = this tree 45b8889+dirty; gcc -O2 both; load at start: 1.66 2.04 3.29 4/148 373009
+ld.lld: error: cannot open /home/meliksah/projects/browser-wt/viz/out/load-bench/quickjs.o: No such file or directory
+ld.lld: error: cannot open /home/meliksah/projects/browser-wt/viz/out/load-bench/libregexp.o: No such file or directory
+ld.lld: error: cannot open /home/meliksah/projects/browser-wt/viz/out/load-bench/libunicode.o: No such file or directory
+ld.lld: error: cannot open /home/meliksah/projects/browser-wt/viz/out/load-bench/dtoa.o: No such file or directory
+exit 1

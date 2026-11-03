@@ -36,6 +36,7 @@ import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -53,6 +54,11 @@ import java.util.concurrent.Executors;
 // The page, and one bottom toolbar within thumb reach (back, the URL / title field, the tab
 // count that opens the tab strip, the console toggle). Swipes on the bottom bar: up focuses the
 // URL field, left/right switch tabs. Long-press back goes forward.
+//
+// #107: with android.chrome core the same bar is drawn by the core (chrome.c's phone toolbar,
+// placed by config_shipped_phone's layout lines) inside PageView, and these views are hidden.
+// The touches on it are classified here and decided in C (chrome_phone.c); the URL field and the
+// console input type through chromeMirror, an EditText the IME talks to, as page fields do.
 //
 // Threads: the UI thread owns the views and everything below marked "UI". Skin callbacks come
 // on the core thread and hop to the UI thread; decodeImage comes on the core's decode worker.
@@ -101,6 +107,11 @@ public final class MainActivity extends Activity {
     private boolean mirrorUpdating;
     private OnBackInvokedCallback backCallback;
     private boolean viewportUpdatePending;
+    // #107: the IME's side of the core-drawn URL field and console input (UI). Its text, selection
+    // and composition go to the core's editor (Browser.chromeMirror) on every change.
+    private FieldMirror chromeMirror;
+    private boolean chromeMirrorUpdating;
+    private boolean coreChrome;
 
     // ---- what the core showed, kept for whichever Activity is attached ---------------------------
 
@@ -204,6 +215,17 @@ public final class MainActivity extends Activity {
                 MainActivity shown = activity;
                 if (shown != null) {
                     shown.runSkinCommand(name, argument);
+                }
+            });
+        }
+
+        // #107: the core placed the page and the chrome again.
+        @Override
+        public void panels() {
+            ui.post(() -> {
+                MainActivity shown = activity;
+                if (shown != null && shown.coreChrome) {
+                    shown.refreshChrome();
                 }
             });
         }
@@ -726,11 +748,15 @@ public final class MainActivity extends Activity {
         pageView.setShrinkListener(this::revealFocusedField);
         pageView.setScrollListener(this::onPageMoved);
         pageView.setVideos(SHELL.videos);
+        pageView.setChromeListener(packed -> applyChromeAction(Browser.ChromeAction.parse(packed)));
+        pageView.setSizeListener(this::postPanelArea);
         fieldMirror = buildFieldMirror();
+        chromeMirror = buildChromeMirror();
         // The mirror sits under the page, 1 px and transparent: it must be a real, attached,
         // focusable view for the IME to talk to, but the page draws the field the user sees.
         FrameLayout pageFrame = new FrameLayout(this);
         pageFrame.addView(fieldMirror, new FrameLayout.LayoutParams(1, 1));
+        pageFrame.addView(chromeMirror, new FrameLayout.LayoutParams(1, 1));
         // No background and GONE until a video is placed: under an opaque page it would only be
         // one more full-screen fill per frame.
         videoLayer = new FrameLayout(this);
@@ -984,9 +1010,10 @@ public final class MainActivity extends Activity {
                 params.height = height;
                 video.view.setLayoutParams(params);
             }
-            // Fixed layers undo the vertical scroll only, as PageView draws them.
-            video.view.setTranslationX(left - scrollX);
-            video.view.setTranslationY(list.videoFixed[ordinal] ? top : top - scrollY);
+            // Fixed layers undo the vertical scroll only, as PageView draws them. The page's rect
+            // starts inside the view when the core draws the chrome (#107).
+            video.view.setTranslationX(pageView.pageLeft() + left - scrollX);
+            video.view.setTranslationY(pageView.pageTop() + (list.videoFixed[ordinal] ? top : top - scrollY));
             video.view.setVisibility(View.VISIBLE);
             video.viewed = video.view.isAttachedToWindow();
             any = true;
@@ -1028,6 +1055,13 @@ public final class MainActivity extends Activity {
         if (chrome == null) {
             return;
         }
+        if (chrome.chromePanels != coreChrome) {
+            setCoreChrome(chrome.chromePanels);
+        }
+        if (coreChrome) {
+            refreshChrome();
+            return;
+        }
         renderTabStrip(chrome);
         showAddress();
         boolean shown = !chrome.status.isEmpty();
@@ -1043,6 +1077,10 @@ public final class MainActivity extends Activity {
     }
 
     private void showConsole() {
+        if (coreChrome) {
+            refreshChrome();  // the text is the core's copy (jni_browser.c); the chrome draws it
+            return;
+        }
         consoleView.setText(SHELL.console);
         consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
     }
@@ -1146,6 +1184,11 @@ public final class MainActivity extends Activity {
 
     // A command row the core handed back for this skin to carry out (Shell.command). UI.
     private void runSkinCommand(String name, String argument) {
+        if (coreChrome && !name.equals(Browser.Commands.LOG_EXPORT)) {
+            applyChromeAction(Browser.ChromeAction.parse(
+                    Browser.chromeSkinCommand(name.getBytes(StandardCharsets.UTF_8), argument.getBytes(StandardCharsets.UTF_8))));
+            return;
+        }
         switch (name) {
             case Browser.Commands.URL_FOCUS:
                 urlField.requestFocus();
@@ -1182,14 +1225,18 @@ public final class MainActivity extends Activity {
         Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
             viewportUpdatePending = false;
             float density = pageView.density();
-            if (pageView.getWidth() <= 0 || density <= 0) {
+            if (pageView.pageWidthPixels() <= 0 || density <= 0) {
                 return;
             }
-            browser.viewport(pageView.getWidth() / density, pageView.getHeight() / density, pageView.scrollCssXExact(), pageView.scrollCssYExact(), density);
+            browser.viewport(pageView.pageWidthDensity(), pageView.pageHeightDensity(), pageView.scrollCssXExact(), pageView.scrollCssYExact(), density);
         });
     }
 
     private void onPageTapped(float pageX, float pageY, String nearbyHref) {
+        if (coreChrome && Browser.chromePageTapped() == 1) {
+            leaveChromeMirror();
+            refreshChrome();
+        }
         if (urlField.hasFocus()) {
             urlField.clearFocus();
             hideKeyboard(urlField);
@@ -1217,6 +1264,10 @@ public final class MainActivity extends Activity {
     }
 
     private void goBack() {
+        if (coreChrome) {
+            applyChromeAction(Browser.ChromeAction.parse(Browser.chromeBack()));
+            return;
+        }
         Browser.Chrome chrome = SHELL.chrome;
         if (chrome == null || !chrome.canGoBack) {
             // Nothing to go back to in this tab: leave the app but keep it (and its tabs) alive,
@@ -1251,6 +1302,205 @@ public final class MainActivity extends Activity {
     }
 
     // ---- forms (UI) --------------------------------------------------------------------------------------
+
+    // ---- #107: the core-drawn chrome (UI) -----------------------------------------------------------
+
+    // android.chrome changed: the skin's own views give way to the core's chrome, or come back.
+    private void setCoreChrome(boolean on) {
+        coreChrome = on;
+        int hidden = on ? View.GONE : View.VISIBLE;
+        bottomBar.setVisibility(hidden);
+        loadBar.setVisibility(on ? View.GONE : View.INVISIBLE);
+        statusLine.setVisibility(View.GONE);
+        paletteScroll.setVisibility(View.GONE);
+        tabStripScroll.setVisibility(View.GONE);
+        if (consolePanel.getVisibility() == View.VISIBLE) {
+            togglePanel(consolePanel);
+        }
+        if (urlField.hasFocus()) {
+            hideKeyboard(urlField);
+            urlField.clearFocus();
+        }
+        if (!on) {
+            leaveChromeMirror();
+        }
+        pageView.setCoreChrome(on);
+        if (on) {
+            postPanelArea();
+        } else {
+            browser.panelArea(0, 0, 0);
+            onPageMoved();
+        }
+    }
+
+    // The window the core lays the chrome and the page out in: the whole page view, with the
+    // console's and the tab strip's room as the chrome has them now.
+    private void postPanelArea() {
+        if (!coreChrome || browser == null || pageView.getWidth() <= 0) {
+            return;
+        }
+        float density = pageView.density();
+        int flags = Browser.chromeAreaFlags();
+        browser.consoleOpen((flags & Browser.PANEL_AREA_CONSOLE) != 0);
+        browser.panelArea(pageView.getWidth() / density, pageView.getHeight() / density, flags);
+        refreshChrome();
+    }
+
+    // Rebuilds the chrome's picture from what the core showed and the editors' state, and places
+    // the page where the core put it.
+    void refreshChrome() {
+        if (!coreChrome || pageView.getWidth() <= 0) {
+            return;
+        }
+        float density = pageView.density();
+        int[] keyboard = new int[1];
+        byte[] bytes = Browser.chromeBuild(pageView.getWidth() / density, pageView.getHeight() / density, keyboard);
+        DisplayList list;
+        try {
+            list = bytes != null ? DisplayList.parse(bytes) : DisplayList.EMPTY;
+        } catch (IllegalArgumentException malformed) {
+            list = DisplayList.EMPTY;
+        }
+        pageView.setChrome(list, Browser.chromePage(), Browser.chromePanels());
+        if (keyboard[0] == 1) {
+            loadChromeMirror();
+        } else if (keyboard[0] == -1) {
+            leaveChromeMirror();
+        }
+    }
+
+    private void applyChromeAction(Browser.ChromeAction action) {
+        switch (action.kind) {
+            case Browser.ChromeAction.COMMAND:
+                browser.command(action.command, action.argument);
+                break;
+            case Browser.ChromeAction.AREA:
+                postPanelArea();
+                break;
+            case Browser.ChromeAction.PANEL:
+                browser.panelInput(action.panel, action.panelKind, action.x, action.y, action.delta);
+                break;
+            case Browser.ChromeAction.CONSOLE_LINE:
+                browser.consoleLine(action.argument);
+                break;
+            case Browser.ChromeAction.BACKGROUND:
+                // Nothing to go back to in this tab: leave the app but keep it alive (goBack's rule).
+                moveTaskToBack(true);
+                break;
+            case Browser.ChromeAction.SEARCH_ENGINES:
+                showSearchEngineMenu();
+                break;
+            default:
+                break;
+        }
+        if (action.keyboard == -1) {
+            leaveChromeMirror();
+        }
+        if (action.kind == Browser.ChromeAction.EDIT || action.kind == Browser.ChromeAction.CONSOLE_LINE || action.keyboard == 1) {
+            loadChromeMirror();
+        }
+        refreshChrome();
+    }
+
+    private FieldMirror buildChromeMirror() {
+        FieldMirror mirror = new FieldMirror(this);
+        mirror.setAlpha(0f);
+        mirror.setBackground(null);
+        mirror.setCursorVisible(false);
+        mirror.setSingleLine(true);
+        mirror.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                sendChromeMirror();
+            }
+        });
+        mirror.selectionListener = this::sendChromeMirror;
+        mirror.setOnEditorActionListener((view, actionId, event) -> {
+            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId != EditorInfo.IME_NULL || enterKey) {
+                applyChromeAction(Browser.ChromeAction.parse(Browser.chromeEnter()));
+                return true;
+            }
+            return false;
+        });
+        return mirror;
+    }
+
+    // UTF-8 bytes of text before UTF-16 index (the core's editors count bytes).
+    private static int utf8Offset(String text, int index) {
+        int clamped = Math.max(0, Math.min(index, text.length()));
+        return text.substring(0, clamped).getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    // The IME changed the mirror (typing, composition, a selection): its whole state to the core.
+    private void sendChromeMirror() {
+        if (chromeMirrorUpdating || !chromeMirror.hasFocus() || !coreChrome) {
+            return;
+        }
+        Editable editable = chromeMirror.getText();
+        String text = editable.toString();
+        int compositionStart = BaseInputConnection.getComposingSpanStart(editable);
+        int compositionEnd = BaseInputConnection.getComposingSpanEnd(editable);
+        if (compositionStart < 0 || compositionEnd < 0) {
+            compositionStart = 0;
+            compositionEnd = 0;
+        }
+        Browser.chromeMirror(text.getBytes(StandardCharsets.UTF_8), utf8Offset(text, chromeMirror.getSelectionStart()),
+                utf8Offset(text, chromeMirror.getSelectionEnd()), utf8Offset(text, compositionStart), utf8Offset(text, compositionEnd));
+        refreshChrome();
+    }
+
+    // An editor of the core's took the keyboard: the mirror loads its text and selection and the
+    // IME comes up on it.
+    private void loadChromeMirror() {
+        byte[] packed = Browser.chromeEditor();
+        if (packed == null || packed.length < 12) {
+            return;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(packed);
+        int which = buffer.getInt();
+        int selectionStart = buffer.getInt();
+        int selectionEnd = buffer.getInt();
+        String text = new String(packed, 12, packed.length - 12, StandardCharsets.UTF_8);
+        // Byte offsets back to UTF-16 units.
+        int start = new String(packed, 12, Math.min(selectionStart, packed.length - 12), StandardCharsets.UTF_8).length();
+        int end = new String(packed, 12, Math.min(selectionEnd, packed.length - 12), StandardCharsets.UTF_8).length();
+        chromeMirrorUpdating = true;
+        if (which == 1) {
+            chromeMirror.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            chromeMirror.setImeOptions(EditorInfo.IME_ACTION_GO);
+        } else {
+            chromeMirror.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            chromeMirror.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        }
+        chromeMirror.setText(text);
+        chromeMirror.setSelection(Math.min(start, text.length()), Math.min(end, text.length()));
+        chromeMirrorUpdating = false;
+        if (fieldMirror.hasFocus()) {
+            fieldMirror.clearFocus();
+        }
+        chromeMirror.requestFocus();
+        InputMethodManager manager = getSystemService(InputMethodManager.class);
+        if (manager != null) {
+            manager.restartInput(chromeMirror);
+        }
+        showKeyboard(chromeMirror);
+    }
+
+    private void leaveChromeMirror() {
+        if (chromeMirror != null && chromeMirror.hasFocus()) {
+            hideKeyboard(chromeMirror);
+            chromeMirror.clearFocus();
+        }
+    }
 
     // An EditText that also reports caret moves (TextWatcher only sees text changes).
     static final class FieldMirror extends EditText {

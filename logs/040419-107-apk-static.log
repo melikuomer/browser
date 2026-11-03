@@ -1,0 +1,31 @@
+== apksigner
+verified
+== zipalign
+aligned
+== aapt2 badging
+package: name='dev.meliksah.browser' versionCode='47' versionName='0.47.0-73417f0e6520-dirty' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'26'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+application: label='Browser' icon=''
+== arm64-v8a
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libmediandk.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libaaudio.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libandroid.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+chrome natives exported: 12
+Java_dev_meliksah_browser_Browser_chromeAreaFlags Java_dev_meliksah_browser_Browser_chromeBack Java_dev_meliksah_browser_Browser_chromeBuild Java_dev_meliksah_browser_Browser_chromeEditor Java_dev_meliksah_browser_Browser_chromeEnter Java_dev_meliksah_browser_Browser_chromeMirror Java_dev_meliksah_browser_Browser_chromeOwner Java_dev_meliksah_browser_Browser_chromePage Java_dev_meliksah_browser_Browser_chromePageTapped Java_dev_meliksah_browser_Browser_chromePanels Java_dev_meliksah_browser_Browser_chromeSkinCommand Java_dev_meliksah_browser_Browser_chromeTouch Java_dev_meliksah_browser_Browser_postPanelArea Java_dev_meliksah_browser_Browser_postPanelInput 
+== x86_64
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libmediandk.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libaaudio.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libandroid.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+chrome natives exported: 12
+Java_dev_meliksah_browser_Browser_chromeAreaFlags Java_dev_meliksah_browser_Browser_chromeBack Java_dev_meliksah_browser_Browser_chromeBuild Java_dev_meliksah_browser_Browser_chromeEditor Java_dev_meliksah_browser_Browser_chromeEnter Java_dev_meliksah_browser_Browser_chromeMirror Java_dev_meliksah_browser_Browser_chromeOwner Java_dev_meliksah_browser_Browser_chromePage Java_dev_meliksah_browser_Browser_chromePageTapped Java_dev_meliksah_browser_Browser_chromePanels Java_dev_meliksah_browser_Browser_chromeSkinCommand Java_dev_meliksah_browser_Browser_chromeTouch Java_dev_meliksah_browser_Browser_postPanelArea Java_dev_meliksah_browser_Browser_postPanelInput 
+== dex has the new classes
+  Class descriptor  : 'Ldev/meliksah/browser/Browser$ChromeAction;'
+  Class descriptor  : 'Ldev/meliksah/browser/PageView$ChromeListener;'

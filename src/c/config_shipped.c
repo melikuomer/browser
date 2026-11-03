@@ -4,8 +4,11 @@
 // entries come from.
 #include "config.h"
 
+// The settings both layouts share. A site line added here reaches the desktop and the phone alike.
+#define CONFIG_SHIPPED_SETTINGS "config 1\n"
+
 const char config_shipped[] =
-    "config 1\n"
+    CONFIG_SHIPPED_SETTINGS
     // No site is told Chrome's User-Agent yet: measured 2026-10-23 on every saved site fixture
     // and 13 live pages (google, duckduckgo, wikipedia, github, hacker news, sahibinden,
     // facebook, youtube, bbc, reddit, kagi, x, a google search), ours broke none of them (the
@@ -27,3 +30,17 @@ const char config_shipped[] =
     "panel 4 layout 2 toolbar 40px\n"
     "panel 5 layout 2 page 1\n"
     "panel 6 layout 1 console 0.4,140px\n";
+
+// The phone (#107), when android.chrome is core: today's native bottom bar as a layout. The page on
+// top, then the console (open: 40 %, at least 140 px), the tab strip (room only while the tabs
+// button shows it: the skin posts PANEL_AREA_NO_TABS otherwise) and the toolbar last, 48 px, within
+// thumb reach. The ids are the desktop's for the same pieces, so "panel 4 ..." is the toolbar in
+// both files. No column: nothing shares the page's width here. chrome.c chrome_phone_layout is the
+// same arithmetic (tests/test_chrome.c holds the two equal).
+const char config_shipped_phone[] =
+    CONFIG_SHIPPED_SETTINGS
+    "panel 1 layout 0 split-y 1\n"
+    "panel 5 layout 1 page 0.6\n"
+    "panel 6 layout 1 console 0.4,140px\n"
+    "panel 3 layout 1 tabs 40px\n"
+    "panel 4 layout 1 toolbar 48px\n";

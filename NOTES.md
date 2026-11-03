@@ -3681,3 +3681,26 @@ vertical scrollbar is off in core mode (it would cross the bar). Videos' Texture
 - <select> keeps the platform dialog; the status line is the core's bubble on the page's bottom-left corner instead of
   the native yellow strip above the bar.
 - Two live pages, as on the desktop (#106's limit).
+
+**Found by the sanitizers, fixed:** ChromeAction.argument first pointed into the action's own number[] buffer (a tab id
+as text). A copied action (the tests return it by value) then pointed into a dead stack frame: ASan's
+stack-use-after-return in test_chrome [logs/055113-107-asan2.log]. An action is a value now; its argument points into
+the ChromePhone (tab_text, console_line, the URL editor), valid until the next call.
+
+**Measured.**
+- Page load (what changed on that path: send_chrome resolves android.chrome once per chrome message; jni_browser.c's
+  chrome callback copies the chrome into ChromePhone under a lock). ab-measure via tests/measure/load_bench.sh
+  A_KIND=core BEFORE_REV=0615c2c (the phase 0 merge), 12 fixture sites, 15 rounds of A, B, A2, 5 loads per site per
+  process, gcc -O2 (zig cc 22.1.8) both sides, the same JVM; host load ~2 on 2 vCPUs [logs/065327-107-load-ab.log,
+  .verdict.txt]: first paint geomean B/A 0.996 [0.981, 1.015] against the A/A floor 0.997 [0.977, 1.014]; complete
+  0.989 [0.977, 1.008] against 0.995 [0.976, 1.012]: **within noise**. One of 24 site rows crossed its floor
+  (kagi-home first paint +2.7 %, floor +-2.6 %, its min ratio 0.964); rerun alone, within noise (+9.2 % median, min
+  0.989, floor +-14.8 %) [logs/072328-107-load-ab-recheck.log, .verdict.txt]. No cost shown; none claimed.
+- Phone paint: not measured (no device). PageView's native-mode draw is the same loop called once through drawList;
+  core mode adds the chrome list (tens of items) and one clip per panel per frame. The chrome list is rebuilt only on
+  chrome/panels messages, actions, IME edits and resizes, not per scroll frame.
+- Speedometer [logs/065020-107-speedometer.log]: 20 "done true", 20 "no error" (fixture symlinked from main for the run,
+  removed after; the "exit 1" is the script's final grep).
+- Desktop chrome pixels (tests/chrome-screens.sh): not run. build_toolbar, the desktop layout arithmetic and the skins
+  are not in the diff; ChromeLineEditor/ChromeView grew fields the desktop never sets. test_chrome's desktop cases and
+  linux_smoke 30/0/0 are green.

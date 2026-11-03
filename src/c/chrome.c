@@ -5,6 +5,7 @@
 
 #include "browser.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -160,6 +161,37 @@ void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length
     editor->length = length;
     editor->caret = length;
     editor->select_all = 0;
+    editor->selection_start = length;
+    editor->selection_end = length;
+    editor->composition_start = 0;
+    editor->composition_end = 0;
+}
+
+// A byte offset clamped to the text and moved back onto a code point's first byte: the platform
+// field counts in UTF-16 units and the skin converts, so a stale offset must not split a character.
+static size_t code_point_start(const ChromeLineEditor *editor, size_t at)
+{
+    if (at > editor->length)
+        at = editor->length;
+    while (at > 0 && at < editor->length && ((unsigned char)editor->text[at] & 0xC0) == 0x80)
+        at--;
+    return at;
+}
+
+void chrome_editor_mirror(ChromeLineEditor *editor, const char *text, size_t length, size_t selection_start, size_t selection_end,
+                          size_t composition_start, size_t composition_end)
+{
+    chrome_editor_set(editor, text, length);
+    size_t start = code_point_start(editor, selection_start);
+    size_t end = code_point_start(editor, selection_end);
+    editor->selection_start = start < end ? start : end;
+    editor->selection_end = start < end ? end : start;
+    editor->caret = end;
+    editor->select_all = editor->length > 0 && editor->selection_start == 0 && editor->selection_end == editor->length;
+    size_t composing_start = code_point_start(editor, composition_start);
+    size_t composing_end = code_point_start(editor, composition_end);
+    editor->composition_start = composing_start < composing_end ? composing_start : composing_end;
+    editor->composition_end = composing_start < composing_end ? composing_end : composing_start;
 }
 
 void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length)
@@ -293,6 +325,41 @@ void chrome_default_layout(float width, float height, int console_open, ChromeLa
     layout->toolbar = (ChromeRect){0, tabs, width, toolbar};
     layout->page = (ChromeRect){0, tabs + toolbar, width, page > 0 ? page : 0};
     layout->console = (ChromeRect){0, column, width, console};
+}
+
+void chrome_phone_layout(float width, float height, int area_flags, ChromeLayout *layout)
+{
+    // panels.c place() over config_shipped_phone, step for step: the fixed bars first (the tab
+    // strip only while shown), then the shares of what is left: the console's 0.4 of (0.6 + 0.4),
+    // floored at 140 px, and the page the rest as a subtraction. Then top to bottom in file order:
+    // page, console, tab strip, toolbar.
+    layout->page_id = 0;
+    layout->toolbar_id = 0;
+    layout->console_id = 0;
+    layout->focus = 0;
+    layout->other_count = 0;
+    layout->seam_count = 0;
+    float left = height;
+    float tabs = 0;
+    if (!(area_flags & PANEL_AREA_NO_TABS)) {
+        tabs = 40 < left ? 40 : left;
+        left -= tabs;
+    }
+    float toolbar = CHROME_PHONE_TOOLBAR_HEIGHT < left ? CHROME_PHONE_TOOLBAR_HEIGHT : left;
+    left -= toolbar;
+    float console = 0;
+    if (area_flags & PANEL_AREA_CONSOLE) {
+        console = 0.4f / (0.6f + 0.4f) * left;
+        if (console < 140)
+            console = 140 < left ? 140 : left;
+    }
+    float page = left - console;
+    if (page < 0)
+        page = 0;
+    layout->page = (ChromeRect){0, 0, width, page};
+    layout->console = (ChromeRect){0, page, width, console};
+    layout->tabs = (ChromeRect){0, page + console, width, tabs};
+    layout->toolbar = (ChromeRect){0, page + console + tabs, width, toolbar};
 }
 
 void chrome_layout_from_panels(ChromeLayout *layout, const PlatformPanels *panels)
@@ -523,6 +590,95 @@ static void build_toolbar(ChromeView *view, const ChromeFrame *frame, const Font
         list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
 }
 
+// #107: the phone's bottom bar, as the native one (MainActivity.buildLayout) laid it out: back
+// (enabled while the tab has history either way; a long press goes forward), the URL field (the
+// title at rest, the address while edited), the tab count (shows the strip) and the console
+// button, 52 px each, the bar's height whatever the layout gave it. The load bar is 3 px on its top
+// edge, where the native one sat above it.
+static void build_phone_toolbar(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
+{
+    const ChromeShown *chrome = frame->shown;
+    float left = rect.x;
+    float top = rect.y;
+    float width = rect.width;
+    float height = rect.height;
+    float middle = top + height / 2;
+    float button = CHROME_PHONE_BUTTON_WIDTH;
+    uint32_t enabled = 0xFF3C4043u;
+    uint32_t disabled = 0xFFBDC1C6u;
+    list_rect(view, left, top, width, height, 0xFFF2F2F5u, RECT_FILL);
+    list_rect(view, left, top, width, 1, 0xFFDADCE0u, RECT_FILL);
+    int history = chrome->can_go_back || chrome->can_go_forward;
+    list_text(view, left + 16, middle + 7, 20, 0, history ? enabled : disabled, "\xE2\x86\x90", 3);  // ←
+    add_hit(view, CHROME_HIT_BACK, left + 2, top, button, height, 0);
+    float url_x = left + 2 + button + 2;
+    float url_width = width - (2 + button + 2) - (button * 2 + 2 + 2);
+    if (url_width < 40)
+        url_width = 40;
+    // The palette hangs from the whole bar on a phone: the field alone is too narrow for a row's
+    // label and description.
+    view->url_x = left + 4;
+    view->url_y = top;
+    view->url_width = width - 8;
+    int url_focused = view->focus == CHROME_FOCUS_URL;
+    float field_top = top + 6;
+    float field_height = height - 12;
+    list_rect(view, url_x, field_top, url_width, field_height, url_focused ? 0xFFFFFFFFu : 0xFFE8E8ECu, RECT_ROUND | (56u << 8));
+    if (url_focused)
+        list_rect(view, url_x, field_top, url_width, field_height, 0xFF1A73E8u, RECT_OUTLINE | RECT_ROUND | (56u << 8));
+    const ChromeLineEditor *editor = &view->url_editor;
+    const char *text = editor->text;
+    size_t length = editor->length;
+    if (!url_focused) {
+        text = chrome->loading || !chrome->title[0] ? chrome->url : chrome->title;
+        length = strlen(text);
+    }
+    float size = 15;
+    float baseline = middle + 5;
+    float text_x = url_x + 12;
+    float text_room = url_width - 24;
+    float caret_offset = url_focused ? layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->caret) : 0;
+    float shift = caret_offset > text_room ? caret_offset - text_room : 0;
+    list_clip(view, text_x, field_top, text_room > 0 ? text_room : 0, field_height);
+    if (length == 0) {
+        const char *hint = "Search or type a URL";
+        list_text(view, text_x, baseline, size, 0, 0xFF80868Bu, hint, strlen(hint));
+    }
+    if (url_focused && editor->selection_end > editor->selection_start) {
+        float from = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->selection_start);
+        float to = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->selection_end);
+        list_rect(view, text_x - shift + from, middle - 10, to - from, 20, 0xFFC8DCF8u, RECT_FILL);
+    } else if (url_focused && editor->select_all && length > 0) {
+        list_rect(view, text_x - shift, middle - 10, layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, length), 20, 0xFFC8DCF8u, RECT_FILL);
+    }
+    list_text(view, text_x - shift, baseline, size, 0, 0xFF202124u, text, length);
+    // The IME's composing word is underlined, as a platform text field shows it.
+    if (url_focused && editor->composition_end > editor->composition_start) {
+        float from = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->composition_start);
+        float to = layout_measure_text(metrics, FONT_FACE_REGULAR, size, text, editor->composition_end);
+        list_rect(view, text_x - shift + from, baseline + 3, to - from, 1, 0xFF202124u, RECT_FILL);
+    }
+    int selecting = editor->selection_end > editor->selection_start || editor->select_all;
+    if (url_focused && !selecting)
+        list_rect(view, text_x - shift + caret_offset, middle - 10, 1, 20, 0xFF1A73E8u, RECT_FILL);
+    list_unclip(view);
+    add_hit(view, CHROME_HIT_URL, url_x, top, url_width, height, 0);
+    float tabs_x = url_x + url_width + 2;
+    list_rect(view, tabs_x + 15, middle - 11, 22, 22, view->tabs_shown ? 0xFF1A73E8u : enabled, RECT_OUTLINE | RECT_ROUND | (16u << 8));
+    char count[12];
+    int count_length = snprintf(count, sizeof count, "%u", chrome->tab_count);
+    if (count_length > 0) {
+        float count_width = layout_measure_text(metrics, FONT_FACE_REGULAR, 13, count, (size_t)count_length);
+        list_text(view, tabs_x + 26 - count_width / 2, middle + 5, 13, 0, view->tabs_shown ? 0xFF1A73E8u : enabled, count, (size_t)count_length);
+    }
+    add_hit(view, CHROME_HIT_TABS_TOGGLE, tabs_x, top, button, height, 0);
+    float console_x = tabs_x + button;
+    list_text(view, console_x + 14, middle + 5, 15, TEXT_MONOSPACE, view->console_open ? 0xFF1A73E8u : enabled, ">_", 2);
+    add_hit(view, CHROME_HIT_CONSOLE_TOGGLE, console_x, top, button, height, 0);
+    if (chrome->progress > 0 && chrome->progress < 1)
+        list_rect(view, left, top, width * chrome->progress, 3, 0xFF1A73E8u, RECT_FILL);
+}
+
 // #106: the toolbar of a page that is not live: its tab's address, the buttons dimmed (they act
 // on the live tab), and one hit over all of it that makes its page live.
 static void build_other_toolbar(ChromeView *view, const ChromeFrame *frame, ChromeRect rect, const ChromeOtherPage *other)
@@ -673,7 +829,9 @@ void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics 
     const ChromeLayout *layout = frame->layout;
     if (layout->tabs.width > 0 && layout->tabs.height > 0)
         build_tabs(view, frame, metrics, layout->tabs);
-    if (layout->toolbar.width > 0 && layout->toolbar.height > 0)
+    if (layout->toolbar.width > 0 && layout->toolbar.height > 0 && frame->phone)
+        build_phone_toolbar(view, frame, metrics, layout->toolbar);
+    else if (layout->toolbar.width > 0 && layout->toolbar.height > 0)
         build_toolbar(view, frame, metrics, layout->toolbar);
     const char *status = frame->shown->status;
     if (status[0]) {

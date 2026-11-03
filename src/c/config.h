@@ -56,6 +56,7 @@ typedef enum ConfigKeyId {
     CONFIG_UA,
     CONFIG_VIDEO_OFFSCREEN_PAUSE,
     CONFIG_LAYOUT,
+    CONFIG_ANDROID_CHROME,
     CONFIG_KEY_COUNT,
     // Not a key: a comment or blank line of the user's file, kept so a rewrite keeps it.
     CONFIG_COMMENT = 255,
@@ -91,7 +92,10 @@ typedef struct ConfigTree {
 } ConfigTree;
 
 // The shipped defaults (config_shipped.c): text in the same grammar, reasons as comments.
+// config_shipped_phone (#107) is the same settings with the phone's layout lines: the toolbar at
+// the bottom within thumb reach. BrowserConfig.phone_layout picks it.
 extern const char config_shipped[];
+extern const char config_shipped_phone[];
 
 // A tree from the shipped text and the user's (either may be NULL). On a bad line: NULL, and
 // error gets "<which> line N: why". holders starts at 1 (the caller's).

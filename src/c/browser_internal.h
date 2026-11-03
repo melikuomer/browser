@@ -449,6 +449,7 @@ struct Browser {
     // because every typed search reads them.
     ConfigTree *config;
     uint32_t config_generation;
+    const char *config_shipped;   // #107: config_shipped, or config_shipped_phone (BrowserConfig.phone_layout)
     uint8_t config_file_missing;  // no config.txt at start: an old session's settings move into one
     int search_engine;
     char search_template[2100];

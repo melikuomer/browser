@@ -1,0 +1,6 @@
+suite chrome: passed 99 failed 0 skipped 0
+Note: src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+  (JNI transitions for this load incl. the test's own queries: 143)
+  (slots made: 36 after round one, 36 after round two; the server saw 2 of 24 fetches and 6 of 24 EventSources cancelled in their own turn)
+passed 33 failed 0 skipped 0

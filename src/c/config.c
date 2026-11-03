@@ -31,6 +31,10 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
                        "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
+    // #107: native until the owner has tried the core-drawn bar on the phone. Desktop skins always draw the core's
+    // chrome and ignore it.
+    [CONFIG_ANDROID_CHROME] = {"android.chrome", CONFIG_CHOICE, "native", "native core", CONFIG_SCOPE_GLOBAL,
+                               "Android: the bottom bar as the platform's views (native) or drawn by the core as panels (core)"},
 };
 
 int config_key_find(const char *name, size_t length)

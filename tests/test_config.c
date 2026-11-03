@@ -26,6 +26,14 @@ static void grammar_cases(void)
     ConfigTree *shipped = parse(config_shipped, NULL, error, sizeof error);
     check(shipped != NULL, "shipped_defaults_parse", error);
     config_tree_release(shipped);
+    // #107: the phone's shipped text parses, and android.chrome is native until the owner says core.
+    ConfigTree *phone = parse(config_shipped_phone, NULL, error, sizeof error);
+    check(phone != NULL && strcmp(config_value(phone, CONFIG_ANDROID_CHROME, 0, NULL), "native") == 0, "phone_shipped_defaults_parse_native_chrome",
+          error);
+    config_tree_release(phone);
+    ConfigTree *core = parse(config_shipped_phone, "config 1\nglobal android.chrome core\n", error, sizeof error);
+    check(core != NULL && strcmp(config_value(core, CONFIG_ANDROID_CHROME, 0, NULL), "core") == 0, "android_chrome_core_set", error);
+    config_tree_release(core);
 
     ConfigTree *tree = parse(NULL,
                              "# mine\n"
@@ -49,6 +57,8 @@ static void grammar_cases(void)
     refused("config 1\nsite example.com search.engine google\n", "line 2: search.engine cannot be set per site", "key_in_wrong_scope_refused");
     refused("config 1\nglobal images maybe\n", "line 2: images is on or off", "bad_switch_refused");
     refused("config 1\nglobal ua firefox\n", "ua is one of: honest chrome", "bad_choice_refused");
+    refused("config 1\nglobal android.chrome views\n", "android.chrome is one of: native core", "android_chrome_bad_choice_refused");
+    refused("config 1\nsite example.com android.chrome core\n", "android.chrome cannot be set per site", "android_chrome_global_only");
     refused("config 1\nuser images off\n", "'user' is not a scope", "bad_scope_refused");
     refused("config 1\nsite Example.com images off\n", "is not a host", "uppercase_host_refused");
     refused("config 1\ntab x images off\n", "is not a tab id", "bad_tab_refused");

@@ -7121,3 +7121,9 @@
   "runtime error" lines 0; the other AddressSanitizer report is test_error_log.c:140 test_crash_child (deliberate).
   After the fix: chrome 99/0/0 and panels 136/0/0 under ASan+UBSan [logs/*-107-asan-chrome-panels.log]; chrome
   99/0/0, BrowserTest 33/0/0 without [logs/*-107-quick5.log]. Speedometer running.
+- Speedometer [logs/065020-107-speedometer.log]: 20 done true, 20 no error.
+- Load A/B vs 0615c2c [logs/065327-107-load-ab.log + .verdict.txt]: first paint B/A 0.996 (floor 0.997), complete 0.989
+  (floor 0.995): within noise; kagi-home's row rechecked alone, within noise [logs/072328-107-load-ab-recheck.log].
+- NOTES.md "#107" written. Committing the code (gate: suites as above; ASan+UBSan green after the fix for the suites
+  it touches). Dev APK out/browser-dev.apk is from before the ChromeAction fix (static checks only); no release build,
+  nothing published, redroid not touched.

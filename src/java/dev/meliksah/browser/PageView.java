@@ -53,6 +53,42 @@ final class PageView extends View {
     private boolean overlayVideos;
     private final float[] videoBox = new float[4];
     private final Paint clearPaint = new Paint();
+    // #107, android.chrome core: the core draws the chrome and places the page. The page is drawn
+    // in pageLeft..pageRight x pageTop..pageBottom (device px of this view) and every page metric
+    // below (scroll range, layout width, height) is that rect's, not the view's; the chrome's
+    // list and the panels' lists are drawn over the rest at density. Native mode: the rect is the
+    // whole view and nothing else changes.
+    interface ChromeListener {
+        // A touch on the chrome or a panel was classified: what the core said to do (packed ChromeAction).
+        void onChromeAction(byte[] action);
+    }
+
+    private boolean coreChrome;
+    private int pageLeft;
+    private int pageTop;
+    private int pageRight;
+    private int pageBottom;
+    private DisplayList chromeList = DisplayList.EMPTY;
+    private DisplayList[] panelLists = new DisplayList[0];
+    private float[] panelRects = new float[0];
+    private ChromeListener chromeListener;
+    // The chrome's touch in progress (UI): who it belongs to (chromeOwner at the down), where it
+    // went down and was last, CSS px, and whether it moved past the slop or fired a long press.
+    private int touchOwner = -1;
+    private float downX;
+    private float downY;
+    private float lastX;
+    private float lastY;
+    private boolean touchMoved;
+    private boolean longPressFired;
+    private final int touchSlop;
+    private final Runnable longPress = () -> {
+        longPressFired = true;
+        dispatchChromeTouch(Browser.TOUCH_LONG_PRESS, downX, downY, 0, 0);
+    };
+    // The scale the list being drawn uses (snap rounds to its device pixels): the page's scale, or
+    // density for the chrome and the panels.
+    private float drawScale;
     // Reported to the owner when the width changes, so it can ask C for a new layout.
     private Runnable widthListener;
     private Runnable shrinkListener;
@@ -98,6 +134,7 @@ final class PageView extends View {
         setVerticalScrollBarEnabled(true);
         clearPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
         scroller = new OverScroller(context);
+        touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDown(MotionEvent event) {
@@ -174,7 +211,107 @@ final class PageView extends View {
     }
 
     float heightCss() {
-        return getHeight() / scale;
+        return pageHeightPixels() / scale;
+    }
+
+    // The page's rect in this view, device px: the whole view unless the core places it (#107).
+    int pageWidthPixels() {
+        return coreChrome ? pageRight - pageLeft : getWidth();
+    }
+
+    int pageHeightPixels() {
+        return coreChrome ? pageBottom - pageTop : getHeight();
+    }
+
+    // The page's size in CSS px at density (no zoom): what the viewport is.
+    float pageWidthDensity() {
+        return pageWidthPixels() / density;
+    }
+
+    float pageHeightDensity() {
+        return pageHeightPixels() / density;
+    }
+
+    boolean coreChrome() {
+        return coreChrome;
+    }
+
+    // Where the page's rect starts in this view, device px (videos are placed under it).
+    int pageLeft() {
+        return pageLeft;
+    }
+
+    int pageTop() {
+        return pageTop;
+    }
+
+    void setChromeListener(ChromeListener listener) {
+        chromeListener = listener;
+    }
+
+    // #107: the core draws the chrome (on) or the skin's views do (off). Off puts the page back
+    // over the whole view.
+    void setCoreChrome(boolean on) {
+        if (on == coreChrome) {
+            return;
+        }
+        coreChrome = on;
+        setVerticalScrollBarEnabled(!on);
+        if (!on) {
+            chromeList = DisplayList.EMPTY;
+            panelLists = new DisplayList[0];
+            panelRects = new float[0];
+        }
+        setPageRect(0, 0, getWidth(), getHeight());
+    }
+
+    // The chrome as the core last built it (Browser.chromeBuild), the page's rect (CSS px at
+    // density) and the panels (Browser.chromePanels' packing). UI.
+    void setChrome(DisplayList list, float[] page, byte[] panels) {
+        chromeList = list != null ? list : DisplayList.EMPTY;
+        if (panels == null) {
+            panelLists = new DisplayList[0];
+            panelRects = new float[0];
+        } else {
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(panels);
+            int count = buffer.getInt();
+            DisplayList[] lists = new DisplayList[count];
+            float[] rects = new float[count * 4];
+            for (int index = 0; index < count; index++) {
+                buffer.getInt();  // the panel's id: chromeTouch finds panels by position
+                for (int side = 0; side < 4; side++) {
+                    rects[index * 4 + side] = buffer.getFloat();
+                }
+                int length = buffer.getInt();
+                byte[] bytes = new byte[length];
+                buffer.get(bytes);
+                DisplayList parsed;
+                try {
+                    parsed = DisplayList.parse(bytes);
+                } catch (IllegalArgumentException malformed) {
+                    parsed = DisplayList.EMPTY;
+                }
+                lists[index] = parsed;
+            }
+            panelLists = lists;
+            panelRects = rects;
+        }
+        if (page != null && page.length == 4) {
+            setPageRect(Math.round(page[0] * density), Math.round(page[1] * density), Math.round((page[0] + page[2]) * density),
+                    Math.round((page[1] + page[3]) * density));
+        }
+        invalidate();
+    }
+
+    // The page moved or changed size inside the view: the same reactions as a view size change.
+    private void setPageRect(int left, int top, int right, int bottom) {
+        int oldWidth = pageWidthPixels();
+        int oldHeight = pageHeightPixels();
+        pageLeft = left;
+        pageTop = top;
+        pageRight = Math.max(left, right);
+        pageBottom = Math.max(top, bottom);
+        pageChanged(pageWidthPixels(), pageHeightPixels(), oldWidth, oldHeight);
     }
 
     float density() {
@@ -199,8 +336,9 @@ final class PageView extends View {
         int topPixels = Math.round(top * scale) - margin;
         int bottomPixels = Math.round(bottom * scale) + margin;
         int y = getScrollY();
-        if (bottomPixels > y + getHeight()) {
-            y = bottomPixels - getHeight();
+        int height = pageHeightPixels();
+        if (bottomPixels > y + height) {
+            y = bottomPixels - height;
         }
         if (topPixels < y) {
             y = topPixels;
@@ -219,7 +357,7 @@ final class PageView extends View {
     }
 
     private void updateScale() {
-        float viewCss = getWidth() / density;
+        float viewCss = pageWidthPixels() / density;
         scale = pageWidth > viewCss && viewCss > 0 ? density * viewCss / pageWidth : density;
     }
 
@@ -229,7 +367,7 @@ final class PageView extends View {
 
     // Width in CSS px that layout should use, or 0 before the first measure.
     float layoutWidth() {
-        return getWidth() / scale;
+        return pageWidthPixels() / scale;
     }
 
     static final int KEEP_SCROLL = -1;
@@ -259,11 +397,11 @@ final class PageView extends View {
     }
 
     private int maximumScrollX() {
-        return Math.max(0, Math.round(list.contentWidth * scale) - getWidth());
+        return Math.max(0, Math.round(list.contentWidth * scale) - pageWidthPixels());
     }
 
     private int maximumScrollY() {
-        return Math.max(0, Math.round(list.contentHeight * scale) - getHeight());
+        return Math.max(0, Math.round(list.contentHeight * scale) - pageHeightPixels());
     }
 
     @Override
@@ -281,7 +419,7 @@ final class PageView extends View {
 
     @Override
     protected int computeVerticalScrollRange() {
-        return Math.max(getHeight(), Math.round(list.contentHeight * scale));
+        return Math.max(pageHeightPixels(), Math.round(list.contentHeight * scale));
     }
 
     @Override
@@ -291,12 +429,87 @@ final class PageView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        return gestures.onTouchEvent(event) || super.onTouchEvent(event);
+        if (!coreChrome) {
+            return gestures.onTouchEvent(event) || super.onTouchEvent(event);
+        }
+        float x = event.getX() / density;
+        float y = event.getY() / density;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            touchOwner = Browser.chromeOwner(x, y);
+            downX = x;
+            downY = y;
+            lastX = x;
+            lastY = y;
+            touchMoved = false;
+            longPressFired = false;
+            if (touchOwner != 0) {
+                postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
+            }
+        }
+        if (touchOwner == 0) {
+            // The page's own scrolling and taps, in the page rect's coordinates.
+            event.offsetLocation(-pageLeft, -pageTop);
+            boolean handled = gestures.onTouchEvent(event);
+            event.offsetLocation(pageLeft, pageTop);
+            return handled || super.onTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!touchMoved && (Math.abs(x - downX) * density > touchSlop || Math.abs(y - downY) * density > touchSlop)) {
+                touchMoved = true;
+                removeCallbacks(longPress);
+            }
+            if (touchMoved && touchOwner == 2) {
+                dispatchChromeTouch(Browser.TOUCH_DRAG, x, y, x - lastX, y - lastY);
+            }
+            lastX = x;
+            lastY = y;
+        } else if (action == MotionEvent.ACTION_UP) {
+            removeCallbacks(longPress);
+            if (!longPressFired) {
+                if (!touchMoved) {
+                    dispatchChromeTouch(Browser.TOUCH_TAP, x, y, 0, 0);
+                } else if (touchOwner == 1) {
+                    dispatchChromeTouch(Browser.TOUCH_SWIPE, downX, downY, x - downX, y - downY);
+                }
+            }
+            touchOwner = -1;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            removeCallbacks(longPress);
+            touchOwner = -1;
+        }
+        return true;
+    }
+
+    private void dispatchChromeTouch(int kind, float x, float y, float dx, float dy) {
+        byte[] packed = Browser.chromeTouch(kind, x, y, dx, dy);
+        if (chromeListener != null) {
+            chromeListener.onChromeAction(packed);
+        }
     }
 
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (coreChrome) {
+            // The core places the page in the new window (the owner posts the area from its size
+            // listener); the page's reactions wait for that rect.
+            if (sizeListener != null) {
+                sizeListener.run();
+            }
+            return;
+        }
+        pageChanged(width, height, oldWidth, oldHeight);
+    }
+
+    // The core chrome's owner reposts the panel area when the view's size changes (#107).
+    private Runnable sizeListener;
+
+    void setSizeListener(Runnable listener) {
+        sizeListener = listener;
+    }
+
+    private void pageChanged(int width, int height, int oldWidth, int oldHeight) {
         updateScale();
         if (width != oldWidth && widthListener != null) {
             widthListener.run();
@@ -317,17 +530,47 @@ final class PageView extends View {
     // fill edge at y=51.2 would blend a row half-and-half, and two boxes that meet at a
     // fraction would show a seam. Layout stays fractional; only painting rounds.
     private float snap(float value) {
-        return Math.round(value * scale) / scale;
+        return Math.round(value * drawScale) / drawScale;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        DisplayList current = list;
-        // View.draw has already translated by the scroll offset; only draw what shows.
-        float scrolledTop = getScrollY() / scale;
-        float viewHeight = getHeight() / scale;
+        if (!coreChrome) {
+            drawList(canvas, list, scale, getScrollY() / scale, getHeight() / scale);
+            return;
+        }
+        // View.draw translated the canvas by the scroll offset: the page's rect is placed in
+        // scrolled coordinates, the chrome and the panels in the view's own.
+        int scrollX = getScrollX();
+        int scrollY = getScrollY();
         canvas.save();
-        canvas.scale(scale, scale);
+        canvas.clipRect(scrollX + pageLeft, scrollY + pageTop, scrollX + pageRight, scrollY + pageBottom);
+        canvas.translate(pageLeft, pageTop);
+        drawList(canvas, list, scale, scrollY / scale, pageHeightPixels() / scale);
+        canvas.restore();
+        canvas.save();
+        canvas.translate(scrollX, scrollY);
+        for (int index = 0; index < panelLists.length; index++) {
+            float left = panelRects[index * 4] * density;
+            float top = panelRects[index * 4 + 1] * density;
+            float width = panelRects[index * 4 + 2];
+            float height = panelRects[index * 4 + 3];
+            canvas.save();
+            canvas.clipRect(left, top, left + width * density, top + height * density);
+            canvas.translate(left, top);
+            drawList(canvas, panelLists[index], density, 0, height);
+            canvas.restore();
+        }
+        drawList(canvas, chromeList, density, 0, getHeight() / density);
+        canvas.restore();
+    }
+
+    // One display list at listScale (device px per its CSS px), the part from scrolledTop to
+    // scrolledTop + viewHeight (CSS px) only. The page's images and videos are this view's.
+    private void drawList(Canvas canvas, DisplayList current, float listScale, float scrolledTop, float viewHeight) {
+        drawScale = listScale;
+        canvas.save();
+        canvas.scale(listScale, listScale);
         // Inside a fixed layer items are in viewport coordinates: the scroll is undone there,
         // and culling uses the viewport range. Clips nest with save/restore.
         boolean fixed = false;
