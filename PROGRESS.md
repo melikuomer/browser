@@ -7215,3 +7215,24 @@
 - Code committed 89f43d7. Dev APK rebuilt from it (not dirty) [logs/072613-107-build-apk-dev2.log]: out/browser-dev.apk
   sha256 76642417..., 0.47.0-89f43d73e081; [logs/072613-107-apk-static2.log] apksigner verified, zipalign -P 16
   aligned, both ABIs export the 14 new natives. Not handed over; no release build; redroid not touched.
+
+## #146 merge viz 922d413 (#107: panels phase 4, Android core-drawn chrome) into main (worker w-3feaf4, 2026-11-03)
+
+- start 09:05: claude-usage weekly all-models 20 %; read inbox up to 2026-10-28 (#131). Disk / 9.5 GB free.
+  Worktree ~/projects/browser-wt/merge146 (detached) from main 619a628; `git merge --no-ff 922d413` -> 55c8881:
+  NOTES/PROGRESS append conflicts, both sides kept; no code conflict. Suites + ASan started 09:08
+  (logs/090811-146-suites.log, logs/090811-146-asan.log).
+- Host suites on 55c8881, clang 22.1.8, openjdk 21.0.12.1 [logs/090811-146-suites.log]: "suites failed 0"; chrome 99/0/0,
+  panels 136/0/0, browser 207/0/0, layout 293/0/0, web_globals 466/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)" (no /url/failure.html recurrence), html5lib_tokenizer 6976/0/60 (standing skips).
+  Speedometer started 09:48 (logs/094800-146-speedometer.log, PORT 8146) while ASan runs.
+- ASan+UBSan on 55c8881, gcc 14.2.0 [logs/090811-146-asan.log]: "suites failed 0", 43 suite summary lines all failed 0;
+  chrome 99/0/0 (first full ASan run on #107's use-after-scope fix 89f43d7), panels 136/0/0, browser 207/0/0,
+  html5lib_tokenizer 6976/0/60; "runtime error" 0; the one SEGV is test_error_log.c:140 test_crash_child (deliberate).
+  Not run under SANITIZE (run.sh, as before): linux_smoke, DomTest, BrowserTest, raster_diff (printed as skipped);
+  wpt_fast and kagi_stream (not printed at all under SANITIZE).
+- Speedometer on 55c8881 [logs/104800-146-speedometer.log]: 20 "done true", 20 "no error" (PORT 8146, own server, stopped
+  after: 0 left). The first attempt [logs/094800-146-speedometer-no-mirror.log] was 20x "no client": the mirror
+  tests/fixtures/speedometer is gitignored, so a fresh worktree has none; copied main's 31 MB copy in and re-ran.
+- Result: main fast-forwarded to this tree, contains viz 922d413 (not the viz tip; #112 untouched). No A/B beyond #107's own
+  (Android chrome off by default). No release build, nothing published.
