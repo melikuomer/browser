@@ -7046,3 +7046,10 @@
   run, removed after; the "exit 1" is the script's final grep).
 - Final Linux dev build [logs/003413-106-build-linux-final.log]; layouts again [logs/003502-106-layouts-final.log],
   out/panels-layouts-106 incl. 1024x700-all-three-config.txt. No release build, nothing published, redroid not touched.
+- #143 2026-11-03: viz 6fcfe3e (#106 panels phase 3, layout editing) merged into main as 260ce3d (NOTES/PROGRESS append conflicts
+  kept both; no code conflict, so no chrome-screens / chrome A/B rerun). Gate on 260ce3d (worktree browser-wt/merge143): host suites,
+  clang 22.1.8 [logs/014746-143-suites.log]: "suites failed 0"; panels 131/0/0, chrome 54/0/0, layout 292/0/0, raster 116/0/0,
+  browser 202/0/0, about 113/0/0, windows_compile 50/0/0, linux_smoke 30/0/0, raster_diff 6/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0
+  [logs/014746-143-asan.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/014746-143-speedometer.log]: 20 done true, 20 no error. No release build, nothing published.
