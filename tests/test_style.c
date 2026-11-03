@@ -671,6 +671,23 @@ static void test_scope_rule(void)
     document_destroy(document);
 }
 
+// myanimelist.net's consent overlay (#155): Quantcast's CMP says z-index:99999999999999, past
+// int32. The float was cast straight to int32_t (undefined; x86 gives INT32_MIN), so the
+// overlay painted under the whole page and showed only as a dark band beside it. CSS Values 4
+// (numeric ranges): an integer outside the supported range is clamped.
+static void test_z_index_clamped(void)
+{
+    char detail[96];
+    Document *document = page("<p id=huge style='z-index:99999999999999'>a</p><p id=low style='z-index:-99999999999999'>b</p>"
+                              "<p id=plain style='z-index:7'>c</p>");
+    snprintf(detail, sizeof detail, "huge %d (auto %d), low %d, plain %d", (int)of(document, "huge")->z_index,
+             (int)of(document, "huge")->z_index_auto, (int)of(document, "low")->z_index, (int)of(document, "plain")->z_index);
+    check(!of(document, "huge")->z_index_auto && of(document, "huge")->z_index == INT32_MAX && of(document, "low")->z_index == INT32_MIN &&
+              of(document, "plain")->z_index == 7,
+          "z_index_out_of_range_clamped", detail);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -692,5 +709,6 @@ int main(void)
     test_min_max_clamp();
     test_custom_chains_reclaimed();
     test_scope_rule();
+    test_z_index_clamped();
     return check_summary("style");
 }

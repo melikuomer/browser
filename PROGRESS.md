@@ -7548,3 +7548,15 @@
   because its last line is the error-grep pipeline under pipefail and it matched nothing in the last workload's output.
   Server stopped (0 processes after).
 - ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill), load A/B (item said not to redo it).
+
+## #155 myanimelist.net layout (branch mal from 6c40c38, worktree ~/projects/browser-wt/mal, worker w-758b73)
+- Usage at start: 34 % weekly all-models. df: 6.9 GB free. Dev build on main [logs/*-155-build-dev-main.log], copied
+  to out/browser-main-linux. Live page under DRIVE=out/mal-drive (own profile), screenshot out/mal-before-1.png.
+- (1) carousel captions escape: span.title is position:absolute in a.link (relative, no overflow) inside
+  li/ul/.widget-slide-outer/.widget-slide-block, all overflow:hidden. layout_deferred (src/c/layout.c ~5919) pushes only
+  the containing block's own clip; ancestors' clips between the containing block and the root are lost. CSS 2.1 11.1.1.
+- (2) images: (a) getElementsByClassName returns a snapshot (src/js/prelude.js ~1862); lazysizes keeps
+  P = getElementsByClassName('lazyload') for life, so it re-unveils loaded images forever: 971 GETs each for the first
+  three cards in ~2 min (trace.log), and its in-flight count stays high so later images (sidebar) never unveil.
+  (b) Windows: MAL serves .webp URLs when the document request's Accept has image/webp (curl: 0 vs 64 .webp URLs);
+  the Windows skin has no decode_image (src/win32/win32_platform.c:1019), so every cover is broken there.
