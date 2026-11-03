@@ -7112,3 +7112,12 @@
   ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 33/0/0. ASan+UBSan running [logs/040522-107-asan.log].
 - ASan+UBSan [logs/040522-107-asan.log]: "exit 124": the 3600 s timeout ended it while still compiling (host load ~6 on
   2 vCPUs from other lanes all hour). Re-run with 7000 s: [logs/055113-107-asan2.log].
+- ASan+UBSan re-run [logs/055113-107-asan2.log] (gcc 14.2.0): "suites failed 1": test_chrome stopped on a
+  stack-use-after-return in its own is_command (test_chrome.c:518): ChromeAction.argument pointed into the action's own
+  number[] buffer, so a copied action (touch_at returns it by value) pointed into a dead frame. A real trap in the API,
+  not only the test: fixed by keeping the tab id text in ChromePhone.tab_text (chrome_phone.h: an action is a value,
+  its argument points into the ChromePhone). Every other suite green under ASan+UBSan: panels 136/0/0, browser
+  202/0/0, about 113/0/0, config 40/0/0, web_globals 466/0/0, media_element 70/0/0 (its usual count under SANITIZE);
+  "runtime error" lines 0; the other AddressSanitizer report is test_error_log.c:140 test_crash_child (deliberate).
+  After the fix: chrome 99/0/0 and panels 136/0/0 under ASan+UBSan [logs/*-107-asan-chrome-panels.log]; chrome
+  99/0/0, BrowserTest 33/0/0 without [logs/*-107-quick5.log]. Speedometer running.
