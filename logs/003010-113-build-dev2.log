@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/compat/out/browser-dev-linux
+-rwxrwxr-x 1 meliksah meliksah 3054056 Nov  3 00:31 /home/meliksah/projects/browser-wt/compat/out/browser-dev-linux
+2d3b9c42f5826ffd7933a354365a60ea0e827bf3b1887d07527a1669cd737439  /home/meliksah/projects/browser-wt/compat/out/browser-dev-linux

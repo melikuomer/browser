@@ -1314,12 +1314,24 @@
         // A script element's fetch (no-cors, the browser reads it for itself): resolves
         // with the text for a 2xx answer, rejects otherwise. Cookies go along as for a
         // parsed <script src>.
-        fetchScriptText: function (url) {
+        // isJavaScript (a MIME essence test, the prelude's list): the answer is for a classic
+        // script, so Fetch's MIME type and nosniff blocks apply (browser_load.c
+        // script_blocked_by_type has the same rule for parsed scripts). Absent for a stylesheet.
+        fetchScriptText: function (url, isJavaScript) {
             return new Promise(function (resolve, reject) {
                 send('GET', url, new Headers(), null, true, function (error, status, finalUrl, headerText, bytes) {
                     if (error || status < 200 || status > 299) {
                         reject(typeError('script load failed: ' + (error || 'HTTP ' + status)));
                         return;
+                    }
+                    if (isJavaScript) {
+                        var headers = parseHeaderLines(headerText);
+                        var essence = String(headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+                        var nosniff = String(headers.get('x-content-type-options') || '').split(',')[0].trim().toLowerCase() === 'nosniff';
+                        if (/^(audio|image|video)\/./.test(essence) || essence === 'text/csv' || (nosniff && !isJavaScript(essence))) {
+                            reject(typeError('script load failed: blocked, Content-Type ' + (essence || 'absent')));
+                            return;
+                        }
                     }
                     resolve(new TextDecoder().decode(new Uint8Array(bytes)));
                 });

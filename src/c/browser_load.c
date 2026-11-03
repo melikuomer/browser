@@ -804,6 +804,46 @@ static void sheet_answer(Browser *browser, BrowserTab *tab, PageLoad *load, uint
     start_sheets(browser, load);
 }
 
+// Fetch's "should response to request be blocked due to MIME type?" and "... due to nosniff?"
+// for a script destination: NULL to run it, else why not. A server's answer is untrusted
+// input, hence the name of its own (#113 (7): doubleclick's output=html ad documents, sent
+// with nosniff, ran as script and threw "unexpected token '<'"). Without nosniff an HTML or
+// text/plain answer still runs, as the standard says; browsers' ORB, which also stops
+// cross-origin HTML, is not modelled.
+static const char *script_blocked_by_type(const FetchAnswer *answer)
+{
+    static const char *const javascript[] = {
+        "application/ecmascript", "application/javascript", "application/x-ecmascript", "application/x-javascript", "text/ecmascript",
+        "text/javascript", "text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4",
+        "text/javascript1.5", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
+    };
+    size_t type_length = 0;
+    const char *type = fetch_header_value(answer->headers, answer->headers_length, "content-type", &type_length);
+    size_t essence = 0;
+    while (type && essence < type_length && type[essence] != ';')
+        essence++;
+    while (essence > 0 && (type[essence - 1] == ' ' || type[essence - 1] == '\t'))
+        essence--;
+    if (type && ((essence > 6 && strncasecmp(type, "audio/", 6) == 0) || (essence > 6 && strncasecmp(type, "image/", 6) == 0) ||
+                 (essence > 6 && strncasecmp(type, "video/", 6) == 0) || (essence == 8 && strncasecmp(type, "text/csv", 8) == 0)))
+        return "blocked: a script cannot be of this MIME type";
+    // nosniff: the first comma-separated value of the header, whitespace trimmed.
+    size_t options_length = 0;
+    const char *options = fetch_header_value(answer->headers, answer->headers_length, "x-content-type-options", &options_length);
+    size_t first = 0;
+    while (options && first < options_length && options[first] != ',')
+        first++;
+    while (first > 0 && (options[first - 1] == ' ' || options[first - 1] == '\t'))
+        first--;
+    if (!options || first != 7 || strncasecmp(options, "nosniff", 7) != 0)
+        return NULL;
+    for (size_t index = 0; type && index < sizeof javascript / sizeof javascript[0]; index++) {
+        if (strlen(javascript[index]) == essence && strncasecmp(type, javascript[index], essence) == 0)
+            return NULL;
+    }
+    return "blocked: X-Content-Type-Options nosniff and not a JavaScript MIME type";
+}
+
 static void script_answer(Browser *browser, PageLoad *load, uint32_t ordinal, const FetchAnswer *answer)
 {
     if (ordinal >= load->script_count)
@@ -815,11 +855,14 @@ static void script_answer(Browser *browser, PageLoad *load, uint32_t ordinal, co
     load->scripts_pending--;
     load->scripts_in_flight--;
     char line[600];
+    const char *blocked = NULL;
     if (answer->error) {
         script->failure = load_copy(load, answer->error, strlen(answer->error));
     } else if (answer->status >= 400) {
         snprintf(line, sizeof line, "IOException: HTTP %d", answer->status);
         script->failure = load_copy(load, line, strlen(line));
+    } else if ((blocked = script_blocked_by_type(answer)) != NULL) {
+        script->failure = load_copy(load, blocked, strlen(blocked));
     } else {
         const char *text = NULL;
         size_t length = 0;

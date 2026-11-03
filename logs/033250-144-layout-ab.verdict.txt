@@ -1,0 +1,10 @@
+hackernews   layout  base    1590.1 us  new    1670.4 us    +5.0 %  (A/A -5.4 %, floor +-33.1 %, n 15/15/15): within noise
+hackernews   style   base    1015.9 us  new    1021.0 us    +0.5 %  (A/A +0.6 %, floor +-6.5 %, n 15/15/15): within noise
+hackernews   total   base    6494.3 us  new    5826.3 us   -10.3 %  (A/A -24.6 %, floor +-55.0 %, n 15/15/15): within noise
+wikipedia    layout  base    2778.6 us  new    2713.3 us    -2.4 %  (A/A -30.0 %, floor +-58.9 %, n 15/15/15): within noise
+wikipedia    style   base   21354.8 us  new   22735.8 us    +6.5 %  (A/A +6.1 %, floor +-10.6 %, n 15/15/15): within noise
+wikipedia    total   base   24575.2 us  new   25257.3 us    +2.8 %  (A/A +1.1 %, floor +-7.3 %, n 15/15/15): within noise
+kagi         layout  base     714.0 us  new     710.9 us    -0.4 %  (A/A -1.8 %, floor +-5.7 %, n 15/15/15): within noise
+kagi         style   base    8465.6 us  new    8376.0 us    -1.1 %  (A/A +0.4 %, floor +-3.9 %, n 15/15/15): within noise
+kagi         total   base    9583.7 us  new    9306.5 us    -2.9 %  (A/A +3.5 %, floor +-9.8 %, n 15/15/15): within noise
+gate hackernews layout: PASS

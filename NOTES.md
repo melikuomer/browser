@@ -3704,3 +3704,87 @@ the ChromePhone (tab_text, console_line, the URL editor), valid until the next c
 - Desktop chrome pixels (tests/chrome-screens.sh): not run. build_toolbar, the desktop layout arithmetic and the skins
   are not in the diff; ChromeLineEditor/ChromeView grew fields the desktop never sets. test_chrome's desktop cases and
   linux_smoke 30/0/0 are green.
+## #113 (7) and (8): HTML run as script, and w3schools' covered video (2026-11-03)
+
+- (7) What ran the doubleclick output=html answers as script. Reproduced on Linux with a local server
+  (scratch, not committed): the m51 line's shape, "<frame or page URL> native | SyntaxError: unexpected token in
+  expression: '<'", comes from two paths, both inside the document whose URL the line names: a script-inserted
+  `<script src>` whose answer is HTML (prelude's scriptInserted -> net.js fetchScriptText -> evalScript, the stack's
+  only frame is "evalScript (native)"), and a `document.write('<script type="text/html">...')` template, which
+  documentWrite evaluated whatever its type. A parser-inserted `<script src>` with an HTML answer throws the same
+  error, logged without the "native" source. The live AdSense page on 2026-11-03 did not throw it (ads differ per
+  request); the ad answer fetched once (text/html, X-Content-Type-Options: nosniff, 425 KB, 7 inline scripts) runs
+  without a SyntaxError in tests/probe_page. So which script fetched an output=html URL in m51 is not known; what is
+  known is that nothing stopped it.
+- What the standards say. Fetch's main fetch blocks a script-destination answer whose MIME type is audio/*, image/*,
+  video/* or text/csv ("should response to request be blocked due to MIME type?"), and, under
+  X-Content-Type-Options: nosniff (first value), any type that is not a JavaScript MIME type ("... due to nosniff?").
+  A blocked answer is a network error: the element gets `error`, nothing runs. doubleclick sends nosniff with its
+  text/html, so this alone stops the m51 case. Without nosniff an HTML answer still runs and throws, as the spec
+  says; Chrome's ORB would block cross-origin HTML there too; ORB is not modelled here.
+- Done: browser_load.c script_blocked_by_type (parser scripts, main page and frames); net.js fetchScriptText's
+  isJavaScript argument (script-inserted scripts; the prelude passes its javascriptTypes list; link stylesheets pass
+  none and are unchanged: style's nosniff rule (text/css) is not applied anywhere yet); documentWrite runs only a
+  classic-typed script. Still open: document.write'd `<script src>` and modules are not loaded at all, and a write
+  into another document (a frame's `document.open(); document.write(...)`, which this ad does) is dropped.
+- (8) w3schools.com/html/html5_video.asp "does not play". On Linux the video decodes (readyState 4, mp4 H.264) and
+  plays to its end on a click; the page around it was the problem: everything under the subject bar was the
+  footer's dark #282A35. w3.css lays the page out with floated columns in rows that hold them by the clearfix idiom
+  (`.w3-row:after{content:"";display:table;clear:both}`). layout_pseudo dropped a pseudo with empty content, so
+  the rows were 0 px tall and #footerwrapper (its dark background 6344 px tall) started at the page's top, under
+  the sidebar and main column; its background ended up over them. Fix: a block-level ::before/::after with clear
+  moves the line below the floats on its sides, as a block with clear does (layout.c layout_pseudo); the pseudo
+  still gets no box of its own. Why the footer's background painted above the floats rather than below them (CSS
+  paints block backgrounds before floats) was not traced: a 3-element version paints in the right order, and with
+  the rows holding their floats the overlap is gone. detectIncognito's throw is flashb.id's ad script; unrelated.
+- Seen on the way, not fixed: the subject bar (#subtopnav, `white-space: nowrap` with inline-block links) wraps to
+  four rows instead of one scrolling row; `Node.insertRow is not a function` from Google CSE on w3schoolsua.
+
+## #139: uncaught exceptions fire the window's error event (2026-11-03)
+
+- Found by #111: js_report_exception (js_seam.c) only logged an uncaught error. HTML "report an exception"
+  (webappapis.html#report-an-exception) fires an ErrorEvent at the global (message, filename, lineno, colno, error,
+  cancelable), and when it is cancelled, the user agent does not report the error to the developer console.
+- Now js_report_exception (src/c/js_seam.c:512) first calls the prelude hook reportException (src/js/prelude.js:3564).
+  The hook builds the ErrorEvent: message "Uncaught " + the error, and filename/lineno/colno from the first stack frame with
+  a URL, else the document's URL. It dispatches the event trusted and returns whether it was cancelled. A cancelled one
+  is left out of the console and the error log. window.onerror's five-argument form and its `return true` already came
+  from handler_listener (js_dom.c), which until now had only been reached by worker errors re-fired at the window.
+- Only plain uncaught errors and job errors fire. Unhandled promise rejections are HTML's unhandledrejection event,
+  which is not modelled, and they keep only the log. The prelude's own failures have no window to fire at.
+  JsPage.reporting (src/c/js_page.h:236) is the spec's guard against re-entry: an error thrown while the event is
+  dispatching (a listener's own) is logged, not fired again.
+- Workers already did this (workerscope.js reportException, #83); unchanged. self.reportError() on the window goes
+  through the same path and now fires too, as HTML says.
+- WPT: html/webappapis/scripting/processing-model-2 is not in the sparse checkout or in wpt_fast. In wpt_fast,
+  /dom/events/event-global-is-still-set-when-reporting-exception-onerror.html still fails on "cannot read property
+  'Function' of undefined" in its setup (another gap; not traced).
+
+## #68 under Wine (2026-11-03): what ran, what did not, numbers
+
+Wine is not Windows: this is evidence that the exe's Win32 calls do what the skin expects on one implementation of
+them, not the owner's test on Windows. wine-10.0 (Debian 10.0~repack-6), a private Xvfb (:100, no window manager),
+WINEPREFIX=~/.wine-browser. The exe: out/browser-dev.exe built from main 8ed9ea3 (scripts/build-windows.sh dev, zig
+0.17.0) [logs/*-68-build-windows-dev.log], 3 618 304 bytes.
+- Input: Wine ignores XSendEvent's synthetic key events (tests/linux_input.c typed nothing into the URL field); real
+  device events through XTest work. tests/wine_input.c (new; libXtst.so.6 is installed, its header is not) lists the
+  top-level windows and clicks, types, presses keys, scrolls and drags through XTest.
+- Worked (screenshots in out/wine68, looked at): first paint and the chrome; typing an address and Enter; a page over
+  plain HTTP from the fixtures server; HTTPS through WinHTTP (example.com, en.wikipedia.org, news.ycombinator.com);
+  JavaScript (demo.html: timers, click handlers, DOM changes); a page text field (typed text shown, caret drawn);
+  PNG, JPEG, GIF and BMP images in a page (the core decodes them); the console (F12, a line evaluated); Ctrl+T, the
+  palette (">panel.split.right page"), two pages side by side and a seam dragged with the mouse (#106); Alt+F4 exits
+  cleanly (session.bin, cookies.bin written under %LOCALAPPDATA%\Browser), and the next start restores the tabs.
+- Numbers, Wine on this VM (not Windows, not measured on Windows) [logs/073056-68-wine-startup.log]: launch to the window viewable 1115 ms on the
+  first run (Wine's own start), then 371, 382, 371, 383 ms; Alt+F4 to the process gone 19-135 ms. Resident memory
+  with 3 tabs (example, demo, duckduckgo fixture) 74.9 MB, peak 80.6 MB (VmRSS/VmHWM of the exe's process).
+- Seen, Wine only (fonts): the reload button's U+21BB, a CJK paragraph and U+FFFD draw as empty boxes. The fallback list
+  (win32_text.c) names Windows fonts (Segoe UI Symbol, Microsoft YaHei...) that this Wine does not have; Windows has
+  them. Not changed: a Windows skin naming Linux fonts for Wine's sake is the wrong fix.
+- Seen, not Wine (the Linux skin shows the same): an image URL opened as the page shows its bytes as text (no image
+  documents in the core); SVG in <img> is not decoded (HN's logo is an empty box); en.wikipedia.org's images and then
+  its pages were refused by Wikimedia's robot policy ("Please respect our robot policy", seen on the Linux skin right
+  after). Each is its own item if wanted.
+- Disk: the prefix was 1.4 GB after wineboot (Debian's Wine copies every builtin DLL into system32 and syswow64); the
+  1407 copies identical to /usr/lib/*/wine/*-windows/*.dll were replaced with symlinks: 1375 MB -> 136 MB, and the exe
+  runs from it unchanged. ~/.wine-browser is kept (152 MB) for the next run.

@@ -7130,3 +7130,86 @@
 - Code committed 89f43d7. Dev APK rebuilt from it (not dirty) [logs/072613-107-build-apk-dev2.log]: out/browser-dev.apk
   sha256 76642417..., 0.47.0-89f43d73e081; [logs/072613-107-apk-static2.log] apksigner verified, zipalign -P 16
   aligned, both ABIs export the 14 new natives. Not handed over; no release build; redroid not touched.
+## #119 win back #100's style cost (worker w-b37877, 2026-10-30)
+
+- 03:52 not started: claude-usage weekly all-models 86 % (guard 85 %, JOB-RULES.md / INBOX 2026-10-23 21:40). Item blocked
+  until the weekly reset (in ~3d 18h). Nothing changed in this tree.
+
+## #113 (7) and (8) (worker w-c5d621, 2026-11-03)
+
+- 00:17 start: claude-usage weekly all-models 0 %. INBOX read: nothing newer than the 2026-10-28 #131 entry. (3) stays
+  deferred (owner 2026-11-02). Merged main 5cede0b -> 3cff24c (PROGRESS.md append conflict, both kept).
+- (7) repro on Linux (out/browser-dev-linux [logs/001746-113-build-dev.log], a scratch local server): a script-inserted
+  `<script src>` answered text/html, and document.write of a `<script type="text/html">` template, both log
+  "<page> native | SyntaxError: unexpected token in expression: '<'", m51's shape. The live w3schoolsua page did not
+  throw it today; the one ad answer fetched (text/html + nosniff) runs clean in probe_page. NOTES "#113 (7) and (8)".
+  Red [logs/002812-113-7-red.log]: "suite browser: passed 202 failed 5 skipped 0"; green [logs/002936-113-7-green.log]:
+  "passed 207 failed 0 skipped 0" (script_mime_cases: parser and inserted HTML-under-nosniff and image/png scripts get
+  error, text/plain and text/javascript+nosniff still run, no SyntaxError).
+- (8) repro on Linux: the video plays to its end on a click; the page under the subject bar was the footer's dark
+  background, because w3.css's clearfix ::after (content "", display table, clear both) was dropped and the float rows
+  were 0 px tall. Red [logs/003343-113-8-red.log]: "suite layout: passed 286 failed 1 skipped 0"
+  (clearfix_after_contains_floats: row 0+0, footer at 0); green [logs/003433-113-8-green.log]: 287/0/0. Live after the
+  fix [logs/*-113-build-dev3.log]: the page renders, the video shows and plays on a click.
+- Gates on the tree with both fixes: host suites clang 22.1.8, openjdk 21.0.12.1 [logs/003717-113-78-suites.log]:
+  "suites failed 0"; browser 207/0/0, layout 287/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing CDATA-state/xmlViolation skips).
+  ASan+UBSan gcc 14.2.0 [logs/005723-113-78-asan.log]: "suites failed 0", 41 suite lines, UBSan "runtime error" 0, the
+  one SEGV is test_error_log.c:140 test_crash_child (deliberate); linux_smoke, DomTest, BrowserTest, raster_diff
+  skipped under SANITIZE by design. TSan not run: no thread code changed.
+- Not measured: the cost of the new branch in layout_pseudo (it runs only for elements with a ::before/::after) and of
+  the header checks per script answer. No speed claim is made.
+- Committed as two commits, (7) then (8); only the final tree ran the gates. No build handed over, nothing published.
+- #144 2026-11-03: compat 8d46267 (#113 (7) script MIME/nosniff blocking, (8) clearfix ::after with clear) merged into main as
+  2e1cdcd (NOTES/PROGRESS append conflicts kept both; layout.c auto-merged with #110's group opacity, no conflict). Gate on
+  2e1cdcd (worktree browser-wt/merge144): host suites, clang 22.1.8 [logs/033250-144-suites.log]: "suites failed 0"; layout
+  293/0/0, raster 116/0/0, browser 207/0/0, js_scripts 36/0/0, panels 131/0/0, chrome 54/0/0, linux_smoke 30/0/0, wpt_fast
+  "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc
+  14.2.0 [logs/033250-144-asan.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/033250-144-speedometer.log]: 20 done true, 20 no error. Layout A/B vs main aff419c (tests/measure/layout_ab.sh,
+  gcc 14.2.0, 15 rounds, host loadavg ~6: other lanes' ASan builds and a daily-learn Gradle run) [logs/033250-144-layout-ab.log,
+  .verdict.txt]: every row within noise; hackernews total -10.3 % (floor +-55.0 %), layout +5.0 % (floor +-33.1 %); wikipedia
+  total +2.8 % (floor +-7.3 %), style +6.5 % (floor +-10.6 %); kagi total -2.9 % (floor +-9.8 %), style -1.1 % (floor +-3.9 %).
+  The hackernews and wikipedia-layout floors are too wide to say much; a re-run on a quiet host would tighten them. No release
+  build, nothing published.
+
+## #139 window error event for uncaught exceptions (worker w-c5d621, 2026-11-03)
+
+- start: claude-usage weekly all-models 7 %. Worktree ~/projects/browser-wt/errorevent, branch errorevent from main 5cede0b.
+- Red [logs/014710-139-red2.log]: "suite js_events: passed 46 failed 5 skipped 0" (test_error_event: listener and
+  onerror see the ErrorEvent; true return and preventDefault keep it off the console; a timer's error too). The
+  first red [logs/014416-139-red-test-had-no-prelude.log] ran the test on a process without the prelude. It was fixed
+  to use js_test_process_with_prelude; logs/014639-139-green-test-had-no-prelude.log is that same mistake.
+  Green [logs/014702-139-green2.log]: "passed 51 failed 0 skipped 0".
+- Host suites, clang 22.1.8, openjdk 21.0.12.1, loadavg ~6 from other lanes [logs/014739-139-suites.log]: "suites
+  failed 1". Every suite failed 0 (js_events 51/0/0, js_workers 55/0/0, web_globals 466/0/0, browser 202/0/0,
+  error_log 20/0/0) except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html 249 -> 0 subtests, the known load hang (#110, #141). wpt_fast alone after
+  [logs/022023-139-wpt-fast-rerun.log]: "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", the same as main.
+  html5lib_tokenizer 6976/0/60 (the standing skips).
+- ASan+UBSan gcc 14.2.0 [logs/022317-139-asan.log]: "suites failed 0", 41 suite lines, js_events 51/0/0, UBSan
+  "runtime error" 0; the one SEGV is test_error_log.c:140 test_crash_child (deliberate). TSan not run: no thread code.
+- Committed on branch errorevent. No build, nothing published.
+- #145 2026-11-03: errorevent 28cf668 (#139: an uncaught exception fires an ErrorEvent at the window) merged into main as 2f8737e
+  (NOTES/PROGRESS append conflicts kept both; no code conflict). Gate on 2f8737e (worktree browser-wt/merge145): host suites,
+  clang 22.1.8 [logs/052718-145-suites.log]: "suites failed 0"; js_events 51/0/0, js_scripts 36/0/0, web_globals 466/0/0,
+  error_log 20/0/0, browser 207/0/0, layout 293/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)" (no /url/failure.html recurrence), html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0: the first
+  run died at a link, "No space left on device" (root disk at 20 MB free) [logs/052718-145-asan.log]; ~870 MB of regenerable build
+  output in browser-wt/viz/out removed (host, host-sanitized, chrome-ab, load-bench, measure-panels); re-run
+  [logs/065235-145-asan-rerun.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/052718-145-speedometer.log]: 20 done true, 20 no error. No A/B (script error path only). The disk is the next
+  gate's risk: ~700 MB free after this run. No release build, nothing published.
+
+## #68 resumed (worker w-542317, 2026-11-03): the exe under Wine
+
+- Claimed 07:2x. Owner 2026-11-02: wine 10.0 (Debian 10.0~repack-6) with wine32:i386 installed. Usage: weekly 18 %.
+  Disk: / 1.7 GB free (a full disk stopped #145's ASan an hour ago): the Wine prefix goes on disk at
+  ~/.wine-browser (WINEPREFIX), its size checked after wineboot. Wine is not Windows: what runs here is evidence, not
+  the owner's test.
+- Wine run: wineboot [logs/*-68-wineboot.log], prefix 1.4 GB -> 136 MB by symlinking identical DLLs (disk at 278 MB
+  otherwise); exe from main 8ed9ea3 [logs/*-68-build-windows-dev.log], 3 618 304 B. Ran: chrome, HTTP + HTTPS (WinHTTP),
+  JS, forms, images, console, tabs, palette, two pages + seam drag, clean exit + restore. Startup to window 371-383 ms
+  (first 1115 ms), RSS 74.9 MB with 3 tabs [logs/073056-68-wine-startup.log]. Findings (NOTES.md "#68 under Wine"): Wine-only missing fonts; image
+  documents and SVG <img> missing in the core (Linux too). No code fix needed for Wine; tests/wine_input.c added (XTest
+  driver: Wine ignores synthetic X key events). Xvfb, servers and Wine stopped (counts before/after in the transcript).

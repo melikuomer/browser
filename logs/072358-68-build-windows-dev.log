@@ -1,0 +1,5 @@
+== zig 0.17.0, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-dev.exe
+-rwxrwxr-x 1 meliksah meliksah 3618304 Nov  3 07:24 /home/meliksah/projects/browser/out/browser-dev.exe
+095fd16099a56c60fecf7e088df79aea1effa7b0ea6c25df420d9ab66ab5794d  /home/meliksah/projects/browser/out/browser-dev.exe

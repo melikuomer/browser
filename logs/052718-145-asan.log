@@ -1,0 +1,4 @@
+(host cc: gcc (Debian 14.2.0-19) 14.2.0; sanitize: -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+/usr/bin/ld: final link failed: No space left on device
+collect2: error: ld returned 1 exit status
+exit 1
