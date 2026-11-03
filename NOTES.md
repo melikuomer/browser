@@ -3865,8 +3865,9 @@ https://brunhild.challenges.cloudflare.com/.../i/... That GET is not a stream th
 brunhild has AAAA records only (no A record, checked against 1.1.1.1) and this VM has no IPv6 route; curl fails the
 same way. The worker is a probe (a blob worker that evals what the frame posts, out/c148/diag2/worker-*.js): it posts
 back the status and headers, or String(error). Ours posts the rejection as Fetch requires, so the probe completes
-here as it would in Chrome on an IPv4-only network. Whether it answers on a network with IPv6 (the owner's, perhaps)
-is not known from here.
+here as it would in Chrome on an IPv4-only network. The owner's network has no IPv6 either (curl -6 cannot resolve,
+2026-11-03) and claude.ai passes there in a mainstream browser, so the widget tolerates this probe failing: it is an
+observation, not the blocker.
 
 **What the frame reads that we lacked, as observed:** crypto.subtle (it calls digest('SHA-256', ...) on 1 B to 34 KB
 inputs), the SVG text content methods (getComputedTextLength on emoji and on 64-hex strings set in `font: italic 150px
@@ -3880,8 +3881,12 @@ parent, "meow" back, both delivered: out/c148/diag-pm), with the browser's CPU i
 ~12-35 s, then about 5 % until the end). My reading of that: it is waiting for something, not computing. At food 54 (~80 s) api.js logs
 "Turnstile Widget seem to have crashed" and the page reloads into a new challenge. The same with the Chrome UA (live 5),
 so the UA is not the variable. What it waits for is not identified: no failed read, no unanswered request, no dropped
-message was seen at that point. Candidates not excluded: the IPv6-only probe answering differently on a v6 network,
-something the frame's VM checks and silently refuses (it catches its own TypeErrors), an event we never fire.
+message was seen at that point. The frame's timers keep running to the reload (live 15: a
+2 s tick and food until 80.8 s), so it is not a dead frame; "crashed" is api.js giving up on a widget with no result,
+then reloading. Candidates not excluded (my list, none tested to the end): something the frame's VM checks and
+silently refuses (it catches its own TypeErrors), an event we never fire, a value our engine answers differently
+(SVG text metrics; performance.now() at 5 us). The next step that would decide it: instrument the widget's VM at the
+point it stops scheduling work (the diagnostic QuickJS can record the last functions run before the idle period).
 
 **crypto.subtle (landed).** src/c/webcrypto.c (SHA-1/256/384/512, HMAC, AES-GCM, P-256 ECDH in plain C, no system
 library, so every skin runs the same code) and src/js/webcrypto.js (SubtleCrypto, CryptoKey, algorithm normalization,
