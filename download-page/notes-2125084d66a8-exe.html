@@ -1,0 +1,82 @@
+<p>This is the Windows build after 50b42ad28d9e. It was built and checked on Linux and has not been run on Windows yet. Wine ran an earlier build of the same skin (see below), but Wine is not Windows.</p>
+<h2>What changed since 50b42ad28d9e</h2>
+<ul>
+  <li><b>myanimelist.net</b> (your screenshot):
+    <ul>
+      <li>The Fall carousel's cards stay inside the carousel, so they no longer paint over the sidebar and past the page edge.</li>
+      <li>The cover images load. The site's lazy loader keeps a live list of images still to load, and our list was a copy that never changed, so it fetched the same covers again and again and never got to the sidebar.</li>
+      <li>This build no longer tells sites it accepts WebP or AVIF, because the Windows build cannot decode them yet. The covers now come as JPEG.</li>
+      <li>The dark band down the left was the cookie consent overlay painted under the page. Its huge z-index now clamps instead of wrapping, so the consent dialog shows on top, as in other browsers.</li>
+      <li>The small black box at the top left was the ad rail laid out at the wrong width. That is fixed.</li>
+      <li>A grey band across the bottom of the first screen is gone.</li>
+      <li>Two "Episode N" lines in each video card are the site's design: they are the two latest episodes. So are the half-circle arrows.</li>
+    </ul>
+  </li>
+  <li><b>Panels you can rearrange.</b> Split, close or move any panel, stack views as tabs, and drag a seam to resize. You can also put two pages side by side, each with its own address bar.
+    <ul>
+      <li>Keys: Ctrl+Alt+arrows move the keyboard between panels, Ctrl+Alt+Shift+arrows move the panel, Ctrl+Alt+\ splits right, Ctrl+Alt+- splits down and Ctrl+Alt+W closes.</li>
+      <li>Every edit is also a command in the palette (<code>panel.split.right</code>, <code>panel.move.left</code>, <code>panel.close</code>, <code>panel.reset</code> ...).</li>
+      <li>The layout is kept in config.txt. <code>panel.reset</code> puts the default layout back.</li>
+    </ul>
+  </li>
+  <li><b>about:network</b> (also the <code>tab.network</code> command) lists every request of the page. Each row shows the method, URL, status, type, size and time. Open a row for its headers, timing and initiator. It can be exported as HAR.</li>
+  <li><b>Half-transparent boxes</b> (opacity between 0 and 1) now fade as one piece. Before, each part inside them faded on its own and they showed through each other.</li>
+  <li><b>Page scripts:</b>
+    <ul>
+      <li>crypto.subtle (SHA digests and the other standard calls), the Intl formatters (DisplayNames, ListFormat), <code>window.open</code> per the HTML steps, the window <code>error</code> event, script nonce, <code>Node.baseURI</code> and <code>navigator.plugins</code>.</li>
+      <li>A script whose answer is HTML or an image is refused, as other browsers do. These used to show up as "SyntaxError: unexpected token '&lt;'" in the error log.</li>
+      <li>Floats are cleared by <code>::after</code> again (the "clearfix" pattern), so w3schools' video is no longer covered.</li>
+    </ul>
+  </li>
+  <li><b>Frames:</b> images inside frames fire their load and error events, and timers in frames run on time.</li>
+  <li><b>atob</b> (base64 decoding, used heavily by some scripts) is now native code: it is 98 % faster on 256 KB, measured on Linux. Page loads measured the same as before (within noise on 12 sites).</li>
+  <li><b>Connections:</b> where a site has both IPv6 and IPv4 addresses, a slow or broken IPv6 path no longer stalls the load. WinHTTP's fast fallback to IPv4 is switched on.</li>
+</ul>
+<h2>claude.ai</h2>
+<p>On Linux, claude.ai gets past Cloudflare's check only some of the time, and slowly:</p>
+<ul>
+  <li>Two of three loads reached claude.ai's sign-in page, each after about 75-80 s.</li>
+  <li>Other loads were asked a second time on /login and stayed at "Verifying".</li>
+</ul>
+<p>The reason is speed, not a missing feature:</p>
+<ul>
+  <li>Cloudflare's check runs its own JavaScript for 8-15 s in our script engine and gives itself 10 s.</li>
+  <li>When it runs over, it shows "Why is this verification taking longer?" and retries.</li>
+  <li>The faster atob removes about a sixth of that run. That share comes from a profile; the saving has not been measured on a live load.</li>
+  <li>The rest is the engine itself, and that is the next step.</li>
+</ul>
+<p>Nothing in this build is aimed at Cloudflare's checks; it only implements the standard features the check uses. Windows has not been tried.</p>
+<h2>Please check</h2>
+<ol>
+  <li>myanimelist.net:
+    <ul>
+      <li>The carousel stays inside its box.</li>
+      <li>The covers show in the carousel and the sidebar.</li>
+      <li>No dark band on the left.</li>
+      <li>The consent dialog appears on top and can be closed.</li>
+    </ul>
+  </li>
+  <li>claude.ai: wait up to two minutes and note what happens: the sign-in page, "Verifying", or "taking longer". Export the error log afterwards.</li>
+  <li>Ctrl+Alt+Right and Ctrl+Alt+Left: the keyboard should move between panels.
+    <ul>
+      <li>Some Intel graphics drivers use Ctrl+Alt+arrows to rotate the screen. If the screen turns, press Ctrl+Alt+Up to turn it back and tell me; the same commands are in the palette.</li>
+      <li>Then Ctrl+Alt+\ to split, drag the seam, Ctrl+Alt+W to close, and <code>panel.reset</code> from the palette.</li>
+    </ul>
+  </li>
+  <li>The reload button's arrow and a Chinese or Japanese page (e.g. ja.wikipedia.org): the glyphs should draw. Under Wine they showed as empty boxes, because Wine lacks the Windows fonts we fall back to.</li>
+  <li>about:network on a busy page: the rows fill in as the page loads, and a row opens with its headers.</li>
+  <li>Open about: and check that the build shown is 2125084d66a8.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Under Wine</b> (an earlier build, on Linux): it starts in about 0.4 s and uses 75 MB with 3 tabs. Pages over HTTP and HTTPS, JavaScript, forms, images, the console, the palette and two pages side by side all worked, and Alt+F4 restored the tabs on the next start. None of these numbers is from Windows.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>claude.ai, as above.</li>
+  <li>No WebP or AVIF images on Windows yet.</li>
+  <li>SVG images (logos such as Hacker News' and Wikipedia's) are empty boxes. An image opened as the page shows its bytes as text.</li>
+  <li>CSS text-indent is not supported, so some hidden button labels such as "play" show as text.</li>
+  <li>Selection inside a text field is still whole-field only.</li>
+  <li>Downloads have no cancel or resume.</li>
+  <li>Icon fonts show their names.</li>
+  <li>YouTube can still stop after about a minute. Protected (DRM) video does not play.</li>
+</ul>

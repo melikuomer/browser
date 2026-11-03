@@ -7708,3 +7708,20 @@
 - Speedometer on 62975df, PORT 8158 [logs/231903-158-speedometer.log]: 20 "done true", 20 "no error". Server left
   listening by the script, stopped by PID (0 listeners after).
 - ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill; the Windows exe is the next queue item).
+
+## #160 Windows exe 2125084d66a8 for the owner (worker w-c9cce6, 2026-11-03)
+
+- Built from main 2125084 (after #156 merged #154 and #158 merged #155). Usage 37 % weekly; INBOX read (no entry after
+  2026-10-28 #131). Disk / 5221 MB free before the build.
+- Phase 1, host suites on 2125084 [logs/232014-160-host-suites.log]: `suites failed 0`; clang 22.1.8, openjdk 21.0.12.1.
+  layout 300/0/0, style 100/0/0, web_globals 501/0/0, js_workers 56/0/0, browser 215/0/0, linux_smoke 30/0/0;
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`; html5lib_tokenizer 6976/0/60 (the 60
+  standing skips, the only skips), html5lib_tree 1792/0/0. ASan+UBSan: deferred (owner 2026-11-03).
+- Phase 2, Speedometer PORT 8160 [logs/234616-160-speedometer.log]: 20 "done true", 20 "no error"; server stopped by
+  PID (0 listeners after). No new A/B: #156 re-ran the page-load A/B (within noise on all 24 rows).
+- Phase 3: `scripts/build-windows.sh release` (zig 0.17.0, -O2) [logs/234654-160-build-windows.log] ->
+  out/browser-2125084d66a8.exe, 3713536 B, sha256 7ced795718640b6997988a1ab74a487a3f82d3736854ed6096fae7f82094c254.
+  `scripts/check-windows.sh` [logs/234752-160-check-windows.log]: `checks passed 8 failed 0`. Previous page kept as
+  download-page/index-windows-50b42ad28d9e.html; notes download-page/notes-2125084d66a8-exe.html; page rendered and
+  `verify-download-page.py download-page/index-windows.html 7ced7957...` printed OK [logs/234757-160-download-page.log].
+  Not run on Windows (no device); not published.
