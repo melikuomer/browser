@@ -7531,3 +7531,20 @@
   second challenge on /login (cf_clearance is stored for claude.ai, out/c151/live6-plain/browser/cookies.bin) stalls
   the way the first used to, on the same ~11.6 s synchronous VM run against the widget's 10 s budget; whether
   /login's request carried cf_clearance was not checked (the trace does not log request headers). 7 live loads.
+
+## #153 merge turnstile 9a6d105 (#151: frame images, frame-tree timer due time) into main (worker w-d62888, 2026-11-03)
+
+- start 20:12: claude-usage weekly all-models 33 %; INBOX read (no entry after 2026-10-28 #131). Disk / 7470 MB free.
+  Worktree ~/projects/browser-wt/merge151 (detached) from main 801cdd7; `git merge --no-ff 9a6d105` -> c10b520.
+  Conflicts only in NOTES.md and PROGRESS.md, both appended sections on each side (#150/#149/#152 on main, #151 on
+  turnstile): kept both, main's first, branch's after; `grep -E '^#{1,3} ' NOTES.md | sort | uniq -d` empty. No code
+  conflicts, so the image/timer path merged as the branch had it; #151's load A/B (within noise, about +-5 %) not redone.
+- Host suites on c10b520 [logs/201324-153-host-suites.log]: `suites failed 0`; clang 22.1.8, openjdk 21.0.12.1.
+  browser 213/0/0, js_frames 49/0/0, js_timers 30/0/0, images 73/0/0, layout 293/0/0, web_globals 496/0/0,
+  linux_http 12/0/0. wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`. html5lib_tokenizer
+  6976/0/60 (the 60 standing skips), html5lib_tree 1792/0/0. linux_smoke 30/0/0 on the first run (no input_* flake, no
+  rerun needed).
+- Speedometer on c10b520, PORT 8153 [logs/204038-153-speedometer.log]: 20 "done true", 20 "no error". The script exits 1
+  because its last line is the error-grep pipeline under pipefail and it matched nothing in the last workload's output.
+  Server stopped (0 processes after).
+- ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill), load A/B (item said not to redo it).
