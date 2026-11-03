@@ -7114,3 +7114,13 @@
 - ASan+UBSan gcc 14.2.0 [logs/022317-139-asan.log]: "suites failed 0", 41 suite lines, js_events 51/0/0, UBSan
   "runtime error" 0; the one SEGV is test_error_log.c:140 test_crash_child (deliberate). TSan not run: no thread code.
 - Committed on branch errorevent. No build, nothing published.
+- #145 2026-11-03: errorevent 28cf668 (#139: an uncaught exception fires an ErrorEvent at the window) merged into main as 2f8737e
+  (NOTES/PROGRESS append conflicts kept both; no code conflict). Gate on 2f8737e (worktree browser-wt/merge145): host suites,
+  clang 22.1.8 [logs/052718-145-suites.log]: "suites failed 0"; js_events 51/0/0, js_scripts 36/0/0, web_globals 466/0/0,
+  error_log 20/0/0, browser 207/0/0, layout 293/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)" (no /url/failure.html recurrence), html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0: the first
+  run died at a link, "No space left on device" (root disk at 20 MB free) [logs/052718-145-asan.log]; ~870 MB of regenerable build
+  output in browser-wt/viz/out removed (host, host-sanitized, chrome-ab, load-bench, measure-panels); re-run
+  [logs/065235-145-asan-rerun.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/052718-145-speedometer.log]: 20 done true, 20 no error. No A/B (script error path only). The disk is the next
+  gate's risk: ~700 MB free after this run. No release build, nothing published.
