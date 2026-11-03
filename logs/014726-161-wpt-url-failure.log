@@ -1,0 +1,4 @@
+== with fix, run 1, load 2.62
+suite wpt_fast: passed 0 failed 1 skipped 0 (regressions 0, improved 1)
+== with fix, run 2, load 2.81
+suite wpt_fast: passed 0 failed 1 skipped 0 (regressions 0, improved 1)

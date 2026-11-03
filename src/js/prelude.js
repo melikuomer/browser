@@ -732,6 +732,14 @@
             type = String(type);
             return timeline(function (entry) { return entry.entryType === type; });
         },
+        // Resource Timing's buffer controls. This timeline records no resource entries, so the
+        // buffer can never fill: the size is kept for nobody and clearing has nothing to drop.
+        // They exist because scripts call them unguarded (#161: Taboola's request path threw
+        // here and took a path no other browser takes).
+        setResourceTimingBufferSize: function setResourceTimingBufferSize(maxSize) {
+            if (arguments.length < 1) throw new TypeError("Failed to execute 'setResourceTimingBufferSize' on 'Performance': 1 argument required, but only 0 present.");
+        },
+        clearResourceTimings: function clearResourceTimings() {},
         toJSON: function () { return { timeOrigin: timeOrigin, timing: navigationTiming() }; },
     };
     Object.defineProperty(performance, 'timing', { get: navigationTiming, enumerable: true, configurable: true });
