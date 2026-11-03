@@ -7092,3 +7092,13 @@
   natives, postPanelArea/postPanelInput), Browser.java (ChromeAction, natives, panels()). Build lists: scripts/build.sh,
   tests/run.sh, tests/wpt/build-lib.sh, tests/measure/load_bench.sh, ua-compare.sh. Diff: logs/035600-107-stepA.diff.
   Quick suites [logs/*-107-quick1..3.log]: config 40/0/0, chrome 99/0/0, panels 136/0/0, BrowserTest 29/0/0.
+- Step B (Android skin) written: PageView.java (page rect inside the view, drawList per list, chrome/panel lists at
+  density, touches routed by chromeOwner: page gestures offset into the page rect, chrome taps / long presses / swipes /
+  panel drags to chromeTouch), MainActivity.java (setCoreChrome on PlatformChrome.chrome_panels, postPanelArea,
+  refreshChrome, applyChromeAction, chromeMirror EditText for the URL field and console input, back key and skin
+  commands through the core in core mode, videos offset by the page rect). Old files in snapshots/*.before-107.
+  Diff: logs/040509-107-stepB.diff. javac vs android-36 [logs/*-107-javac.log] clean.
+- Dev APK [logs/*-107-build-apk-dev.log]: out/browser-dev.apk (never handed over), sha256 5e833a75...; static checks
+  [logs/*-107-apk-static.log]: apksigner verified, zipalign -P 16 aligned, badging 47 / 0.47.0-73417f0e6520-dirty,
+  both ABIs export the 12 chrome* + 2 postPanel* natives, dex has Browser$ChromeAction and PageView$ChromeListener.
+- Quick suites [logs/*-107-quick4.log]: chrome 99/0/0, BrowserTest 33/0/0 (every new native called once on the JVM).
