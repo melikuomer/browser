@@ -7434,3 +7434,34 @@
   second challenge on /login (cf_clearance is stored for claude.ai, out/c151/live6-plain/browser/cookies.bin) stalls
   the way the first used to, on the same ~11.6 s synchronous VM run against the widget's 10 s budget; whether
   /login's request carried cf_clearance was not checked (the trace does not log request headers). 7 live loads.
+
+## #154 (worker w-05505b): claude.ai step C (measure the widget stretch, cf_clearance) then A (speed) (2026-11-03)
+
+- Start: weekly all-models 33 % (< 85 %). Worktree ~/projects/browser-wt/turnstile, branch turnstile at 9a6d105. Disk
+  6.9 GB free. Gates (owner 2026-11-03): host suites + Speedometer 20/20 + A/B for engine/load-path changes; ASan/UBSan/
+  TSan deferred.
+- Builds: dev -O2 stripped [logs/203027-154-build-dev.log] out/browser-dev-linux sha256 9992504a...; prof -O2 -g
+  unstripped [logs/*-154-build-prof.log] out/browser-prof-linux (for the sampler only).
+- Tools (diagnostic, out/c154 only): live.sh (stamped --trace stdout, per-thread CPU from /proc every 50 ms, unredacted
+  HAR every 5 s, screenshot every 10 s, private Xvfb); thread_sampler.c (LD_PRELOAD, CLOCK_THREAD_CPUTIME_ID timer
+  per thread, PC + frame-pointer chain into a MAP_SHARED file, survives SIGTERM).
+- C1 (plain -O2 dev build, no debugger, no diagnostic QuickJS, no sampler; per-thread CPU read from /proc every 50 ms):
+  3 live loads out/c154/c1-load{1,2,3} (analysis.txt each; host load 1.1-1.75 from another worker's suites, core
+  thread at 83-101 % CPU during the stretch). From the widget's fo answer to the core thread going idle:
+  load1 18.65 -> 33.80 s = 15.15 s wall (core CPU 14.46 s); load2 18.91 -> 27.61 = 8.70 s (7.86 s); load3 18.72 ->
+  29.17 = 10.45 s (9.96 s). overrunBegin fired in all 3 (shot-040s.png: "Why is this verification taking longer?"),
+  and api.js logged "Turnstile Widget seem to have crashed" in all 3 (console.txt). So #151's 11.6 s did not come
+  from the diagnostic build: the plain build runs the same stretch in 8.7-15.2 s (the challenge differs per load).
+- C2 (unredacted HAR every 2 s, out/c154/har_cookies.py, values not printed): cf_clearance arrives on the parent's
+  POST claude.ai/cdn-cgi/challenge-platform/h/g/fo/... answer as `HttpOnly; SameSite=None; Partitioned; Secure;
+  Path=/; Domain=claude.ai; Expires=+1 y` (c1-load2). The jar stores it (out/c154/cookies_dump.py on
+  c1-load1/browser/cookies.bin: domain claude.ai, path /, secure, httponly, samesite None, 426 B) and sends it on
+  GET /login in all 3 loads (Cookie: __cf_bm, cf_clearance, cf_chl_rc_ni, _fbp, ion-vk, _cfuvid). Partitioned is
+  ignored by cookie.c (no partition key), which is equivalent here: the cookie is set and read in claude.ai's own
+  top-level context. No cookie bug, nothing to fix.
+- Outcome of the 3 loads: load2 and load3: claude.ai/ 302 -> /login 200, claude.ai's own sign-in page renders
+  (out/c154/c1-load2/shot-180s.png "Question what's next", Continue with Google/Apple/email). load1: /login 403 with
+  cf_clearance sent, a second challenge whose VM ran 6.1 s and still showed "Verifying..." at 120 s
+  (shot-120s.png). In every load the clearance only came ~75-78 s in, after the overrun and the widget "crash".
+- Call: C found no bug and changed nothing, so "C alone" did not open claude.ai; the 9a6d105 build opens it
+  intermittently (2 of 3), always via overrun + crash, ~78 s. Going on to A (speed), as the owner's "c then a".
