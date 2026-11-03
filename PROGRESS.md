@@ -7628,3 +7628,24 @@
   profile, clang 22.1.8, load 1.5-2.1) [logs/*-154-quickjs-O3-ab.log + .verdict.txt]: geomean B/A 1.011, A/A 1.002
   (range 0.980-1.025): no gain. PGO refuted earlier (NOTES "Milestone 12"). DIRECT_DISPATCH already on. The rest is
   engine design (NOTES "#154"), not patched.
+
+## #156 merge turnstile b5c565f (#154: native atob in C for pages and workers) into main (worker w-c9cce6, 2026-11-03)
+
+- start 21:51: claude-usage weekly all-models 36 %; INBOX read (no entry after 2026-10-28 #131). Disk / 5989 MB free.
+  Worktree ~/projects/browser-wt/merge154 (detached) from main 6c40c38; `git merge --no-ff b5c565f` -> 7b67505.
+  NOTES.md auto-merged; PROGRESS.md conflicted only on the appended sections (#153 on main, #154 on turnstile): kept
+  both, main's first; `grep -E '^#{1,3} ' NOTES.md | sort | uniq -d` empty. No code conflicts.
+- Host suites on 7b67505 [logs/215226-156-host-suites.log]: `suites failed 0`; clang 22.1.8, openjdk 21.0.12.1.
+  web_globals 499/0/0, js_workers 56/0/0, browser 213/0/0, linux_smoke 30/0/0 (first run, no input_* flake).
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`. html5lib_tokenizer 6976/0/60 (the 60
+  standing skips), html5lib_tree 1792/0/0.
+- Page-load A/B re-run (#154's ran on a loaded host with B slower on 10 of 12 sites) [logs/222023-156-load-ab.log +
+  .verdict.txt]: `A_KIND=core BEFORE_REV=6c40c38 tests/measure/load_bench.sh 15 5`, A = 6c40c38 (main before this
+  merge), B = 7b67505, gcc 22.1.8 -O2, 15 rounds x 12 sites, loadavg 1.18 at start, 0.26-0.83 during (no other job
+  measuring). First paint B/A geomean 1.000 [0.989, 1.010] against floor A2/A 1.000 [0.985, 1.009]; complete 1.001
+  [0.993, 1.011] against 0.997 [0.986, 1.008]. All 24 site rows within their own floor (largest: marginalia first paint
+  1.044 vs +-5.9 %, complete 1.035 vs +-6.9 %). B slower on 6 of 12 sites for both metrics (A2 slower on 5 and 4), so #154's 10-of-12 skew did
+  not reproduce on the quieter host: no load-path cost found.
+- Speedometer on 7b67505, PORT 8156 [logs/225012-156-speedometer.log]: 20 "done true", 20 "no error" (exit 1 is the
+  script's last-line grep under pipefail, as before). Server stopped by PID (1 listener on 8156 before, 0 after).
+- ASan+UBSan: deferred (owner 2026-11-03). Not run: release build (skill; the Windows exe is the next queue item).
