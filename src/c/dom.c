@@ -196,6 +196,9 @@ void document_append_child(Document *document, uint32_t parent, uint32_t child)
 {
     if (parent == NODE_NONE || child == NODE_NONE)
         return;
+    // The tree changed: layout_generation moves on every tree or attribute change (selector.c's
+    // :lang cache, the prelude's live collections read it); the parser comes through here.
+    document->layout_generation++;
     Node *parent_node = &document->nodes[parent];
     Node *child_node = &document->nodes[child];
     child_node->parent = parent;

@@ -2684,6 +2684,20 @@ static JSValue native_current_script(JSContext *context, JSValueConst this_value
     return js_dom_wrap(page, page->current_script);
 }
 
+// native.treeGeneration(document): Document.layout_generation, which moves on every tree or
+// attribute change in that document. The prelude's live collections (getElementsByClassName,
+// getElementsByTagName) query again only when it has moved. NaN when the argument is not a
+// live document: the caller then always queries.
+static JSValue native_tree_generation(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    JsPage *owner = page && argument_count > 0 ? js_dom_page_of_node(page, arguments[0]) : NULL;
+    if (!owner || !owner->document)
+        return JS_NewFloat64(context, NAN);
+    return JS_NewUint32(context, owner->document->layout_generation);
+}
+
 // The node behind a DOM wrapper, or NODE_NONE for anything else (no exception).
 static uint32_t node_argument(JSContext *context, JsPage *page, JSValueConst value)
 {
@@ -3312,7 +3326,7 @@ void js_web_install(JsPage *page)
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
-        {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1},
+        {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1}, {"treeGeneration", native_tree_generation, 1},
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},

@@ -436,6 +436,14 @@ static void test_get_elements_by(JsProcess *process)
     EXPECT(tab, "[document.getElementsByClassName('a').length, document.getElementsByClassName(' a  b ').length, "
                 "document.getElementById('d').getElementsByClassName('b').length, document.getElementsByClassName('').length].join()",
            "3,2,2,0", "get_elements_by_class_name");
+    // Live, as HTMLCollection is (#155): lazysizes keeps getElementsByClassName('lazyload') for
+    // the page's life and unveils what is in it; a snapshot kept every loaded image in it, so
+    // myanimelist's covers were fetched again on every check (971 times each in two minutes).
+    EXPECT(tab, "var live = document.getElementsByClassName('a'); var tags = document.getElementById('d').getElementsByTagName('span');"
+                " var first = live.length; document.querySelector('p').className = 'c'; var after = live.length;"
+                " var made = document.createElement('span'); made.className = 'a'; document.getElementById('d').appendChild(made);"
+                " [first, after, live.length, live[live.length - 1] === made, tags.length, live.item(0) === document.getElementById('d')].join()",
+           "3,2,3,true,2,true", "get_elements_by_live");
     js_tab_destroy(tab);
 }
 
