@@ -1,0 +1,12 @@
+sources dda80e1ebc80ea50
+== arm64-v8a: compile src/c and link libbrowser.so
+== x86_64: compile src/c and link libbrowser.so
+== javac
+Note: /home/meliksah/projects/browser-wt/viz/src/java/dev/meliksah/browser/MainActivity.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== d8
+== aapt2 link
+== add dex and native libraries
+== zipalign (16 KB for .so) and sign with the debug key
+-rw-rw-r-- 1 meliksah meliksah 5420756 Nov  3 07:27 /home/meliksah/projects/browser-wt/viz/out/browser-dev.apk
+7664241722024727d91d1c73a5ea6fc538ffe0b8673145e9f6db490c95388004  /home/meliksah/projects/browser-wt/viz/out/browser-dev.apk  versionCode 47  versionName 0.47.0-89f43d73e081

@@ -7127,3 +7127,6 @@
 - NOTES.md "#107" written. Committing the code (gate: suites as above; ASan+UBSan green after the fix for the suites
   it touches). Dev APK out/browser-dev.apk is from before the ChromeAction fix (static checks only); no release build,
   nothing published, redroid not touched.
+- Code committed 89f43d7. Dev APK rebuilt from it (not dirty) [logs/072613-107-build-apk-dev2.log]: out/browser-dev.apk
+  sha256 76642417..., 0.47.0-89f43d73e081; [logs/072613-107-apk-static2.log] apksigner verified, zipalign -P 16
+  aligned, both ABIs export the 14 new natives. Not handed over; no release build; redroid not touched.
