@@ -7084,3 +7084,15 @@
 - Not measured: the cost of the new branch in layout_pseudo (it runs only for elements with a ::before/::after) and of
   the header checks per script answer. No speed claim is made.
 - Committed as two commits, (7) then (8); only the final tree ran the gates. No build handed over, nothing published.
+- #144 2026-11-03: compat 8d46267 (#113 (7) script MIME/nosniff blocking, (8) clearfix ::after with clear) merged into main as
+  2e1cdcd (NOTES/PROGRESS append conflicts kept both; layout.c auto-merged with #110's group opacity, no conflict). Gate on
+  2e1cdcd (worktree browser-wt/merge144): host suites, clang 22.1.8 [logs/033250-144-suites.log]: "suites failed 0"; layout
+  293/0/0, raster 116/0/0, browser 207/0/0, js_scripts 36/0/0, panels 131/0/0, chrome 54/0/0, linux_smoke 30/0/0, wpt_fast
+  "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc
+  14.2.0 [logs/033250-144-asan.log]: "suites failed 0", "runtime error" 0, the one SEGV is test_crash_child (deliberate).
+  Speedometer [logs/033250-144-speedometer.log]: 20 done true, 20 no error. Layout A/B vs main aff419c (tests/measure/layout_ab.sh,
+  gcc 14.2.0, 15 rounds, host loadavg ~6: other lanes' ASan builds and a daily-learn Gradle run) [logs/033250-144-layout-ab.log,
+  .verdict.txt]: every row within noise; hackernews total -10.3 % (floor +-55.0 %), layout +5.0 % (floor +-33.1 %); wikipedia
+  total +2.8 % (floor +-7.3 %), style +6.5 % (floor +-10.6 %); kagi total -2.9 % (floor +-9.8 %), style -1.1 % (floor +-3.9 %).
+  The hackernews and wikipedia-layout floors are too wide to say much; a re-run on a quiet host would tighten them. No release
+  build, nothing published.
