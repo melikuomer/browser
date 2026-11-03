@@ -1927,6 +1927,40 @@ static int clip_depth_at(const Parsed *parsed, uint32_t position, float *innermo
     return depth;
 }
 
+// The part of rect item `position` left visible by every clip open around it (nested clips
+// intersect): its area in px^2, 0 when clipped away whole.
+static float visible_area_at(const Parsed *parsed, uint32_t position)
+{
+    float clips[64][4];
+    int depth = 0;
+    for (uint32_t index = 0; index < position && index < parsed->count; index++) {
+        const Item *item = &parsed->items[index];
+        if (item->kind == DISPLAY_CLIP_PUSH && depth < 64) {
+            clips[depth][0] = item->x;
+            clips[depth][1] = item->y;
+            clips[depth][2] = item->x + item->size;
+            clips[depth][3] = item->y + item->height;
+            depth++;
+        } else if (item->kind == DISPLAY_CLIP_POP && depth > 0) {
+            depth--;
+        }
+    }
+    if (position >= parsed->count)
+        return 0;
+    const Item *rect = &parsed->items[position];
+    float left = rect->x;
+    float top = rect->y;
+    float right = rect->x + rect->size;
+    float bottom = rect->y + rect->height;
+    for (int level = 0; level < depth; level++) {
+        left = clips[level][0] > left ? clips[level][0] : left;
+        top = clips[level][1] > top ? clips[level][1] : top;
+        right = clips[level][2] < right ? clips[level][2] : right;
+        bottom = clips[level][3] < bottom ? clips[level][3] : bottom;
+    }
+    return right > left && bottom > top ? (right - left) * (bottom - top) : 0;
+}
+
 // Whether item `position` is drawn in a fixed layer.
 static int in_fixed_layer(const Parsed *parsed, uint32_t position)
 {
@@ -2066,6 +2100,52 @@ static void test_paint_order(void)
     snprintf(detail, sizeof detail, "green at %d, clip depth %d (innermost width %.1f), red before green %d, balanced %d", (int)green, depth, clip_width,
              ordered, list_balanced(&parsed));
     check(ordered && depth == 0 && list_balanced(&parsed), "paint_order_fixed_escapes_fixed_parent_clip", detail);
+    free(parsed.items);
+
+    // An overflow:hidden box clips an absolute descendant whose containing block is inside it,
+    // however many boxes lie between (CSS 2.1 11.1.1). myanimelist's carousel (#155): each
+    // card's caption is absolute in a relative link inside li, ul and two divs that all clip;
+    // only the link's own (absent) clip was applied, so the later cards' captions painted over
+    // the sidebar and past the page's edge.
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow:hidden;width:100px;height:40px'>"
+                         "<div style='position:relative;height:40px'><div style='position:absolute;left:150px;top:0;width:50px;height:20px;"
+                         "background:#00ff00'></div></div></div>",
+                         400);
+    green = rect_position(&parsed, 0xFF00FF00u);
+    float green_area = green != UINT32_MAX ? visible_area_at(&parsed, green) : -1;
+    snprintf(detail, sizeof detail, "green at %d, visible area %.1f, balanced %d", (int)green, green_area, list_balanced(&parsed));
+    check(green != UINT32_MAX && green_area == 0 && list_balanced(&parsed), "paint_order_absolute_clipped_by_clipping_ancestor", detail);
+    free(parsed.items);
+
+    // The carousel's shape: clipping ancestors two and three levels up, the card floated.
+    parsed = layout_html("<style>body{margin:0} .outer{overflow:hidden;position:relative;width:300px;height:60px}"
+                         " ul{overflow:hidden;width:3000px;margin:0;padding:0} li{float:left;width:160px;height:60px;overflow:hidden;position:relative;margin-right:6px}"
+                         " a{display:block;position:relative;height:60px} span{position:absolute;bottom:0;left:0;width:150px;height:10px;background:#00ff00}"
+                         "</style><div class=outer><ul><li><a><span></span></a></li><li><a><span></span></a></li><li><a><span></span></a></li></ul></div>",
+                         800);
+    uint32_t captions_seen = 0;
+    float third_area = -1;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        if (parsed.items[index].kind != DISPLAY_RECT || parsed.items[index].color != 0xFF00FF00u)
+            continue;
+        captions_seen++;
+        if (captions_seen == 3)
+            third_area = visible_area_at(&parsed, index);
+    }
+    snprintf(detail, sizeof detail, "%u captions, the third's visible area %.1f (past the 300 px box), balanced %d", captions_seen, third_area,
+             list_balanced(&parsed));
+    check(captions_seen == 3 && third_area == 0 && list_balanced(&parsed), "paint_order_absolute_clipped_through_nested_clips", detail);
+    free(parsed.items);
+
+    // Not clipped when its containing block is outside the clipping box: it escapes.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative'><div style='overflow:hidden;width:100px;height:40px'>"
+                         "<div style='position:absolute;left:150px;top:0;width:50px;height:20px;background:#00ff00'></div></div></div>",
+                         400);
+    green = rect_position(&parsed, 0xFF00FF00u);
+    green_area = green != UINT32_MAX ? visible_area_at(&parsed, green) : -1;
+    snprintf(detail, sizeof detail, "green at %d, visible area %.1f, balanced %d", (int)green, green_area, list_balanced(&parsed));
+    check(green != UINT32_MAX && near(green_area, 1000) && list_balanced(&parsed), "paint_order_absolute_escapes_clip_inside_its_containing_block",
+          detail);
     free(parsed.items);
 
     // z-index applies to a flex item that is not positioned (WPT flexbox-items-as-stacking-contexts-001,

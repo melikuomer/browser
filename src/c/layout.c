@@ -392,6 +392,10 @@ typedef struct PositionedBox {
     // (they are laid out after the flow, outside the clip push/pop of the box itself).
     int clips;
     float clip[4];
+    // The innermost ClipRecord open where this box was laid out (UINT32_MAX: none). Overflow
+    // clips of the box's ancestors clip its absolute descendants too (CSS 2.1 11.1.1: the
+    // descendant's containing block is inside them); the chain from here is those clips.
+    uint32_t outer_clip;
 } PositionedBox;
 
 typedef struct DeferredBox {
@@ -4483,6 +4487,7 @@ static uint32_t push_positioned(Layout *layout, float x, float y, float width)
     box->width = width;
     box->height = 0;
     box->clips = 0;
+    box->outer_clip = layout->clip_top;
     return layout->positioned_count++;
 }
 
@@ -5869,7 +5874,7 @@ static void layout_deferred(Layout *layout, float viewport_width)
         const ComputedStyle *computed = style_of(layout->document, box.node);
         if (!computed)
             continue;
-        PositionedBox containing = {0, 0, viewport_width, viewport_height, 0, {0, 0, 0, 0}};
+        PositionedBox containing = {0, 0, viewport_width, viewport_height, 0, {0, 0, 0, 0}, UINT32_MAX};
         if (box.containing != UINT32_MAX && box.containing < layout->positioned_count)
             containing = layout->positioned[box.containing];
         float left_part;
@@ -5916,9 +5921,47 @@ static void layout_deferred(Layout *layout, float viewport_width)
         float page_width = layout->content_width;
         float saved_clip_right = layout->clip_right;
         layout->clip_right = box.clip_right;
-        int clipped = !fixed && containing.clips;
+        // What clips the box: its containing block's own overflow clip and every clip open around
+        // that block (an overflow:hidden ancestor between the block and the root clips the box,
+        // however deep), pushed as one rect, their intersection. Those clips' pushes were
+        // written in the flow, which has ended, so their heights are final. myanimelist's
+        // carousel captions (absolute in a relative link, inside four clipping boxes) painted
+        // past all four while only the link's own clip counted (#155).
+        int clipped = 0;
+        float bounds_left = 0;
+        float bounds_top = 0;
+        float bounds_right = 0;
+        float bounds_bottom = 0;
+        if (!fixed && containing.clips) {
+            bounds_left = containing.clip[0];
+            bounds_top = containing.clip[1];
+            bounds_right = containing.clip[0] + containing.clip[2];
+            bounds_bottom = containing.clip[1] + containing.clip[3];
+            clipped = 1;
+        }
+        for (uint32_t record = fixed || layout->clip_records_lost ? UINT32_MAX : containing.outer_clip;
+             record != UINT32_MAX && record < layout->clip_record_count; record = layout->clip_records[record].parent) {
+            size_t offset = layout->clip_records[record].offset;
+            if (offset + 20 > layout->length)
+                break;
+            float rect[4];
+            memcpy(rect, layout->bytes + offset + 4, sizeof rect);
+            if (!clipped) {
+                bounds_left = rect[0];
+                bounds_top = rect[1];
+                bounds_right = rect[0] + rect[2];
+                bounds_bottom = rect[1] + rect[3];
+                clipped = 1;
+                continue;
+            }
+            bounds_left = rect[0] > bounds_left ? rect[0] : bounds_left;
+            bounds_top = rect[1] > bounds_top ? rect[1] : bounds_top;
+            bounds_right = rect[0] + rect[2] < bounds_right ? rect[0] + rect[2] : bounds_right;
+            bounds_bottom = rect[1] + rect[3] < bounds_bottom ? rect[1] + rect[3] : bounds_bottom;
+        }
         if (clipped)
-            emit_clip_push(layout, containing.clip[0], containing.clip[1], containing.clip[2], containing.clip[3]);
+            emit_clip_push(layout, bounds_left, bounds_top, bounds_right > bounds_left ? bounds_right - bounds_left : 0,
+                           bounds_bottom > bounds_top ? bounds_bottom - bounds_top : 0);
         // The box's own clip (clip: rect(), clip-path: inset()), against its border box. The
         // margin-box height is the one measured above; a box that changes height between the
         // measure and the real pass is clipped by the measured one.
