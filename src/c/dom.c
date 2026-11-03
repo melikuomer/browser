@@ -1360,8 +1360,10 @@ int document_set_text_content(Document *document, uint32_t node, const char *tex
         document->nodes[node].data_length = (uint32_t)length;
         return DOM_OK;
     }
-    if (target->kind != NODE_ELEMENT)
-        return DOM_OK;  // document.textContent = x does nothing, per spec
+    // Elements and fragments (shadow roots too) have their children replaced; document and
+    // doctype ignore it, per spec. jQuery 3 empties its parse fragment this way (#155).
+    if (target->kind != NODE_ELEMENT && target->kind != NODE_DOCUMENT_FRAGMENT)
+        return DOM_OK;
     uint32_t added = NODE_NONE;
     if (length > 0) {
         added = document_add_node(document, NODE_TEXT, TAG_UNKNOWN, text, length);

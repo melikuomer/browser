@@ -444,6 +444,17 @@ static void test_get_elements_by(JsProcess *process)
                 " var made = document.createElement('span'); made.className = 'a'; document.getElementById('d').appendChild(made);"
                 " [first, after, live.length, live[live.length - 1] === made, tags.length, live.item(0) === document.getElementById('d')].join()",
            "3,2,3,true,2,true", "get_elements_by_live");
+    // A DocumentFragment's textContent setter replaces its children, as an element's does (DOM
+    // "string replace all"). jQuery 3's buildFragment empties its fragment that way before
+    // putting the parsed nodes back; the old wrapper div stayed first, so $('<div id=x></div>')
+    // came back as a bare <div> (#155: myanimelist's fancybox wrapper lost its id and its
+    // display:none, and its shadow images showed as a grey band across the page).
+    EXPECT(tab, "var fragment = document.createDocumentFragment(); var wrapper = fragment.appendChild(document.createElement('div'));"
+                " wrapper.innerHTML = '<div id=\"w\"></div>'; var parsed = wrapper.firstChild; wrapper.textContent = ''; fragment.textContent = '';"
+                " fragment.appendChild(parsed); var other = document.createDocumentFragment(); other.appendChild(document.createElement('b'));"
+                " other.textContent = 'text';"
+                " [fragment.childNodes.length, fragment.firstChild === parsed, other.childNodes.length, other.firstChild.nodeType, other.textContent].join()",
+           "1,true,1,3,text", "fragment_text_content_replaces_children");
     js_tab_destroy(tab);
 }
 
