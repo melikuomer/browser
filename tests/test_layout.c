@@ -2470,6 +2470,28 @@ static void test_positioned_percent_width(void)
     const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
     check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
     free(parsed.items);
+    // A child block with a set width is that wide in the box's shrink-to-fit measure, whatever
+    // it holds (its max-content contribution is its outer width). myanimelist's left ad rail
+    // (#155): an absolute box with right:1065px around a width:300px wrapper measured as wide
+    // as the 160 px image inside, so the right-aligned image sat 140 px right of its place,
+    // under the page, and showed as a 20 px black box beside it.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:1000px;height:50px'>"
+                         "<div style='position:absolute;right:10px;top:0;background:#00ff00'><div style='width:300px;height:5px'></div></div></div>",
+                         1200);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, 690) && near(drawer->size, 300), "absolute_shrink_to_fit_counts_fixed_width_child", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;margin-left:400px;width:1000px;height:50px'>"
+                         "<div style='position:absolute;right:1005px;top:0;background:#00ff00'><div style='width:300px;height:5px;padding:0 5px'></div>"
+                         "</div></div>",
+                         1600);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, 85) && near(drawer->size, 310), "absolute_shrink_to_fit_fixed_width_child_past_containing_block", detail);
+    free(parsed.items);
 }
 
 // #99, the same pages: black and white discs over YouTube's icon buttons. Its touch feedback

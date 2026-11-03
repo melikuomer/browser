@@ -7889,6 +7889,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (measures_frame) {
         float content_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
         float inner = layout->content_width > content_left ? layout->content_width : content_left;
+        // A set width is the box's contribution whatever it holds (its max-content is its outer
+        // width): myanimelist's ad rail measured as its 160 px image, not its 300 px wrapper (#155).
+        if (definite_length(&computed->width, containing) && content_left + content_width > inner)
+            inner = content_left + content_width;
         float extent = inner + padding[SIDE_RIGHT] + border[SIDE_RIGHT] + (right_auto ? 0 : margin_right);
         layout->content_width = extent_before;
         note_width(layout, extent);
