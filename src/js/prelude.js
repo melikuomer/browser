@@ -917,23 +917,11 @@
         }
         return output;
     });
+    // native.atob: the decode is in C (js_web.c says why); undefined means not base64.
     define(global, 'atob', function (text) {
-        text = String(text).replace(/[\t\n\f\r ]/g, '');
-        if (text.length % 4 === 0)
-            text = text.replace(/==?$/, '');
-        if (text.length % 4 === 1 || /[^A-Za-z0-9+\/]/.test(text))
+        var output = native.atob(String(text));
+        if (output === undefined)
             throw domError('InvalidCharacterError', 'atob: not valid base64');
-        var output = '';
-        var buffer = 0;
-        var bits = 0;
-        for (var index = 0; index < text.length; index++) {
-            buffer = (buffer << 6) | BASE64.indexOf(text[index]);
-            bits += 6;
-            if (bits >= 8) {
-                bits -= 8;
-                output += String.fromCharCode((buffer >> bits) & 255);
-            }
-        }
         return output;
     });
 

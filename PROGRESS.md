@@ -7465,3 +7465,48 @@
   (shot-120s.png). In every load the clearance only came ~75-78 s in, after the overrun and the widget "crash".
 - Call: C found no bug and changed nothing, so "C alone" did not open claude.ai; the 9a6d105 build opens it
   intermittently (2 of 3), always via overrun + crash, ~78 s. Going on to A (speed), as the owner's "c then a".
+- A profile 1 (out/browser-prof-linux = -O2 -g, sampler LD_PRELOAD, live load out/c154/a-prof1, stretch 19.03 -> 31.29 s,
+  3011 core-thread samples at ~4 ms of CPU each) [out/c154/a-prof1-profile.txt]: self time by source file quickjs.c
+  91.9 %, cutils.h 2.9 %, libregexp.c 2.6 %, libc 1.7 %, our src/c 0.3 % (arena.c, js_seam.c). Kinds: interpreter
+  (JS_CallInternal self) 39.9 %, interpreter helpers 39.9 % (JS_FreeValueRT 6.1, JS_ValueToAtom 6.0, JS_GetProperty
+  3.7, JS_DefinePropertyValue 2.3, js_add_slow 2.2, JS_NewArray 1.9, JS_NewObjectClass 1.9), builtins 19.2 %
+  (String.prototype.indexOf 9.7, RegExp exec/replace 2.7), GC cycle collector 0.6 %, our C code running (innermost
+  frame of ours, no script call below it) 1.1 %. Opcodes by line: dispatch 13.7 %, xor 2.6, get_array_el 2.3,
+  tail_call 1.3, get_var_ref 1.3, get_loc8 1.3, push_i32 1.3 (top lines only).
+- A profile 2 (diagnostic engine out/c154/jsprof = a copy of the tree whose quickjs.c exports diag_js_frames, the
+  current JS frames read from the signal handler; never in the tree; live load out/c154/a-prof2, stretch 18.6 ->
+  36.3 s, 4207 samples) [out/c154/a-prof2-profile.txt]: by script of the innermost script function: the widget
+  (".../fbE/new/normal?lang=auto inline script 1") 80.2 %, OUR prelude.js 17.2 %, OUR stylesheets.js 1.7 %, the
+  orchestrate page 0.4 %. All of prelude.js's share is one function, atob (prelude.js:920): 7.8 % of the stretch is
+  String.prototype.indexOf called from it (BASE64.indexOf per character), 1.4 % regexp exec, plus string concat per
+  output byte. The widget decodes its challenge program with atob. stylesheets.js: cssRules maps every rule to a
+  new object on each read (ruleObject), 1.5 %. The widget's own builtin calls are each < 0.7 %.
+- Fix 1 (ours): atob in C. js_native_atob (src/c/js_web.c), native.atob in windows (js_web.c table) and workers
+  (js_worker.c table); prelude.js and workerscope.js atob call it and throw InvalidCharacterError on undefined.
+  Tests: web_globals atob_forgiving_cases / atob_rejects / atob_round_trips_every_byte, js_workers atob_in_worker.
+  Not a bug fix, so no red: the new cases pass on both sides (base logs/*-154-atob-tests-on-base.log: web_globals
+  499/0/0, js_workers 56/0/0; change logs/205433-154-atob-suites.log: web_globals 499/0/0, js_workers 56/0/0).
+  The gate is speed: tests/measure/atob_ab.{sh,py} (new) running.
+- Fix 1 A/B [logs/205624-154-atob-ab.log + .verdict.txt] (tests/measure/atob_ab.sh 9fed301 15 256, RUNS=5, clang
+  22.1.8 -O2, host under load 1.3-2.4 from another worker): atob of 256 KB decoded, median of per-process medians
+  base 274588 us, new 5367 us, base2 275612 us: new/base 0.0195 (min/min 0.0192), A/A floor [-0.6 %, +1.5 %]:
+  faster by 98.0 % (51x).
+- Fix 1 on the widget, profile 3 (diagnostic engine rebuilt with the fix, live load out/c154/a-prof3, stretch
+  18.6 -> 32 s, 3056 samples) [out/c154/a-prof3-profile.txt]: prelude.js 17.2 % -> 1.0 % of the stretch, native
+  atob 0.7 %, builtins 19.2 % -> 5.8 %; the widget's own code is now 96.1 %.
+- Live retest with the fix (plain dev build d7a14d13, out/c154/r-atob1): stretch 19.03 -> 34.18 s = 15.15 s wall,
+  core CPU 12.05 s (host load 1.5-2.3); overrun and "crashed" again; clearance at 85 s, /login 403 re-challenged.
+  One load cannot show the saving: the stretch varied 7.9-14.5 s CPU across the 3 loads before the fix (the
+  challenge differs per load). Expected saving from the profile share: ~17 % of the stretch (hypothesis, not
+  measured on the widget end to end).
+- Host suites [logs/210606-154-host-suites.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0", 46 suites;
+  web_globals 499/0/0, js_workers 56/0/0, browser 213/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)", html5lib_tokenizer 6976/0/60 (the standing 60 skips), html5lib_tree 1792/0/0, linux_smoke 30/0/0.
+  ASan/UBSan/TSan: deferred (owner 2026-11-03).
+- Speedometer [logs/211559-154-speedometer.log]: 20/20 "done true", 20 "no error" (exit 1 is the script's last line,
+  as before).
+- Page-load A/B [logs/211629-154-load-ab.log + .verdict.txt] (load_bench.sh A_KIND=core BEFORE_REV=9fed301, gcc -O2, 15 rounds x 12 sites,
+  host load 1.5-2.5 from another worker): first paint B/A 1.022 [0.991, 1.063], floor A2/A 1.004 [0.978, 1.044];
+  complete 1.025 [0.997, 1.064], floor 1.006 [0.976, 1.054]: within noise (floor about +-4-5 %). Caveat: B was the
+  slower of A/B on 10 (first paint) and 11 (complete) of 12 sites, against 5 for A2; I see no mechanism in the change
+  (the prelude got shorter, one more native entry) and did not re-run it on a quiet host. Phone: not measured.
