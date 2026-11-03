@@ -704,6 +704,71 @@ static void run_panel_reset(Browser *browser, const BrowserCommand *command, con
     panels_reset(browser);
 }
 
+// ---- the network log (#112) -------------------------------------------------------------------------
+
+static void run_network_clear(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)command;
+    (void)argument;
+    (void)length;
+    BrowserTab *tab = browser_active(browser);
+    if (tab)
+        net_clear(tab);
+    browser->panels_dirty = 1;
+}
+
+// network.filter <words>: what the network views list ("type:script status:4xx example.com");
+// nothing: everything again.
+static void run_network_filter(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)command;
+    snprintf(browser->net_filter, sizeof browser->net_filter, "%.*s", (int)length, argument);
+    browser->panels_dirty = 1;
+}
+
+// network.export [unredacted]: the active tab's log as a HAR 1.2 file, through the download path
+// (a free name in the download folder and an about:downloads row), as a page's own download is.
+// Cookie, Set-Cookie and Authorization values are "(redacted)" unless asked.
+static void run_network_export(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    BrowserTab *tab = browser_active(browser);
+    if (!tab)
+        return;
+    int redact = !(length == 10 && memcmp(argument, "unredacted", 10) == 0);
+    size_t har_length = 0;
+    char *har = net_har(browser, tab, redact, &har_length);
+    if (!har) {
+        report(browser, "[%s] %s\n", command->name, "out of memory");
+        return;
+    }
+    char name[64];
+    snprintf(name, sizeof name, "network-tab%u%s.har", tab->id, redact ? "" : "-unredacted");
+    const char *headers = "content-type: application/json\n";
+    const char *page = tab_current(tab) && tab_current(tab)->url ? tab_current(tab)->url : "about:blank";
+    uint32_t id = download_begin(browser, tab->id, page, headers, strlen(headers), name);
+    download_data(browser, id, (const uint8_t *)har, har_length);
+    download_finish(browser, id, NULL);
+    free(har);
+}
+
+// network.bodies: this tab keeps response bodies even while no network view is open (a tab entry,
+// gone with the tab).
+static void run_network_bodies(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)command;
+    (void)argument;
+    (void)length;
+    BrowserTab *tab = browser_active(browser);
+    if (!tab)
+        return;
+    int on = config_switch(browser->config, CONFIG_NETWORK_BODIES, tab->id, NULL);
+    ConfigEntry entry = {CONFIG_NETWORK_BODIES, CONFIG_SCOPE_TAB, 0, tab->id, NULL, on ? "off" : "on"};
+    browser_config_edit(browser, &entry, 0);
+    char line[96];
+    snprintf(line, sizeof line, "[network.bodies] tab %u keeps bodies: %s\n", tab->id, on ? "off" : "on");
+    tab_console_append(tab, line, strlen(line));
+}
+
 #define ABOUT_ROW(page_name, what) {"about." page_name, what, COMMAND_ARGUMENT_NONE, "about:" page_name, run_about_page}
 
 const BrowserCommand browser_commands[] = {
@@ -748,6 +813,10 @@ const BrowserCommand browser_commands[] = {
     {"panel.focus.right", "Put the keyboard in the panel to the right", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
     {"panel.focus.up", "Put the keyboard in the panel above", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
     {"panel.focus.down", "Put the keyboard in the panel below", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+    {"network.clear", "Empty this tab's network log", COMMAND_ARGUMENT_NONE, NULL, run_network_clear},
+    {"network.filter", "Show only requests matching: type:script status:4xx or text", COMMAND_ARGUMENT_OPTIONAL, NULL, run_network_filter},
+    {"network.export", "Save this tab's requests as a HAR file (cookies redacted)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_network_export},
+    {"network.bodies", "Keep response bodies for this tab while no network view is open", COMMAND_ARGUMENT_NONE, NULL, run_network_bodies},
     {"panel.reset", "Put every panel back where the default layout has it", COMMAND_ARGUMENT_NONE, NULL, run_panel_reset},
     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
     ABOUT_ROW("layout", "Inspect: where layout put each box"),
@@ -758,6 +827,7 @@ const BrowserCommand browser_commands[] = {
     ABOUT_ROW("workers", "Inspect: running Web Workers"),
     ABOUT_ROW("media", "Inspect: media elements, buffers, decoders"),
     ABOUT_ROW("timing", "Inspect: where the load time went"),
+    ABOUT_ROW("network", "Inspect: this page's requests, their headers and timing"),
     ABOUT_ROW("log", "Inspect: the error log"),
     ABOUT_ROW("config", "Settings: what is in effect here, and change it"),
     ABOUT_ROW("downloads", "Downloads: what was saved and where"),

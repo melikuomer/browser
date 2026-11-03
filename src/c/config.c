@@ -29,6 +29,9 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
     [CONFIG_VIDEO_OFFSCREEN_PAUSE] = {"video.offscreen.pause", CONFIG_SWITCH, "on", NULL, ALL_SCOPES,
                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
+    // #112: response bodies kept for the network view (64 KB each, 4 MB a tab) even while no view is open.
+    [CONFIG_NETWORK_BODIES] = {"network.bodies", CONFIG_SWITCH, "off", NULL, CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_TAB,
+                               "Keep response bodies for the network view while it is closed (64 KB each, 4 MB a tab)"},
     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
                        "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
     // #107: native until the owner has tried the core-drawn bar on the phone. Desktop skins always draw the core's

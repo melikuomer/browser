@@ -1,0 +1,3 @@
+suite chrome: passed 99 failed 0 skipped 0
+suite panels: passed 137 failed 0 skipped 0
+suite config: passed 40 failed 0 skipped 0

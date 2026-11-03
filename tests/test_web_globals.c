@@ -620,7 +620,8 @@ static uint32_t request_id_for(const char *packed, size_t length, const char *su
         at += 8;
         const char *url = NULL;
         uint32_t url_length = 0;
-        for (int field = 0; field < 4 && at + 4 <= length; field++) {
+        // method, url, headers, body, initiator (#112).
+        for (int field = 0; field < 5 && at + 4 <= length; field++) {
             uint32_t field_length;
             memcpy(&field_length, packed + at, 4);
             at += 4;
@@ -1029,6 +1030,8 @@ static void test_fetch_and_xhr(JsProcess *process)
     const char *allow = "access-control-allow-origin: *\n";
     js_tab_net_done(tab, js_tab_page_serial(tab), first_id + 1, 200, "https://api.other.test/y", 24, allow, strlen(allow), "public", 6, NULL, 0);
     EXPECT(tab, "cors.join()", "TypeError,public", "cors_blocks_unless_allowed");
+    // The refusal queued a note for the network log (#112); the next take_one wants one request.
+    drain_requests(tab);
     // XMLHttpRequest (wikipedia's portal: index-43aa8c7b47.js 1:16206).
     run_source(tab, "var states = []; var x = new XMLHttpRequest(); x.onreadystatechange = function () { states.push(x.readyState); };"
                       " x.onload = function () { states.push(x.status + ':' + x.responseText + ':' + x.getResponseHeader('X-Count')); };"

@@ -295,6 +295,7 @@ static void send_hop(Browser *browser, FetchSlot *slot)
         lines[written++] = '\n';
     }
     lines[written] = 0;
+    net_sent(browser, slot, method, lines, written);
     PlatformRequest request;
     request.id = slot->platform_id;
     request.method = method;
@@ -350,6 +351,7 @@ uint32_t fetch_start(Browser *browser, const FetchSpec *spec)
         return 0;
     }
     slot->started_ms = browser_wall(browser);
+    net_begin(browser, slot, spec);
     send_hop(browser, slot);
     return slot_index(browser, slot) + 1;
 }
@@ -518,6 +520,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
         failure.final_url = slot->url;
         failure.error = "IOException: more than 10 redirects";
         failure.started_ms = slot->started_ms;
+        net_end(browser, slot, 0, failure.error);
         deliver(browser, slot, &failure);
         return 1;
     }
@@ -528,6 +531,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
         failure.final_url = slot->url;
         failure.error = "IOException: redirect to a URL that is not http(s)";
         failure.started_ms = slot->started_ms;
+        net_end(browser, slot, 0, failure.error);
         deliver(browser, slot, &failure);
         return 1;
     }
@@ -729,6 +733,7 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
         // Its owner died; a stream's earlier pieces may still come, but the slot is gone.
         if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END) {
             browser->counters.fetch_cancelled++;
+            net_end(browser, slot, 1, NULL);
             fetch_release(browser, slot);
         }
         return;
@@ -738,10 +743,17 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
             store_cookies(browser, slot, headers, headers_length);
             if (slot->response_ms == 0)
                 slot->response_ms = browser_wall(browser);
+            net_head(browser, slot, status, headers, headers_length);
             if (follow_redirect(browser, slot, status, headers, headers_length))
                 return;
         }
     }
+    // #112: the network log hears every piece and the end before the owner does (an owner may
+    // release the slot).
+    if ((kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_BODY) && body_length > 0)
+        net_body(browser, slot, body, body_length);
+    if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END || error)
+        net_end(browser, slot, 0, error);
     if ((slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_DOWNLOAD) &&
         document_stream_event(browser, slot, kind, status, headers, headers_length, body, body_length, error))
         return;

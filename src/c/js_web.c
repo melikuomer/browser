@@ -333,8 +333,29 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
         return JS_EXCEPTION;
     request->credentials = (uint8_t)(flags & 1);
     request->stream = (uint8_t)((flags >> 1) & 1);
+    // Bits 3 and 4 (#112): XMLHttpRequest, EventSource; neither: fetch().
+    request->kind = (flags & 8) ? NET_REQUEST_XHR : (flags & 16) ? NET_REQUEST_EVENTSOURCE : NET_REQUEST_FETCH;
     if (!request->method || !request->url)
         return JS_ThrowTypeError(context, "net: method and url are required");
+    // Who asked: the nearest script on the stack with a URL for a name (the prelude's own frames,
+    // net.js among them, have none). The URL only: QuickJS names the script, not the line.
+    for (int level = 0; level < 12 && !request->initiator; level++) {
+        // Level 0 is this C function (no script): the loop goes on past levels without a name.
+        JSAtom atom = JS_GetScriptOrModuleName(context, level);
+        if (atom == JS_ATOM_NULL)
+            continue;
+        const char *name = JS_AtomToCString(context, atom);
+        if (name && strstr(name, "://")) {
+            size_t length = strlen(name);
+            request->initiator = arena_alloc(page->document->arena, length + 1);
+            if (request->initiator) {
+                memcpy(request->initiator, name, length + 1);
+                request->initiator_length = (uint32_t)length;
+            }
+        }
+        JS_FreeCString(context, name);
+        JS_FreeAtom(context, atom);
+    }
     JsPage *top = page;
     while (top->parent)
         top = top->parent;
@@ -373,6 +394,7 @@ uint32_t js_page_queue_request(JsPage *page, const char *method, const char *url
     request->url_length = (uint32_t)url_length;
     request->credentials = (uint8_t)(credentials != 0);
     request->stream = (uint8_t)(stream != 0);
+    request->kind = NET_REQUEST_MEDIA;
     JsPage *top = page;
     while (top->parent)
         top = top->parent;
@@ -530,7 +552,8 @@ static size_t net_requests_size(const JsPage *page)
     size_t total = 0;
     for (uint32_t index = 0; index < page->net_request_count; index++) {
         const NetRequest *request = &page->net_requests[index];
-        total += 8 + 16 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length;
+        total += 8 + 20 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length +
+                 request->initiator_length;
     }
     for (uint32_t index = 0; index < page->frame_count; index++)
         total += net_requests_size(page->frames[index]);
@@ -550,8 +573,10 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
 {
     for (uint32_t index = 0; index < page->net_request_count; index++) {
         NetRequest *request = &page->net_requests[index];
-        // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel (JsEngine.unpackNet).
-        uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2;
+        // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel, bit 3 note (#112), bits 8-15 the
+        // kind (#112); then method, url, headers, body and (#112) initiator (browser_tab.c poll_net).
+        uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2 |
+                               (uint32_t)request->note << 3 | (uint32_t)(request->worker_realm ? NET_REQUEST_WORKER : request->kind) << 8;
         memcpy(packed + *at, &request->id, 4);
         memcpy(packed + *at + 4, &credentials, 4);
         *at += 8;
@@ -559,11 +584,15 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
         put_bytes(packed, at, request->url, request->url_length);
         put_bytes(packed, at, request->headers, request->headers_length);
         put_bytes(packed, at, request->body, request->body_length);
+        put_bytes(packed, at, request->initiator, request->initiator_length);
         Arena *arena = page->document->arena;
         arena_release(arena, request->method);
         arena_release(arena, request->url);
         arena_release(arena, request->headers);
         arena_release(arena, request->body);
+        arena_release(arena, request->initiator);
+        if (request->note)
+            continue;  // a note asked for nothing: no route
         if (page != top && request->cancel) {
             // The frame no longer wants this request: its route goes now. Adding one more for
             // the cancel (it has the same id) left two that one answer could not both remove,
@@ -1925,6 +1954,31 @@ static JSValue native_net_cancel(JSContext *context, JSValueConst this_value, in
     return JS_UNDEFINED;
 }
 
+// #112: script refused the answer to request id (CORS): a note for the network log, queued like a
+// cancel and carrying nothing else.
+static JSValue native_net_note(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    uint32_t id;
+    if (!page || argument_count < 1 || JS_ToUint32(context, &id, arguments[0]) != 0)
+        return JS_UNDEFINED;
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_UNDEFINED;
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    NetRequest *request = &page->net_requests[page->net_request_count++];
+    memset(request, 0, sizeof *request);
+    request->id = id;
+    request->note = 1;
+    page->requests.wants_frame = 1;
+    return JS_UNDEFINED;
+}
+
 void js_tab_navigation_timing(JsTab *tab, int64_t times[3])
 {
     memcpy(times, tab->navigation_timing, sizeof tab->navigation_timing);
@@ -3121,7 +3175,7 @@ void js_web_install(JsPage *page)
         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
-        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
+        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},

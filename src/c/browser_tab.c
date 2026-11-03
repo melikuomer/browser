@@ -64,6 +64,7 @@ void tab_destroy(Browser *browser, BrowserTab *tab)
     if (tab->js)
         js_tab_destroy(tab->js);
     config_tree_release(tab->config);
+    net_clear(tab);
     arena_destroy(tab->arena);
     free(tab->image_queue);
     free(tab);
@@ -563,10 +564,11 @@ static void poll_net(Browser *browser, BrowserTab *tab)
         uint32_t id = read_le32(packed + at);
         uint32_t flags = read_le32(packed + at + 4);
         at += 8;
-        const char *fields[4];
-        uint32_t lengths[4];
+        // method, url, headers, body, initiator (js_web.c pack_net_requests).
+        const char *fields[5];
+        uint32_t lengths[5];
         int broken = 0;
-        for (int field = 0; field < 4; field++) {
+        for (int field = 0; field < 5; field++) {
             if (at + 4 > length) {
                 broken = 1;
                 break;
@@ -585,6 +587,13 @@ static void poll_net(Browser *browser, BrowserTab *tab)
         int credentials = (flags & 1) != 0;
         int stream = (flags & 2) != 0;
         int cancel = (flags & 4) != 0;
+        if (flags & 8) {
+            net_note_blocked(browser, tab, id);
+            continue;
+        }
+        // #112: what made it, for the network log (js_page.h NET_REQUEST_*, in order).
+        static const uint8_t net_types[] = {NET_TYPE_FETCH, NET_TYPE_XHR, NET_TYPE_EVENTSOURCE, NET_TYPE_MEDIA, NET_TYPE_WORKER};
+        uint32_t kind = (flags >> 8) & 0xFF;
         if (cancel) {
             for (uint32_t slot_index = 0; slot_index < browser->fetch_count; slot_index++) {
                 FetchSlot *slot = browser->fetches[slot_index];
@@ -637,6 +646,16 @@ static void poll_net(Browser *browser, BrowserTab *tab)
         spec.page_headers_length = lengths[2];
         spec.body = has_body ? (const uint8_t *)fields[3] : NULL;
         spec.body_length = has_body ? lengths[3] : 0;
+        spec.net_type = kind < sizeof net_types ? net_types[kind] : NET_TYPE_OTHER;
+        char *initiator = lengths[4] ? arena_push(browser->scratch, lengths[4] + 1) : NULL;
+        if (initiator) {
+            memcpy(initiator, fields[4], lengths[4]);
+            initiator[lengths[4]] = 0;
+        }
+        spec.initiator = initiator                              ? initiator
+                         : spec.net_type == NET_TYPE_MEDIA  ? "a media element"
+                         : spec.net_type == NET_TYPE_WORKER ? "a worker"
+                                                            : NULL;
         if (fetch_start(browser, &spec) == 0)
             js_tab_net_done(tab->js, serial, id, 0, NULL, 0, NULL, 0, NULL, 0, "out of memory", 13);
     }

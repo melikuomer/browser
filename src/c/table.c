@@ -547,7 +547,8 @@ const char *table_write_list(const RowSink *sink, Arena *arena, float width, flo
         uint32_t flags = (row->flags & ROW_MINE) ? TEXT_BOLD : 0;
         if (row->kind == ROW_GONE || row->kind == ROW_NOTE)
             flags |= TEXT_ITALIC;
-        int spans = row->kind == ROW_NOTE || row->kind == ROW_GONE || !row->value[0];
+        // A gone row with a value (#112: a failed request's status) keeps its value column.
+        int spans = row->kind == ROW_NOTE || !row->value[0];
         float name_right = spans ? width - 6 : value_x - 6;
         if (name_right > x) {
             list_clip(&out, x, top, name_right - x, PANEL_ROW_HEIGHT);

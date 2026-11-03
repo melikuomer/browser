@@ -1,0 +1,5 @@
+FAIL fetch_initiator_is_the_page_script: initiator ''
+FAIL har_redacted: 
+FAIL har_unredacted: 
+FAIL network_export_writes_har: path '/tmp/test-network-b6viUJ/network-tab1.har', 16707 bytes
+suite network: passed 30 failed 4 skipped 0

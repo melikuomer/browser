@@ -1,0 +1,16 @@
+(host cc: gcc (Debian 14.2.0-19) 14.2.0; sanitize: -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+/home/meliksah/projects/browser-wt/w542317-frozen112/tests/test_network.c: In function ‘network_cases’:
+/home/meliksah/projects/browser-wt/w542317-frozen112/tests/test_network.c:439:44: error: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size 1018 [-Werror=format-truncation=]
+  439 |     snprintf(detail, sizeof detail, "path '%s', %zu bytes", host.download_path, file_length);
+      |                                            ^~               ~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/w542317-frozen112/tests/test_network.c:439:5: note: ‘snprintf’ output between 17 and 1416 bytes into a destination of size 1024
+  439 |     snprintf(detail, sizeof detail, "path '%s', %zu bytes", host.download_path, file_length);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/w542317-frozen112/tests/test_network.c:439:44: error: ‘%s’ directive output may be truncated writing up to 1399 bytes into a region of size 1018 [-Werror=format-truncation=]
+  439 |     snprintf(detail, sizeof detail, "path '%s', %zu bytes", host.download_path, file_length);
+      |                                            ^~               ~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/w542317-frozen112/tests/test_network.c:439:5: note: ‘snprintf’ output between 17 and 1435 bytes into a destination of size 1024
+  439 |     snprintf(detail, sizeof detail, "path '%s', %zu bytes", host.download_path, file_length);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
+exit 1

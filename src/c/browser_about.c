@@ -228,6 +228,7 @@ const AboutPage about_pages[] = {
     {"workers", "browser.workers", "Which Web Workers run, and for which page?"},
     {"media", "tab.media", "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?"},
     {"timing", "tab.timing", "Where did the page's load time go, and what has the engine counted so far?"},
+    {"network", "tab.network", "Which requests did this page make: what, from whom, how big, how long, and what went wrong?"},
     {"log", "tab.log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
     {"config", "config", "Which settings are in effect for this tab's site, where does each come from? Change them here."},
     {"downloads", "browser.downloads", "What was saved, where, how big, and did it finish?"},

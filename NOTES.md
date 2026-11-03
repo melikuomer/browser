@@ -3790,3 +3790,64 @@ the ChromePhone (tab_text, console_line, the URL editor), valid until the next c
 - Desktop chrome pixels (tests/chrome-screens.sh): not run. build_toolbar, the desktop layout arithmetic and the skins
   are not in the diff; ChromeLineEditor/ChromeView grew fields the desktop never sets. test_chrome's desktop cases and
   linux_smoke 30/0/0 are green.
+
+## #112: the network requests view (tab.network, about:network)
+
+What it shows, per request of the tab's page (one row each, oldest first; open a row for the rest): method and URL
+(the final one after redirects, with the hop count), status or state (pending, receiving, failed, cancelled,
+blocked (CORS)), type (document, frame, style, script, module, image, fetch, xhr, sync-xhr, eventsource, media,
+worker, download), size received, duration and a 24-character waterfall (`.` waiting for the head, `=` receiving,
+over the list's own time span); opened: url, final url, type and MIME, initiator, error, sizes, cache, timing
+(queued, sent to first byte, receiving), request and response headers, and the body preview when kept.
+
+**Where the data comes from.** The fetch layer, one hook per moment (browser_fetch.c): fetch_start makes the record
+(net_begin), every hop handed to the platform records the headers actually sent (net_sent; a second hop counts a
+redirect and moves the final URL), the head (net_head: status, headers, MIME, the wire size when an encoded answer
+states its Content-Length), body pieces (net_body), the end (net_end: done, error, or cancelled when the owner had
+let go: a slot found OWNER_NONE when its answer comes). Requests made by script reach the fetch layer through the
+page's NetRequest queue: it now carries a kind (fetch, XHR, EventSource, media, worker) in the flags' bits 8-15 and
+the initiator as a fifth packed field (js_web.c pack_net_requests, browser_tab.c poll_net).
+- Initiator: the nearest script on the stack whose QuickJS name is a URL (JS_GetScriptOrModuleName walked up to 12
+  levels; the prelude's own frames, net.js among them, have no URL name). Inline scripts are named
+  "<page URL> inline script N". No line number: QuickJS names the script, not the line, and building an Error per
+  request to read its stack was not worth it.
+- CORS: the check is net.js's (the core fetches, script decides what the page may read). A refusal sends
+  native.netNote(id), queued like a cancel; the record is marked "blocked (CORS)". A worker's refusal is not noted
+  (its requests carry the page's ids, which the worker does not know; its netNote is a no-op).
+- Not known to the core, and said so in the view instead of guessed: DNS, connect and TLS times (no platform
+  reports them through platform.h); the size on the wire of an answer the platform decompressed without a
+  Content-Length; HTTP caching (the core keeps none; a 304 is shown as "revalidated").
+
+**Lifetimes and caps.** Records live in a per-tab ring (BrowserTab.net, netlog.c): NET_RECORDS = 512 records and
+NET_TEXT_BYTES = 2 MB of strings (URLs, headers cut at 16 KB each), the oldest dropped first and counted
+("dropped" in the view); freed when overwritten, on network.clear, when the tab's next document starts (a new page
+is a new list) and when the tab closes. Bodies: kept only while a network view built rows for the tab in the last
+3 s (a panel refreshes every 250 ms; an about:network page counts while it is being made) or the tab's
+network.bodies switch is on (a tab config entry, gone with the tab); 64 KB per record, NET_BODY_BYTES = 4 MB per
+tab in their own store, the oldest bodies freed first (their records stay).
+
+**Credentials.** Cookie, Set-Cookie, Authorization and Proxy-Authorization values are rows of their own that show
+"(hidden: open to show)" until opened (a panel's expansion; about:network's <details> is closed the same way), so a
+screenshot shared for debugging shows that they were sent but not what they were. network.export writes them as
+"(redacted)" unless asked `network.export unredacted`.
+
+**Commands.** network.filter <words> (all must match: type:<prefix>, status:<code with x wildcards> or
+status:failed|blocked|cancelled|pending|receiving, or text in the URL; empty: everything), network.clear,
+network.export [unredacted] (HAR 1.2: the phases the core knows in timings, -1 for blocked/dns/connect/ssl; bodies
+kept go in as base64; _resourceType, _initiator, _error), network.bodies (toggles the tab's switch). The HAR file
+goes through the download path: the download folder, a free name, an about:downloads row; log.export goes through
+the skin instead (Platform.command), which a HAR has no need of.
+
+**Cost, measured** (recording is on for every tab, bodies off unless viewed): tests/measure/load_bench.sh with
+A_KIND=core BEFORE_REV=1f8f1ea (the viz tree before #112) vs this tree, gcc -O2 both sides, 15 rounds A/B/A2, 12
+fixture sites, 5 loads per site per process; host quiet (loadavg 0.9 at start, the other worker idle)
+[logs/075235-112-load-ab.log + .verdict.txt]: first paint B/A geomean 1.009 [1.001, 1.019], floor A2/A 1.006 [1.000,
+1.016]; complete 1.010 [1.001, 1.021], floor 1.006 [0.999, 1.015]: within noise (floor about +-1.6 %). Per request
+the log costs a record in a preallocated ring, 4-6 small mallocs (method, URL, initiator, both header blocks, MIME)
+and one header copy per hop; the 512-record ring is allocated at a tab's first request (512 x ~170 B).
+
+**Seen and left.** The failed-request rows are drawn in the table's "gone" style (red, proportional font), so their
+waterfall bars do not line up with the monospace ones of the other rows. A gone row with a value now shows the value
+in the value column (table.c: before, any gone row spanned the whole width and its value was dropped in panels;
+two other sources had such rows, the error log's and the timing errors', which now show their values too).
+Screenshots: out/net-screens/{panel,panel-opened,panel-filtered,about-network}.png [logs/*-112-screens.log].

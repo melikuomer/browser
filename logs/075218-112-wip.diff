@@ -1,0 +1,2102 @@
+diff --git a/PROGRESS.md b/PROGRESS.md
+index 7c1819c..2d20963 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -7213,3 +7213,15 @@
+   (first 1115 ms), RSS 74.9 MB with 3 tabs [logs/073056-68-wine-startup.log]. Findings (NOTES.md "#68 under Wine"): Wine-only missing fonts; image
+   documents and SVG <img> missing in the core (Linux too). No code fix needed for Wine; tests/wine_input.c added (XTest
+   driver: Wine ignores synthetic X key events). Xvfb, servers and Wine stopped (counts before/after in the transcript).
++
++## #112: network requests view (worker w-542317, 2026-11-03)
++
++- Claimed 07:35. Usage weekly 19 %. INBOX: nothing new. #107 done on viz; phase 0 `git merge --no-ff main` -> 1f8f1ea
++  (NOTES/PROGRESS append conflicts, both kept).
++- Design (before code): per-tab ring of NetRecord (netlog.c, new): 512 records, 2 MB of strings, bodies in their own
++  4 MB store per tab, 64 KB preview each, freed with the tab; cleared when the tab navigates. Hooks in browser_fetch.c
++  (fetch_start, send_hop per hop, fetch_handle_event: head/body/end/cancel). Kinds from the owner and destination;
++  fetch/XHR/EventSource/media/worker from new NetRequest kind bits; initiator = the calling script's URL (QuickJS
++  JS_GetScriptOrModuleName; no line). CORS blocks noted from net.js. Phases the core knows: queued, sent, first byte,
++  done; DNS/connect/TLS are not reported by the platform interface (said in the view). Source tab.network + about:network;
++  commands network.clear, network.filter, network.export (HAR 1.2 through the download path), network.bodies.
+diff --git a/scripts/build-linux.sh b/scripts/build-linux.sh
+index f607f08..ee3f355 100755
+--- a/scripts/build-linux.sh
++++ b/scripts/build-linux.sh
+@@ -71,7 +71,7 @@ PYTHON
+ # The bytecode cache never reads entries another engine build wrote (scripts/build.sh does the same).
+ SOURCE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$OPT $DEFINES linux") | sha256sum | cut -c1-16)
+ NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake js_seam js_dom js_web js_worker selector css style html_tokenizer html_tree dom layout form image timing
+-       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome config config_shipped url session page_store file_io text_decode raster text_select download browser_download"
++       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels netlog chrome config config_shipped url session page_store file_io text_decode raster text_select download browser_download"
+ SOURCES=""
+ for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
+ BINARY=$ROOT/out/browser-$LABEL-linux
+diff --git a/scripts/build-windows.sh b/scripts/build-windows.sh
+index f2bf6f3..4d16a87 100755
+--- a/scripts/build-windows.sh
++++ b/scripts/build-windows.sh
+@@ -65,7 +65,7 @@ PYTHON
+ # The bytecode cache never reads entries another engine build wrote (scripts/build.sh does the same).
+ SOURCE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$OPT $DEFINES windows") | sha256sum | cut -c1-16)
+ NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config js_seam js_dom js_web js_worker selector css style html_tokenizer html_tree dom layout form image timing
+-       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome config config_shipped url session page_store file_io text_decode raster os_windows text_select download browser_download"
++       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels netlog chrome config config_shipped url session page_store file_io text_decode raster os_windows text_select download browser_download"
+ SOURCES=""
+ for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
+ EXE=$ROOT/out/browser-$LABEL.exe
+diff --git a/scripts/build.sh b/scripts/build.sh
+index a23e6bc..78d4dd3 100755
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -137,7 +137,7 @@ for abi in arm64-v8a x86_64; do
+     # media_android.c is the phone's decoders and sink (#91): libmediandk, libaaudio, libandroid
+     # (ANativeWindow), all in the NDK's API 26 stubs; later APIs are found with dlsym.
+     C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config media_android js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
+-             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome chrome_phone config config_shipped url session page_store file_io text_decode download browser_download"
++             browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels netlog chrome chrome_phone config config_shipped url session page_store file_io text_decode download browser_download"
+     C_OBJECTS=""
+     for name in $C_NAMES; do
+         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
+diff --git a/src/c/browser_about.c b/src/c/browser_about.c
+index d23778b..9652008 100644
+--- a/src/c/browser_about.c
++++ b/src/c/browser_about.c
+@@ -228,6 +228,7 @@ const AboutPage about_pages[] = {
+     {"workers", "browser.workers", "Which Web Workers run, and for which page?"},
+     {"media", "tab.media", "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?"},
+     {"timing", "tab.timing", "Where did the page's load time go, and what has the engine counted so far?"},
++    {"network", "tab.network", "Which requests did this page make: what, from whom, how big, how long, and what went wrong?"},
+     {"log", "tab.log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
+     {"config", "config", "Which settings are in effect for this tab's site, where does each come from? Change them here."},
+     {"downloads", "browser.downloads", "What was saved, where, how big, and did it finish?"},
+diff --git a/src/c/browser_commands.c b/src/c/browser_commands.c
+index 479edfd..8a32fcb 100644
+--- a/src/c/browser_commands.c
++++ b/src/c/browser_commands.c
+@@ -704,6 +704,71 @@ static void run_panel_reset(Browser *browser, const BrowserCommand *command, con
+     panels_reset(browser);
+ }
+ 
++// ---- the network log (#112) -------------------------------------------------------------------------
++
++static void run_network_clear(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    (void)command;
++    (void)argument;
++    (void)length;
++    BrowserTab *tab = browser_active(browser);
++    if (tab)
++        net_clear(tab);
++    browser->panels_dirty = 1;
++}
++
++// network.filter <words>: what the network views list ("type:script status:4xx example.com");
++// nothing: everything again.
++static void run_network_filter(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    (void)command;
++    snprintf(browser->net_filter, sizeof browser->net_filter, "%.*s", (int)length, argument);
++    browser->panels_dirty = 1;
++}
++
++// network.export [unredacted]: the active tab's log as a HAR 1.2 file, through the download path
++// (a free name in the download folder and an about:downloads row), as a page's own download is.
++// Cookie, Set-Cookie and Authorization values are "(redacted)" unless asked.
++static void run_network_export(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    BrowserTab *tab = browser_active(browser);
++    if (!tab)
++        return;
++    int redact = !(length == 10 && memcmp(argument, "unredacted", 10) == 0);
++    size_t har_length = 0;
++    char *har = net_har(browser, tab, redact, &har_length);
++    if (!har) {
++        report(browser, "[%s] %s\n", command->name, "out of memory");
++        return;
++    }
++    char name[64];
++    snprintf(name, sizeof name, "network-tab%u%s.har", tab->id, redact ? "" : "-unredacted");
++    const char *headers = "content-type: application/json\n";
++    const char *page = tab_current(tab) && tab_current(tab)->url ? tab_current(tab)->url : "about:blank";
++    uint32_t id = download_begin(browser, tab->id, page, headers, strlen(headers), name);
++    download_data(browser, id, (const uint8_t *)har, har_length);
++    download_finish(browser, id, NULL);
++    free(har);
++}
++
++// network.bodies: this tab keeps response bodies even while no network view is open (a tab entry,
++// gone with the tab).
++static void run_network_bodies(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    (void)command;
++    (void)argument;
++    (void)length;
++    BrowserTab *tab = browser_active(browser);
++    if (!tab)
++        return;
++    int on = config_switch(browser->config, CONFIG_NETWORK_BODIES, tab->id, NULL);
++    ConfigEntry entry = {CONFIG_NETWORK_BODIES, CONFIG_SCOPE_TAB, 0, tab->id, NULL, on ? "off" : "on"};
++    browser_config_edit(browser, &entry, 0);
++    char line[96];
++    snprintf(line, sizeof line, "[network.bodies] tab %u keeps bodies: %s\n", tab->id, on ? "off" : "on");
++    tab_console_append(tab, line, strlen(line));
++}
++
+ #define ABOUT_ROW(page_name, what) {"about." page_name, what, COMMAND_ARGUMENT_NONE, "about:" page_name, run_about_page}
+ 
+ const BrowserCommand browser_commands[] = {
+@@ -748,6 +813,10 @@ const BrowserCommand browser_commands[] = {
+     {"panel.focus.right", "Put the keyboard in the panel to the right", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+     {"panel.focus.up", "Put the keyboard in the panel above", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
+     {"panel.focus.down", "Put the keyboard in the panel below", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
++    {"network.clear", "Empty this tab's network log", COMMAND_ARGUMENT_NONE, NULL, run_network_clear},
++    {"network.filter", "Show only requests matching: type:script status:4xx or text", COMMAND_ARGUMENT_OPTIONAL, NULL, run_network_filter},
++    {"network.export", "Save this tab's requests as a HAR file (cookies redacted)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_network_export},
++    {"network.bodies", "Keep response bodies for this tab while no network view is open", COMMAND_ARGUMENT_NONE, NULL, run_network_bodies},
+     {"panel.reset", "Put every panel back where the default layout has it", COMMAND_ARGUMENT_NONE, NULL, run_panel_reset},
+     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
+     ABOUT_ROW("layout", "Inspect: where layout put each box"),
+@@ -758,6 +827,7 @@ const BrowserCommand browser_commands[] = {
+     ABOUT_ROW("workers", "Inspect: running Web Workers"),
+     ABOUT_ROW("media", "Inspect: media elements, buffers, decoders"),
+     ABOUT_ROW("timing", "Inspect: where the load time went"),
++    ABOUT_ROW("network", "Inspect: this page's requests, their headers and timing"),
+     ABOUT_ROW("log", "Inspect: the error log"),
+     ABOUT_ROW("config", "Settings: what is in effect here, and change it"),
+     ABOUT_ROW("downloads", "Downloads: what was saved and where"),
+diff --git a/src/c/browser_fetch.c b/src/c/browser_fetch.c
+index bf64aa7..db80e5a 100644
+--- a/src/c/browser_fetch.c
++++ b/src/c/browser_fetch.c
+@@ -295,6 +295,7 @@ static void send_hop(Browser *browser, FetchSlot *slot)
+         lines[written++] = '\n';
+     }
+     lines[written] = 0;
++    net_sent(browser, slot, method, lines, written);
+     PlatformRequest request;
+     request.id = slot->platform_id;
+     request.method = method;
+@@ -350,6 +351,7 @@ uint32_t fetch_start(Browser *browser, const FetchSpec *spec)
+         return 0;
+     }
+     slot->started_ms = browser_wall(browser);
++    net_begin(browser, slot, spec);
+     send_hop(browser, slot);
+     return slot_index(browser, slot) + 1;
+ }
+@@ -518,6 +520,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const
+         failure.final_url = slot->url;
+         failure.error = "IOException: more than 10 redirects";
+         failure.started_ms = slot->started_ms;
++        net_end(browser, slot, 0, failure.error);
+         deliver(browser, slot, &failure);
+         return 1;
+     }
+@@ -528,6 +531,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const
+         failure.final_url = slot->url;
+         failure.error = "IOException: redirect to a URL that is not http(s)";
+         failure.started_ms = slot->started_ms;
++        net_end(browser, slot, 0, failure.error);
+         deliver(browser, slot, &failure);
+         return 1;
+     }
+@@ -729,6 +733,7 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
+         // Its owner died; a stream's earlier pieces may still come, but the slot is gone.
+         if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END) {
+             browser->counters.fetch_cancelled++;
++            net_end(browser, slot, 1, NULL);
+             fetch_release(browser, slot);
+         }
+         return;
+@@ -738,10 +743,17 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
+             store_cookies(browser, slot, headers, headers_length);
+             if (slot->response_ms == 0)
+                 slot->response_ms = browser_wall(browser);
++            net_head(browser, slot, status, headers, headers_length);
+             if (follow_redirect(browser, slot, status, headers, headers_length))
+                 return;
+         }
+     }
++    // #112: the network log hears every piece and the end before the owner does (an owner may
++    // release the slot).
++    if ((kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_BODY) && body_length > 0)
++        net_body(browser, slot, body, body_length);
++    if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END || error)
++        net_end(browser, slot, 0, error);
+     if ((slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_DOWNLOAD) &&
+         document_stream_event(browser, slot, kind, status, headers, headers_length, body, body_length, error))
+         return;
+diff --git a/src/c/browser_internal.h b/src/c/browser_internal.h
+index ab11283..b73c51b 100644
+--- a/src/c/browser_internal.h
++++ b/src/c/browser_internal.h
+@@ -174,6 +174,7 @@ typedef struct FetchSlot {
+     size_t gathered_length;
+     size_t gathered_capacity;
+     char *suggested_name;  // OWNER_DOWNLOAD from <a download="name">, in the slot arena
++    uint32_t net_record;   // #112: its record in the tab's network log (NetLog), 0: none
+ } FetchSlot;
+ 
+ // What an owner hears when its request is over (redirects already followed). body and
+@@ -209,8 +210,86 @@ typedef struct FetchSpec {
+     size_t page_headers_length;
+     const uint8_t *body;
+     size_t body_length;
++    uint8_t net_type;      // #112: NET_TYPE_* for the network log; 0: from owner and destination
++    const char *initiator; // #112: who asked (a script's URL, "parser"); NULL: from the owner
+ } FetchSpec;
+ 
++// ---- the network log (#112, netlog.c) ------------------------------------------------------------
++//
++// Every request a tab's page makes, as the fetch layer saw it: one NetRecord per request (redirect
++// hops folded in), in a ring per tab. Tab lifetime: the strings and body previews are malloc'd per
++// record and freed when the record is overwritten, the log cleared (a new page, network.clear) or the
++// tab closed. Caps: NET_RECORDS records and NET_TEXT_BYTES of strings; bodies, captured only while a
++// network view looked at the tab in the last NET_VIEW_MS or its network.bodies switch is on, have
++// their own NET_BODY_BYTES (the oldest bodies go first) and NET_BODY_PREVIEW each.
++
++enum {
++    NET_TYPE_OTHER = 0,
++    NET_TYPE_DOCUMENT,
++    NET_TYPE_FRAME,       // a frame's document
++    NET_TYPE_STYLE,
++    NET_TYPE_SCRIPT,
++    NET_TYPE_MODULE,      // a module import (fetched while script waits)
++    NET_TYPE_IMAGE,
++    NET_TYPE_FETCH,
++    NET_TYPE_XHR,
++    NET_TYPE_SYNC_XHR,
++    NET_TYPE_EVENTSOURCE,
++    NET_TYPE_MEDIA,       // a media element's file or a range of it
++    NET_TYPE_WORKER,      // a request a Web Worker made
++    NET_TYPE_DOWNLOAD,
++    NET_TYPE_COUNT,
++};
++
++#define NET_RECORDS 512
++#define NET_TEXT_BYTES (2u * 1024u * 1024u)
++#define NET_BODY_BYTES (4u * 1024u * 1024u)
++#define NET_BODY_PREVIEW (64u * 1024u)
++#define NET_HEADER_BYTES (16u * 1024u)   // a header block longer than this is kept cut
++#define NET_VIEW_MS 3000
++
++typedef struct NetRecord {
++    uint32_t id;           // per tab, from 1, never reused
++    uint32_t request;      // the owner's index (a fetch()/XHR id), for notes from script
++    uint8_t type;          // NET_TYPE_*
++    uint8_t cancelled;     // its owner stopped it (abort(), a page left, a load stopped)
++    uint8_t blocked;       // the answer came, but CORS kept it from the page
++    uint8_t truncated;     // headers kept cut at NET_HEADER_BYTES, or the body preview at its cap
++    int32_t status;        // HTTP status of the last hop; 0: none yet (or failed)
++    uint32_t redirects;
++    uint64_t received;     // body bytes as the platform delivered them (decoded)
++    int64_t wire;          // Content-Length of an encoded answer: its size on the wire; -1: unknown
++    int64_t wall_ms;       // wall clock at fetch_start (HAR's startedDateTime)
++    int64_t queued_ms;     // monotonic: fetch_start
++    int64_t sent_ms;       // the first hop handed to the platform
++    int64_t head_ms;       // the last hop's status line and headers
++    int64_t done_ms;       // 0: in flight
++    char *method;
++    char *url;             // as asked
++    char *final_url;       // after redirects; NULL: the same
++    char *initiator;
++    char *mime;
++    char *error;
++    char *request_headers; // the last hop's, as sent ("Name: value\n" lines)
++    size_t request_headers_length;
++    char *response_headers;
++    size_t response_headers_length;
++    uint8_t *body;         // preview, NET_BODY_PREVIEW at most
++    uint32_t body_length;
++    size_t text_bytes;     // malloc'd strings this record holds (the text cap)
++} NetRecord;
++
++typedef struct NetLog {
++    NetRecord *records;    // NET_RECORDS, allocated at the first request
++    uint32_t first;        // ring position of the oldest
++    uint32_t count;
++    uint32_t next_id;
++    uint32_t dropped;      // records that left the ring for the caps since the last clear
++    size_t text_bytes;
++    size_t body_bytes;
++    int64_t view_ms;       // monotonic: a network view last built rows for this tab
++} NetLog;
++
+ // ---- page loads --------------------------------------------------------------------------------
+ 
+ // How a navigation moves through the tab's history (MainActivity's NAVIGATE_* in m18).
+@@ -391,6 +470,7 @@ typedef struct BrowserTab {
+     ImageRequest *image_queue;
+     uint32_t image_queue_count;
+     uint32_t image_queue_capacity;
++    NetLog net;            // #112: this tab's requests (netlog.c)
+ } BrowserTab;
+ 
+ // ---- decode worker ----------------------------------------------------------------------------------
+@@ -484,6 +564,7 @@ struct Browser {
+     uint32_t download_capacity;
+     uint32_t next_download_id;
+     char build_label[64];          // the commit the skin was built from ("515612d1b25d"), or "dev"
++    char net_filter[256];          // #112: network.filter's words ("type:script status:4xx text"); "" shows all
+     char build_platform[64];
+     // #104 panels (panels.c). panel_frame holds one refresh's tree, rows and lists: reset at the
+     // start of each refresh; nothing in it outlives the Platform.panels call that copies them.
+@@ -563,6 +644,22 @@ void panels_reset(Browser *browser);
+ // from first, every row's children wanted (as an about: page).
+ void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, const char *filter, BrowserTab *viewer, Arena *arena, uint32_t first,
+                  uint32_t capacity, RowSink *sink);
++// netlog.c (#112), core thread. The fetch layer's hooks: a record for a slot's request, each hop
++// sent, the head, body pieces, the end (error NULL: done), and a stop by its owner.
++void net_begin(Browser *browser, FetchSlot *slot, const FetchSpec *spec);
++void net_sent(Browser *browser, FetchSlot *slot, const char *method, const char *headers, size_t headers_length);
++void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length);
++void net_body(Browser *browser, FetchSlot *slot, const uint8_t *bytes, size_t length);
++void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error);
++// Script's note that it refused an answer (CORS) for its request id.
++void net_note_blocked(Browser *browser, BrowserTab *tab, uint32_t request);
++void net_clear(BrowserTab *tab);
++// The tab's log as HAR 1.2 JSON (malloc'd; NULL when out of memory). redact: Cookie,
++// Set-Cookie and Authorization values written as "(redacted)".
++char *net_har(Browser *browser, BrowserTab *tab, int redact, size_t *length);
++// The tab.network source's rows (sources.c lists it).
++void net_rows(RowSink *sink, const SourceContext *context);
++
+ // sources.c: the title a tab shows, read in place.
+ void source_tab_identity(BrowserTab *tab, char *output, size_t capacity);
+ 
+diff --git a/src/c/browser_tab.c b/src/c/browser_tab.c
+index 7563236..c9933dc 100644
+--- a/src/c/browser_tab.c
++++ b/src/c/browser_tab.c
+@@ -64,6 +64,7 @@ void tab_destroy(Browser *browser, BrowserTab *tab)
+     if (tab->js)
+         js_tab_destroy(tab->js);
+     config_tree_release(tab->config);
++    net_clear(tab);
+     arena_destroy(tab->arena);
+     free(tab->image_queue);
+     free(tab);
+@@ -563,10 +564,11 @@ static void poll_net(Browser *browser, BrowserTab *tab)
+         uint32_t id = read_le32(packed + at);
+         uint32_t flags = read_le32(packed + at + 4);
+         at += 8;
+-        const char *fields[4];
+-        uint32_t lengths[4];
++        // method, url, headers, body, initiator (js_web.c pack_net_requests).
++        const char *fields[5];
++        uint32_t lengths[5];
+         int broken = 0;
+-        for (int field = 0; field < 4; field++) {
++        for (int field = 0; field < 5; field++) {
+             if (at + 4 > length) {
+                 broken = 1;
+                 break;
+@@ -585,6 +587,13 @@ static void poll_net(Browser *browser, BrowserTab *tab)
+         int credentials = (flags & 1) != 0;
+         int stream = (flags & 2) != 0;
+         int cancel = (flags & 4) != 0;
++        if (flags & 8) {
++            net_note_blocked(browser, tab, id);
++            continue;
++        }
++        // #112: what made it, for the network log (js_page.h NET_REQUEST_*, in order).
++        static const uint8_t net_types[] = {NET_TYPE_FETCH, NET_TYPE_XHR, NET_TYPE_EVENTSOURCE, NET_TYPE_MEDIA, NET_TYPE_WORKER};
++        uint32_t kind = (flags >> 8) & 0xFF;
+         if (cancel) {
+             for (uint32_t slot_index = 0; slot_index < browser->fetch_count; slot_index++) {
+                 FetchSlot *slot = browser->fetches[slot_index];
+@@ -637,6 +646,16 @@ static void poll_net(Browser *browser, BrowserTab *tab)
+         spec.page_headers_length = lengths[2];
+         spec.body = has_body ? (const uint8_t *)fields[3] : NULL;
+         spec.body_length = has_body ? lengths[3] : 0;
++        spec.net_type = kind < sizeof net_types ? net_types[kind] : NET_TYPE_OTHER;
++        char *initiator = lengths[4] ? arena_push(browser->scratch, lengths[4] + 1) : NULL;
++        if (initiator) {
++            memcpy(initiator, fields[4], lengths[4]);
++            initiator[lengths[4]] = 0;
++        }
++        spec.initiator = initiator                              ? initiator
++                         : spec.net_type == NET_TYPE_MEDIA  ? "a media element"
++                         : spec.net_type == NET_TYPE_WORKER ? "a worker"
++                                                            : NULL;
+         if (fetch_start(browser, &spec) == 0)
+             js_tab_net_done(tab->js, serial, id, 0, NULL, 0, NULL, 0, NULL, 0, "out of memory", 13);
+     }
+diff --git a/src/c/config.c b/src/c/config.c
+index 0e82d41..a40c1eb 100644
+--- a/src/c/config.c
++++ b/src/c/config.c
+@@ -29,6 +29,9 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
+     [CONFIG_VIDEO_OFFSCREEN_PAUSE] = {"video.offscreen.pause", CONFIG_SWITCH, "on", NULL, ALL_SCOPES,
+                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
+     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
++    // #112: response bodies kept for the network view (64 KB each, 4 MB a tab) even while no view is open.
++    [CONFIG_NETWORK_BODIES] = {"network.bodies", CONFIG_SWITCH, "off", NULL, CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_TAB,
++                               "Keep response bodies for the network view while it is closed (64 KB each, 4 MB a tab)"},
+     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
+                        "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
+     // #107: native until the owner has tried the core-drawn bar on the phone. Desktop skins always draw the core's
+diff --git a/src/c/config.h b/src/c/config.h
+index b436a68..22005b3 100644
+--- a/src/c/config.h
++++ b/src/c/config.h
+@@ -57,6 +57,7 @@ typedef enum ConfigKeyId {
+     CONFIG_VIDEO_OFFSCREEN_PAUSE,
+     CONFIG_LAYOUT,
+     CONFIG_ANDROID_CHROME,
++    CONFIG_NETWORK_BODIES,
+     CONFIG_KEY_COUNT,
+     // Not a key: a comment or blank line of the user's file, kept so a rewrite keeps it.
+     CONFIG_COMMENT = 255,
+diff --git a/src/c/js_page.h b/src/c/js_page.h
+index 1ce1e3e..eb2dbb0 100644
+--- a/src/c/js_page.h
++++ b/src/c/js_page.h
+@@ -284,6 +284,14 @@ typedef struct NetRoute {
+     uint32_t local;  // the id the requester knows it by (a worker numbers its own)
+ } NetRoute;
+ 
++enum {
++    NET_REQUEST_FETCH = 0,
++    NET_REQUEST_XHR = 1,
++    NET_REQUEST_EVENTSOURCE = 2,
++    NET_REQUEST_MEDIA = 3,
++    NET_REQUEST_WORKER = 4,
++};
++
+ typedef struct NetRequest {
+     uint32_t id;
+     uint8_t credentials;  // send cookies (same-origin, or credentials: 'include')
+@@ -291,6 +299,12 @@ typedef struct NetRequest {
+     // instead of once; cancel: not a request, the shell stops the stream with this id.
+     uint8_t stream;
+     uint8_t cancel;
++    // #112, for the network log: NET_REQUEST_* (what made it); note: not a request, script refused
++    // the answer to request id (CORS). initiator: the calling script's URL (page arena), or NULL.
++    uint8_t kind;
++    uint8_t note;
++    char *initiator;
++    uint32_t initiator_length;
+     uint32_t worker_realm;  // a worker's request (js_worker.c): its realm and its own id; 0 otherwise
+     uint32_t worker_id;
+     char *method;
+diff --git a/src/c/js_web.c b/src/c/js_web.c
+index 1c0ea23..edd1047 100644
+--- a/src/c/js_web.c
++++ b/src/c/js_web.c
+@@ -333,8 +333,29 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
+         return JS_EXCEPTION;
+     request->credentials = (uint8_t)(flags & 1);
+     request->stream = (uint8_t)((flags >> 1) & 1);
++    // Bits 3 and 4 (#112): XMLHttpRequest, EventSource; neither: fetch().
++    request->kind = (flags & 8) ? NET_REQUEST_XHR : (flags & 16) ? NET_REQUEST_EVENTSOURCE : NET_REQUEST_FETCH;
+     if (!request->method || !request->url)
+         return JS_ThrowTypeError(context, "net: method and url are required");
++    // Who asked: the nearest script on the stack with a URL for a name (the prelude's own frames,
++    // net.js among them, have none). The URL only: QuickJS names the script, not the line.
++    for (int level = 0; level < 12 && !request->initiator; level++) {
++        // Level 0 is this C function (no script): the loop goes on past levels without a name.
++        JSAtom atom = JS_GetScriptOrModuleName(context, level);
++        if (atom == JS_ATOM_NULL)
++            continue;
++        const char *name = JS_AtomToCString(context, atom);
++        if (name && strstr(name, "://")) {
++            size_t length = strlen(name);
++            request->initiator = arena_alloc(page->document->arena, length + 1);
++            if (request->initiator) {
++                memcpy(request->initiator, name, length + 1);
++                request->initiator_length = (uint32_t)length;
++            }
++        }
++        JS_FreeCString(context, name);
++        JS_FreeAtom(context, atom);
++    }
+     JsPage *top = page;
+     while (top->parent)
+         top = top->parent;
+@@ -373,6 +394,7 @@ uint32_t js_page_queue_request(JsPage *page, const char *method, const char *url
+     request->url_length = (uint32_t)url_length;
+     request->credentials = (uint8_t)(credentials != 0);
+     request->stream = (uint8_t)(stream != 0);
++    request->kind = NET_REQUEST_MEDIA;
+     JsPage *top = page;
+     while (top->parent)
+         top = top->parent;
+@@ -530,7 +552,8 @@ static size_t net_requests_size(const JsPage *page)
+     size_t total = 0;
+     for (uint32_t index = 0; index < page->net_request_count; index++) {
+         const NetRequest *request = &page->net_requests[index];
+-        total += 8 + 16 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length;
++        total += 8 + 20 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length +
++                 request->initiator_length;
+     }
+     for (uint32_t index = 0; index < page->frame_count; index++)
+         total += net_requests_size(page->frames[index]);
+@@ -550,8 +573,10 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
+ {
+     for (uint32_t index = 0; index < page->net_request_count; index++) {
+         NetRequest *request = &page->net_requests[index];
+-        // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel (JsEngine.unpackNet).
+-        uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2;
++        // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel, bit 3 note (#112), bits 8-15 the
++        // kind (#112); then method, url, headers, body and (#112) initiator (browser_tab.c poll_net).
++        uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2 |
++                               (uint32_t)request->note << 3 | (uint32_t)(request->worker_realm ? NET_REQUEST_WORKER : request->kind) << 8;
+         memcpy(packed + *at, &request->id, 4);
+         memcpy(packed + *at + 4, &credentials, 4);
+         *at += 8;
+@@ -559,11 +584,15 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
+         put_bytes(packed, at, request->url, request->url_length);
+         put_bytes(packed, at, request->headers, request->headers_length);
+         put_bytes(packed, at, request->body, request->body_length);
++        put_bytes(packed, at, request->initiator, request->initiator_length);
+         Arena *arena = page->document->arena;
+         arena_release(arena, request->method);
+         arena_release(arena, request->url);
+         arena_release(arena, request->headers);
+         arena_release(arena, request->body);
++        arena_release(arena, request->initiator);
++        if (request->note)
++            continue;  // a note asked for nothing: no route
+         if (page != top && request->cancel) {
+             // The frame no longer wants this request: its route goes now. Adding one more for
+             // the cancel (it has the same id) left two that one answer could not both remove,
+@@ -1925,6 +1954,31 @@ static JSValue native_net_cancel(JSContext *context, JSValueConst this_value, in
+     return JS_UNDEFINED;
+ }
+ 
++// #112: script refused the answer to request id (CORS): a note for the network log, queued like a
++// cancel and carrying nothing else.
++static JSValue native_net_note(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
++{
++    (void)this_value;
++    JsPage *page = page_of(context);
++    uint32_t id;
++    if (!page || argument_count < 1 || JS_ToUint32(context, &id, arguments[0]) != 0)
++        return JS_UNDEFINED;
++    if (page->net_request_count == page->net_request_capacity) {
++        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
++        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
++        if (!grown)
++            return JS_UNDEFINED;
++        page->net_requests = grown;
++        page->net_request_capacity = capacity;
++    }
++    NetRequest *request = &page->net_requests[page->net_request_count++];
++    memset(request, 0, sizeof *request);
++    request->id = id;
++    request->note = 1;
++    page->requests.wants_frame = 1;
++    return JS_UNDEFINED;
++}
++
+ void js_tab_navigation_timing(JsTab *tab, int64_t times[3])
+ {
+     memcpy(times, tab->navigation_timing, sizeof tab->navigation_timing);
+@@ -3121,7 +3175,7 @@ void js_web_install(JsPage *page)
+         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
+         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
+         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
+-        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
++        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
+         {"timing", native_timing, 0},
+         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
+         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
+diff --git a/src/c/js_worker.c b/src/c/js_worker.c
+index e87b157..6accf2a 100644
+--- a/src/c/js_worker.c
++++ b/src/c/js_worker.c
+@@ -782,6 +782,17 @@ static JSValue worker_net(JSContext *context, JSValueConst this_value, int argum
+     return JS_NewUint32(context, id);
+ }
+ 
++// #112: a worker's CORS refusals are not noted (its requests are logged as the page's, under the
++// page's ids, which the worker does not know): net.js calls this all the same.
++static JSValue worker_net_note(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
++{
++    (void)context;
++    (void)this_value;
++    (void)argument_count;
++    (void)arguments;
++    return JS_UNDEFINED;
++}
++
+ static JSValue worker_net_cancel(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+ {
+     (void)this_value;
+@@ -1221,7 +1232,7 @@ static int install_scope(WorkerThread *thread)
+         JSCFunction *function;
+         int length;
+     } functions[] = {
+-        {"net", worker_net, 5},           {"netCancel", worker_net_cancel, 1},
++        {"net", worker_net, 5},           {"netCancel", worker_net_cancel, 1}, {"netNote", worker_net_note, 1},
+         {"syncFetch", worker_sync_fetch, 5}, {"importScript", worker_import_script, 1},
+         {"post", worker_post, 2},         {"close", worker_close, 0},
+         {"postError", worker_post_error, 4}, {"now", worker_now, 0},
+diff --git a/src/c/netlog.c b/src/c/netlog.c
+new file mode 100644
+index 0000000..ec7d665
+--- /dev/null
++++ b/src/c/netlog.c
+@@ -0,0 +1,792 @@
++// The network log (#112): every request a tab's page makes, as the fetch layer saw it, kept for the
++// tab.network view, about:network and network.export's HAR file. browser_internal.h has the types
++// and the caps; NOTES.md "#112" the reasons.
++//
++// The fetch layer calls the net_* hooks with the slot it is handling; a slot carries its record's id,
++// never a pointer, because a record can leave the ring (the caps, network.clear, a new page) while
++// its request is still in flight: the hook then finds nothing and does nothing.
++//
++// What the core cannot know is said rather than guessed: DNS, connect and TLS times are the
++// platform's (the Platform interface reports none of them), and the size on the wire is known only
++// when an encoded answer states its Content-Length (the platforms decompress).
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "browser_internal.h"
++#include "panels.h"
++
++static const char *const type_names[NET_TYPE_COUNT] = {
++    "other", "document", "frame", "style", "script", "module", "image", "fetch", "xhr", "sync-xhr", "eventsource", "media", "worker", "download",
++};
++
++// ---- the ring ----------------------------------------------------------------------------------------
++
++static void record_free(NetLog *log, NetRecord *record)
++{
++    free(record->method);
++    free(record->url);
++    free(record->final_url);
++    free(record->initiator);
++    free(record->mime);
++    free(record->error);
++    free(record->request_headers);
++    free(record->response_headers);
++    free(record->body);
++    log->text_bytes -= record->text_bytes;
++    log->body_bytes -= record->body_length;
++    memset(record, 0, sizeof *record);
++}
++
++static NetRecord *record_at(NetLog *log, uint32_t position)
++{
++    return &log->records[(log->first + position) % NET_RECORDS];
++}
++
++static void drop_oldest(NetLog *log)
++{
++    record_free(log, record_at(log, 0));
++    log->first = (log->first + 1) % NET_RECORDS;
++    log->count--;
++    log->dropped++;
++}
++
++void net_clear(BrowserTab *tab)
++{
++    NetLog *log = &tab->net;
++    while (log->count > 0) {
++        drop_oldest(log);
++    }
++    log->dropped = 0;
++    free(log->records);
++    log->records = NULL;
++    log->first = 0;
++}
++
++static NetRecord *find(NetLog *log, uint32_t id)
++{
++    if (!log->records || log->count == 0 || id == 0)
++        return NULL;
++    uint32_t oldest = record_at(log, 0)->id;
++    if (id < oldest || id - oldest >= log->count)
++        return NULL;
++    NetRecord *record = record_at(log, id - oldest);
++    return record->id == id ? record : NULL;
++}
++
++static NetRecord *record_of(Browser *browser, FetchSlot *slot, NetLog **log)
++{
++    if (!slot->net_record)
++        return NULL;
++    BrowserTab *tab = browser_find_tab(browser, slot->tab);
++    if (!tab)
++        return NULL;
++    *log = &tab->net;
++    return find(&tab->net, slot->net_record);
++}
++
++// A copy counted against the text cap; the oldest records go while the log is over it (never the
++// one being written: it is the newest).
++static char *keep_text(NetLog *log, NetRecord *record, const char *text, size_t length, size_t limit)
++{
++    if (!text)
++        return NULL;
++    if (length > limit) {
++        length = limit;
++        record->truncated = 1;
++    }
++    char *copy = malloc(length + 1);
++    if (!copy)
++        return NULL;
++    memcpy(copy, text, length);
++    copy[length] = 0;
++    record->text_bytes += length + 1;
++    log->text_bytes += length + 1;
++    while (log->text_bytes > NET_TEXT_BYTES && log->count > 1 && record_at(log, 0) != record)
++        drop_oldest(log);
++    return copy;
++}
++
++static void replace_text(NetLog *log, NetRecord *record, char **field, const char *text, size_t length, size_t limit)
++{
++    if (*field) {
++        size_t old = strlen(*field) + 1;
++        record->text_bytes -= old;
++        log->text_bytes -= old;
++        free(*field);
++    }
++    *field = keep_text(log, record, text, length, limit);
++}
++
++static uint8_t type_of(const FetchSpec *spec)
++{
++    if (spec->net_type)
++        return spec->net_type;
++    switch (spec->owner) {
++    case OWNER_DOCUMENT:
++        return NET_TYPE_DOCUMENT;
++    case OWNER_FRAME_DOCUMENT:
++        return NET_TYPE_FRAME;
++    case OWNER_SHEET:
++    case OWNER_FRAME_SHEET:
++        return NET_TYPE_STYLE;
++    case OWNER_SCRIPT:
++    case OWNER_FRAME_SCRIPT:
++        return NET_TYPE_SCRIPT;
++    case OWNER_IMAGE:
++        return NET_TYPE_IMAGE;
++    case OWNER_NET:
++        return NET_TYPE_FETCH;
++    case OWNER_STREAM:
++        return NET_TYPE_FETCH;
++    case OWNER_BLOCKING:
++        return spec->destination == DESTINATION_SCRIPT ? NET_TYPE_MODULE : NET_TYPE_SYNC_XHR;
++    case OWNER_DOWNLOAD:
++        return NET_TYPE_DOWNLOAD;
++    default:
++        return NET_TYPE_OTHER;
++    }
++}
++
++void net_begin(Browser *browser, FetchSlot *slot, const FetchSpec *spec)
++{
++    BrowserTab *tab = browser_find_tab(browser, spec->tab);
++    if (!tab)
++        return;
++    NetLog *log = &tab->net;
++    uint8_t type = type_of(spec);
++    // A new page's document starts a new list, as the page's own view of its requests does.
++    if (type == NET_TYPE_DOCUMENT)
++        net_clear(tab);
++    if (!log->records) {
++        log->records = calloc(NET_RECORDS, sizeof *log->records);
++        if (!log->records)
++            return;
++    }
++    if (log->count == NET_RECORDS)
++        drop_oldest(log);
++    NetRecord *record = record_at(log, log->count);
++    memset(record, 0, sizeof *record);
++    log->count++;
++    record->id = ++log->next_id;
++    record->request = spec->index;
++    record->type = type;
++    record->wire = -1;
++    record->wall_ms = browser_wall(browser);
++    record->queued_ms = browser_now(browser);
++    const char *method = spec->method ? spec->method : spec->body ? "POST" : "GET";
++    record->method = keep_text(log, record, method, strlen(method), 32);
++    record->url = keep_text(log, record, spec->url, strlen(spec->url), 8192);
++    const char *initiator = spec->initiator;
++    if (!initiator) {
++        initiator = type == NET_TYPE_DOCUMENT ? "navigation"
++                    : type == NET_TYPE_STYLE || type == NET_TYPE_SCRIPT || type == NET_TYPE_IMAGE || type == NET_TYPE_FRAME
++                        ? "parser"
++                        : "";
++    }
++    record->initiator = keep_text(log, record, initiator, strlen(initiator), 2048);
++    slot->net_record = record->id;
++}
++
++void net_sent(Browser *browser, FetchSlot *slot, const char *method, const char *headers, size_t headers_length)
++{
++    NetLog *log = NULL;
++    NetRecord *record = record_of(browser, slot, &log);
++    if (!record)
++        return;
++    if (record->sent_ms == 0)
++        record->sent_ms = browser_now(browser);
++    else {
++        // A redirect hop: the URL and method it went to.
++        record->redirects++;
++        replace_text(log, record, &record->final_url, slot->url, strlen(slot->url), 8192);
++        replace_text(log, record, &record->method, method, strlen(method), 32);
++    }
++    replace_text(log, record, &record->request_headers, headers, headers_length, NET_HEADER_BYTES);
++    record->request_headers_length = record->request_headers ? strlen(record->request_headers) : 0;
++}
++
++void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length)
++{
++    NetLog *log = NULL;
++    NetRecord *record = record_of(browser, slot, &log);
++    if (!record)
++        return;
++    record->status = status;
++    record->head_ms = browser_now(browser);
++    replace_text(log, record, &record->response_headers, headers, headers_length, NET_HEADER_BYTES);
++    record->response_headers_length = record->response_headers ? strlen(record->response_headers) : 0;
++    size_t length = 0;
++    const char *type = fetch_header_value(headers, headers_length, "content-type", &length);
++    size_t mime_length = 0;
++    while (type && mime_length < length && type[mime_length] != ';' && type[mime_length] != ' ')
++        mime_length++;
++    replace_text(log, record, &record->mime, type ? type : "", type ? mime_length : 0, 200);
++    // The size on the wire is the platform's to know; an encoded answer's Content-Length says it.
++    size_t encoding_length = 0;
++    const char *encoding = fetch_header_value(headers, headers_length, "content-encoding", &encoding_length);
++    const char *content_length = fetch_header_value(headers, headers_length, "content-length", &length);
++    int identity = !encoding || (encoding_length == 8 && memcmp(encoding, "identity", 8) == 0);
++    record->wire = -1;
++    if (content_length && length < 20) {
++        char number[24];
++        memcpy(number, content_length, length);
++        number[length] = 0;
++        record->wire = strtoll(number, NULL, 10);
++        if (identity)
++            record->wire = -1;  // the received count is the same number
++    }
++}
++
++// Bodies are kept while someone looks: a network view built rows for this tab lately, or the
++// tab's network.bodies switch is on.
++static int capturing(Browser *browser, BrowserTab *tab)
++{
++    if (tab->net.view_ms && browser_now(browser) - tab->net.view_ms < NET_VIEW_MS)
++        return 1;
++    return config_switch(browser->config, CONFIG_NETWORK_BODIES, tab->id, NULL);
++}
++
++void net_body(Browser *browser, FetchSlot *slot, const uint8_t *bytes, size_t length)
++{
++    NetLog *log = NULL;
++    NetRecord *record = record_of(browser, slot, &log);
++    if (!record || length == 0)
++        return;
++    record->received += length;
++    BrowserTab *tab = browser_find_tab(browser, slot->tab);
++    if (!tab || !capturing(browser, tab) || record->body_length >= NET_BODY_PREVIEW)
++        return;
++    size_t room = NET_BODY_PREVIEW - record->body_length;
++    size_t take = length < room ? length : room;
++    if (take < length)
++        record->truncated = 1;
++    // The body store's own cap: the oldest records' bodies go first (the records stay).
++    for (uint32_t position = 0; log->body_bytes + take > NET_BODY_BYTES && position < log->count; position++) {
++        NetRecord *old = record_at(log, position);
++        if (old == record || !old->body)
++            continue;
++        log->body_bytes -= old->body_length;
++        free(old->body);
++        old->body = NULL;
++        old->body_length = 0;
++    }
++    if (log->body_bytes + take > NET_BODY_BYTES)
++        return;
++    uint8_t *grown = realloc(record->body, record->body_length + take);
++    if (!grown)
++        return;
++    memcpy(grown + record->body_length, bytes, take);
++    record->body = grown;
++    record->body_length += (uint32_t)take;
++    log->body_bytes += take;
++}
++
++void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error)
++{
++    NetLog *log = NULL;
++    NetRecord *record = record_of(browser, slot, &log);
++    slot->net_record = 0;
++    if (!record || record->done_ms)
++        return;
++    record->done_ms = browser_now(browser);
++    record->cancelled |= (uint8_t)(cancelled != 0);
++    if (error)
++        replace_text(log, record, &record->error, error, strlen(error), 1024);
++}
++
++void net_note_blocked(Browser *browser, BrowserTab *tab, uint32_t request)
++{
++    (void)browser;
++    NetLog *log = &tab->net;
++    // The newest record with that request id (ids are the page's, reused by a later page only
++    // after a navigation cleared the log).
++    for (uint32_t position = log->count; position > 0; position--) {
++        NetRecord *record = record_at(log, position - 1);
++        if (record->request == request && (record->type == NET_TYPE_FETCH || record->type == NET_TYPE_XHR || record->type == NET_TYPE_EVENTSOURCE)) {
++            record->blocked = 1;
++            return;
++        }
++    }
++}
++
++// ---- rows ----------------------------------------------------------------------------------------------
++
++static void format_size(char *text, size_t capacity, uint64_t bytes)
++{
++    if (bytes < 1024)
++        snprintf(text, capacity, "%llu B", (unsigned long long)bytes);
++    else if (bytes < 1024 * 1024)
++        snprintf(text, capacity, "%.1f KB", (double)bytes / 1024.0);
++    else
++        snprintf(text, capacity, "%.1f MB", (double)bytes / (1024.0 * 1024.0));
++}
++
++static int is_secret(const char *name, size_t length)
++{
++    static const char *const secrets[] = {"cookie", "set-cookie", "authorization", "proxy-authorization"};
++    for (size_t index = 0; index < sizeof secrets / sizeof secrets[0]; index++) {
++        size_t secret_length = strlen(secrets[index]);
++        if (length != secret_length)
++            continue;
++        size_t at = 0;
++        while (at < length && (name[at] | 0x20) == secrets[index][at])
++            at++;
++        if (at == length)
++            return 1;
++    }
++    return 0;
++}
++
++static const char *status_word(const NetRecord *record)
++{
++    if (record->blocked)
++        return "blocked (CORS)";
++    if (record->cancelled)
++        return "cancelled";
++    if (record->error)
++        return "failed";
++    if (record->done_ms == 0)
++        return record->head_ms ? "receiving" : "pending";
++    return NULL;
++}
++
++// One word of the filter: "type:script", "status:404", "status:4xx", "status:failed" (also
++// blocked, cancelled, pending), or text the URL must contain.
++static int matches_word(const NetRecord *record, const char *word, size_t length)
++{
++    if (length > 5 && memcmp(word, "type:", 5) == 0) {
++        const char *name = type_names[record->type];
++        return strlen(name) >= length - 5 && memcmp(name, word + 5, length - 5) == 0;
++    }
++    if (length > 7 && memcmp(word, "status:", 7) == 0) {
++        const char *want = word + 7;
++        size_t want_length = length - 7;
++        const char *state = status_word(record);
++        if (state && strlen(state) >= want_length && memcmp(state, want, want_length) == 0)
++            return 1;
++        char code[8];
++        snprintf(code, sizeof code, "%d", record->status);
++        if (want_length != 3 || record->status == 0)
++            return 0;
++        for (size_t at = 0; at < 3; at++) {
++            if (want[at] != 'x' && want[at] != code[at])
++                return 0;
++        }
++        return 1;
++    }
++    const char *url = record->final_url ? record->final_url : record->url ? record->url : "";
++    if (!url)
++        return 0;
++    size_t url_length = strlen(url);
++    for (size_t at = 0; at + length <= url_length; at++) {
++        if (memcmp(url + at, word, length) == 0)
++            return 1;
++    }
++    return 0;
++}
++
++static int matches(const NetRecord *record, const char *filter)
++{
++    const char *at = filter;
++    while (*at) {
++        while (*at == ' ')
++            at++;
++        size_t length = 0;
++        while (at[length] && at[length] != ' ')
++            length++;
++        if (length && !matches_word(record, at, length))
++            return 0;
++        at += length;
++    }
++    return 1;
++}
++
++// A header block as rows; the values that are credentials are a row of their own to open, so a
++// screenshot of the view shows that they are there but not what they are.
++static void header_rows(RowSink *sink, const char *headers, size_t length)
++{
++    size_t at = 0;
++    while (at < length) {
++        size_t end = at;
++        while (end < length && headers[end] != '\n')
++            end++;
++        size_t colon = at;
++        while (colon < end && headers[colon] != ':')
++            colon++;
++        if (colon < end) {
++            size_t value = colon + 1;
++            while (value < end && headers[value] == ' ')
++                value++;
++            size_t value_end = end;
++            if (value_end > value && headers[value_end - 1] == '\r')
++                value_end--;
++            if (is_secret(headers + at, colon - at)) {
++                // Keyed by its offset in the block: two Set-Cookie lines open one at a time.
++                int open = row_open_id(sink, ROW_TEXT, 0, (uint64_t)at, "", "(hidden: open to show)");
++                Row *row = row_last(sink);
++                if (row)
++                    row->name = row_format(sink, "%.*s", (int)(colon - at), headers + at);
++                if (open)
++                    row_leaf_named(sink, ROW_CODE, 0, "", "%.*s", (int)(value_end - value), headers + value);
++                row_close(sink);
++            } else {
++                row_leaf_named(sink, ROW_CODE, 0, "", "%.*s: %.*s", (int)(colon - at), headers + at, (int)(value_end - value), headers + value);
++            }
++        }
++        at = end + 1;
++    }
++}
++
++static void timing_value(char *text, size_t capacity, int64_t from, int64_t to)
++{
++    if (from && to && to >= from)
++        snprintf(text, capacity, "%lld ms", (long long)(to - from));
++    else
++        snprintf(text, capacity, "-");
++}
++
++// The waterfall: the record's span in the whole list's [start, end], 24 characters: '.' waiting
++// for the head, '=' receiving.
++static void waterfall(char *text, const NetRecord *record, int64_t start, int64_t end, int64_t now)
++{
++    enum { WIDTH = 24 };
++    double span = end > start ? (double)(end - start) : 1.0;
++    int64_t done = record->done_ms ? record->done_ms : now;
++    int64_t head = record->head_ms ? record->head_ms : done;
++    int begin = (int)((double)(record->queued_ms - start) / span * WIDTH);
++    int middle = (int)((double)(head - start) / span * WIDTH);
++    int finish = (int)((double)(done - start) / span * WIDTH);
++    for (int at = 0; at < WIDTH; at++)
++        text[at] = at < begin ? ' ' : at < middle ? '.' : at <= finish ? '=' : ' ';
++    if (begin >= WIDTH)
++        text[WIDTH - 1] = '=';
++    text[WIDTH] = 0;
++}
++
++void net_rows(RowSink *sink, const SourceContext *context)
++{
++    BrowserTab *tab = context->tab;
++    Browser *browser = context->browser;
++    NetLog *log = &tab->net;
++    log->view_ms = browser_now(browser);
++    const char *filter = context->filter && context->filter[0] ? context->filter : browser->net_filter;
++    int64_t now = browser_now(browser);
++    int64_t start = 0;
++    int64_t end = 0;
++    uint64_t received = 0;
++    uint32_t shown = 0;
++    for (uint32_t position = 0; position < log->count; position++) {
++        const NetRecord *record = record_at(log, position);
++        if (!matches(record, filter))
++            continue;
++        shown++;
++        received += record->received;
++        if (!start || record->queued_ms < start)
++            start = record->queued_ms;
++        int64_t done = record->done_ms ? record->done_ms : now;
++        if (done > end)
++            end = done;
++    }
++    char size[32];
++    format_size(size, sizeof size, received);
++    row_leaf(sink, ROW_TEXT, 0, "requests", "%u shown of %u%s, %s received, %lld ms", shown, log->count, filter[0] ? " (filtered)" : "", size,
++             (long long)(end > start ? end - start : 0));
++    if (filter[0])
++        row_leaf(sink, ROW_CODE, 0, "filter", "%s", filter);
++    if (log->dropped)
++        row_leaf(sink, ROW_NOTE, 0, "Older requests left the log: it keeps 512 and 2 MB of text a tab.", NULL);
++    row_leaf(sink, ROW_NOTE, 0,
++             capturing(browser, tab) ? "Bodies are kept while this view is open (64 KB each)." : "Bodies are not kept (network.bodies on keeps them).",
++             NULL);
++    for (uint32_t position = 0; position < log->count; position++) {
++        const NetRecord *record = record_at(log, position);
++        if (!matches(record, filter))
++            continue;
++        const char *url = record->final_url ? record->final_url : record->url ? record->url : "";
++        const char *state = status_word(record);
++        char status[32];
++        if (state)
++            snprintf(status, sizeof status, "%s", state);
++        else
++            snprintf(status, sizeof status, "%d", record->status);
++        char bar[32];
++        waterfall(bar, record, start, end, now);
++        format_size(size, sizeof size, record->received);
++        int64_t done = record->done_ms ? record->done_ms : now;
++        int failed = record->error || record->blocked || record->status >= 400;
++        int open = row_open_id(sink, failed ? ROW_GONE : ROW_TEXT, 0, record->id, "", "%s %s %s %lld ms |%s|", status, type_names[record->type], size,
++                               (long long)(done - record->queued_ms), bar);
++        Row *row = row_last(sink);
++        if (row)
++            row->name = row_format(sink, "%s %.200s", record->method ? record->method : "GET", url);
++        if (open) {
++            row_leaf(sink, ROW_CODE, 0, "url", "%s", record->url ? record->url : "");
++            if (record->final_url)
++                row_leaf(sink, ROW_CODE, 0, "final url", "%s (%u redirect%s)", record->final_url, record->redirects, record->redirects == 1 ? "" : "s");
++            row_leaf(sink, ROW_TEXT, 0, "type", "%s%s%s", type_names[record->type], record->mime && record->mime[0] ? ", " : "",
++                     record->mime ? record->mime : "");
++            row_leaf(sink, ROW_CODE, 0, "initiator", "%s", record->initiator && record->initiator[0] ? record->initiator : "(not known)");
++            if (record->error)
++                row_leaf(sink, ROW_GONE, 0, "error", "%s", record->error);
++            if (record->blocked)
++                row_leaf(sink, ROW_GONE, 0, "error", "the answer came; CORS kept it from the page (no Access-Control-Allow-Origin for it)");
++            if (record->cancelled)
++                row_leaf(sink, ROW_NOTE, 0, "Its owner stopped it (abort, close, the page or load went away).", NULL);
++            char wire[48] = "not known (decoded by the platform)";
++            if (record->wire >= 0)
++                format_size(wire, sizeof wire, (uint64_t)record->wire);
++            else if (record->done_ms && record->received)
++                snprintf(wire, sizeof wire, "%s", size);
++            row_leaf(sink, ROW_NUMBER, 0, "size", "%s received, %s on the wire", size, wire);
++            row_leaf(sink, ROW_TEXT, 0, "cache", "%s",
++                     record->status == 304 ? "revalidated: 304 Not Modified" : "none (the core keeps no HTTP cache; scripts' compiled code: about:scriptcache)");
++            if (row_open(sink, ROW_TEXT, ROW_OPEN_BY_DEFAULT, "timing", "%lld ms", (long long)(done - record->queued_ms))) {
++                char value[32];
++                timing_value(value, sizeof value, record->queued_ms, record->sent_ms);
++                row_leaf(sink, ROW_NUMBER, 0, "queued", "%s", value);
++                row_leaf(sink, ROW_NOTE, 0, "DNS, connect, TLS: the platform's, not reported to the core.", NULL);
++                timing_value(value, sizeof value, record->sent_ms, record->head_ms);
++                row_leaf(sink, ROW_NUMBER, 0, "sent to first byte", "%s", value);
++                timing_value(value, sizeof value, record->head_ms, record->done_ms);
++                row_leaf(sink, ROW_NUMBER, 0, "receiving", "%s", value);
++            }
++            row_close(sink);
++            if (row_open(sink, ROW_TEXT, 0, "request headers", "%zu bytes", record->request_headers_length)) {
++                header_rows(sink, record->request_headers ? record->request_headers : "", record->request_headers_length);
++            }
++            row_close(sink);
++            if (row_open(sink, ROW_TEXT, 0, "response headers", "%zu bytes", record->response_headers_length)) {
++                header_rows(sink, record->response_headers ? record->response_headers : "", record->response_headers_length);
++            }
++            row_close(sink);
++            if (record->body_length) {
++                if (row_open(sink, ROW_TEXT, 0, "body", "%u bytes kept%s", record->body_length, record->truncated ? " (cut)" : "")) {
++                    // Text as lines; anything else as hex, 16 bytes a row.
++                    int text = 1;
++                    for (uint32_t at = 0; at < record->body_length && text; at++) {
++                        uint8_t byte = record->body[at];
++                        text = byte >= 0x20 || byte == '\n' || byte == '\r' || byte == '\t';
++                    }
++                    uint32_t at = 0;
++                    for (uint32_t line = 0; at < record->body_length && line < 400; line++) {
++                        if (text) {
++                            uint32_t end = at;
++                            while (end < record->body_length && record->body[end] != '\n' && end - at < 200)
++                                end++;
++                            row_leaf_named(sink, ROW_CODE, 0, "", "%.*s", (int)(end - at), (const char *)record->body + at);
++                            at = end < record->body_length && record->body[end] == '\n' ? end + 1 : end;
++                        } else {
++                            char hex[64];
++                            size_t used = 0;
++                            for (uint32_t byte = at; byte < at + 16 && byte < record->body_length; byte++)
++                                used += (size_t)snprintf(hex + used, sizeof hex - used, "%02x ", record->body[byte]);
++                            row_leaf_named(sink, ROW_CODE, 0, "", "%08x  %s", at, hex);
++                            at += 16;
++                        }
++                    }
++                }
++                row_close(sink);
++            }
++        }
++        row_close(sink);
++    }
++}
++
++// ---- HAR 1.2 ---------------------------------------------------------------------------------------------
++
++typedef struct Text {
++    char *bytes;
++    size_t length;
++    size_t capacity;
++    int failed;
++} Text;
++
++static void text_add(Text *text, const char *bytes, size_t length)
++{
++    if (text->failed)
++        return;
++    if (text->length + length + 1 > text->capacity) {
++        size_t capacity = text->capacity ? text->capacity * 2 : 65536;
++        while (capacity < text->length + length + 1)
++            capacity *= 2;
++        char *grown = realloc(text->bytes, capacity);
++        if (!grown) {
++            text->failed = 1;
++            return;
++        }
++        text->bytes = grown;
++        text->capacity = capacity;
++    }
++    memcpy(text->bytes + text->length, bytes, length);
++    text->length += length;
++    text->bytes[text->length] = 0;
++}
++
++// A string literal, its length from sizeof: counted by hand once, wrong once.
++#define text_literal(text, literal) text_add((text), (literal), sizeof(literal) - 1)
++
++static void text_format(Text *text, const char *format, ...) __attribute__((format(printf, 2, 3)));
++static void text_format(Text *text, const char *format, ...)
++{
++    char line[512];
++    va_list arguments;
++    va_start(arguments, format);
++    int written = vsnprintf(line, sizeof line, format, arguments);
++    va_end(arguments);
++    if (written > 0)
++        text_add(text, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1);
++}
++
++// A JSON string: quotes, backslashes and control characters escaped; UTF-8 passes through.
++static void text_string(Text *text, const char *bytes, size_t length)
++{
++    text_literal(text, "\"");
++    size_t run = 0;
++    for (size_t at = 0; at < length; at++) {
++        unsigned char character = (unsigned char)bytes[at];
++        if (character >= 0x20 && character != '"' && character != '\\')
++            continue;
++        text_add(text, bytes + run, at - run);
++        char escape[8];
++        if (character == '"' || character == '\\')
++            snprintf(escape, sizeof escape, "\\%c", character);
++        else if (character == '\n')
++            snprintf(escape, sizeof escape, "\\n");
++        else
++            snprintf(escape, sizeof escape, "\\u%04x", character);
++        text_add(text, escape, strlen(escape));
++        run = at + 1;
++    }
++    text_add(text, bytes + run, length - run);
++    text_literal(text, "\"");
++}
++
++static void har_headers(Text *text, const char *headers, size_t length, int redact)
++{
++    text_literal(text, "[");
++    int first = 1;
++    size_t at = 0;
++    while (at < length) {
++        size_t end = at;
++        while (end < length && headers[end] != '\n')
++            end++;
++        size_t colon = at;
++        while (colon < end && headers[colon] != ':')
++            colon++;
++        if (colon < end) {
++            size_t value = colon + 1;
++            while (value < end && headers[value] == ' ')
++                value++;
++            size_t value_end = end;
++            if (value_end > value && headers[value_end - 1] == '\r')
++                value_end--;
++            if (first)
++                text_literal(text, "{\"name\":");
++            else
++                text_literal(text, ",{\"name\":");
++            text_string(text, headers + at, colon - at);
++            text_literal(text, ",\"value\":");
++            if (redact && is_secret(headers + at, colon - at))
++                text_string(text, "(redacted)", 10);
++            else
++                text_string(text, headers + value, value_end - value);
++            text_literal(text, "}");
++            first = 0;
++        }
++        at = end + 1;
++    }
++    text_literal(text, "]");
++}
++
++static void iso_time(char *text, size_t capacity, int64_t wall_ms)
++{
++    time_t seconds = (time_t)(wall_ms / 1000);
++    struct tm parts;
++#ifdef _WIN32
++    gmtime_s(&parts, &seconds);
++#else
++    gmtime_r(&seconds, &parts);
++#endif
++    snprintf(text, capacity, "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", parts.tm_year + 1900, parts.tm_mon + 1, parts.tm_mday, parts.tm_hour, parts.tm_min,
++             parts.tm_sec, (int)(wall_ms % 1000));
++}
++
++static void base64(Text *text, const uint8_t *bytes, size_t length)
++{
++    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++    char group[4];
++    for (size_t at = 0; at < length; at += 3) {
++        uint32_t value = (uint32_t)bytes[at] << 16;
++        if (at + 1 < length)
++            value |= (uint32_t)bytes[at + 1] << 8;
++        if (at + 2 < length)
++            value |= bytes[at + 2];
++        group[0] = alphabet[(value >> 18) & 63];
++        group[1] = alphabet[(value >> 12) & 63];
++        group[2] = at + 1 < length ? alphabet[(value >> 6) & 63] : '=';
++        group[3] = at + 2 < length ? alphabet[value & 63] : '=';
++        text_add(text, group, 4);
++    }
++}
++
++char *net_har(Browser *browser, BrowserTab *tab, int redact, size_t *length)
++{
++    Text text = {0};
++    NetLog *log = &tab->net;
++    text_literal(&text, "{\"log\":{\"version\":\"1.2\",\"creator\":{\"name\":\"browser\",\"version\":");
++    text_string(&text, browser->build_label, strlen(browser->build_label));
++    text_literal(&text, "},\"entries\":[");
++    int64_t now = browser_now(browser);
++    for (uint32_t position = 0; position < log->count; position++) {
++        const NetRecord *record = record_at(log, position);
++        char started[40];
++        iso_time(started, sizeof started, record->wall_ms);
++        int64_t done = record->done_ms ? record->done_ms : now;
++        text_format(&text, "%s{\"startedDateTime\":\"%s\",\"time\":%lld,\"request\":{\"method\":", position ? "," : "", started,
++                    (long long)(done - record->queued_ms));
++        text_string(&text, record->method ? record->method : "GET", strlen(record->method ? record->method : "GET"));
++        text_literal(&text, ",\"url\":");
++        const char *url = record->final_url ? record->final_url : record->url ? record->url : "";
++        text_string(&text, url, strlen(url));
++        text_literal(&text, ",\"httpVersion\":\"HTTP/1.1\",\"cookies\":[],\"headers\":");
++        har_headers(&text, record->request_headers ? record->request_headers : "", record->request_headers_length, redact);
++        text_format(&text, ",\"queryString\":[],\"headersSize\":-1,\"bodySize\":-1},\"response\":{\"status\":%d,\"statusText\":\"\",", record->status);
++        text_literal(&text, "\"httpVersion\":\"HTTP/1.1\",\"cookies\":[],\"headers\":");
++        har_headers(&text, record->response_headers ? record->response_headers : "", record->response_headers_length, redact);
++        text_format(&text, ",\"content\":{\"size\":%llu,\"mimeType\":", (unsigned long long)record->received);
++        text_string(&text, record->mime ? record->mime : "", record->mime ? strlen(record->mime) : 0);
++        if (record->body_length) {
++            text_literal(&text, ",\"encoding\":\"base64\",\"text\":\"");
++            base64(&text, record->body, record->body_length);
++            text_literal(&text, "\"");
++            if (record->body_length < record->received)
++                text_literal(&text, ",\"comment\":\"the first 64 KB only\"");
++        }
++        text_literal(&text, "},\"redirectURL\":\"\",\"headersSize\":-1,");
++        text_format(&text, "\"bodySize\":%lld},\"cache\":{},", (long long)(record->wire >= 0 ? record->wire : -1));
++        // The phases the core sees. HAR wants blocked/dns/connect/ssl as -1 when not known.
++        int64_t send = record->sent_ms ? record->sent_ms - record->queued_ms : 0;
++        int64_t wait = record->head_ms && record->sent_ms ? record->head_ms - record->sent_ms : -1;
++        int64_t receive = record->done_ms && record->head_ms ? record->done_ms - record->head_ms : -1;
++        text_format(&text, "\"timings\":{\"blocked\":-1,\"dns\":-1,\"connect\":-1,\"ssl\":-1,\"send\":%lld,\"wait\":%lld,\"receive\":%lld},",
++                    (long long)send, (long long)wait, (long long)receive);
++        text_format(&text, "\"_resourceType\":\"%s\",\"_initiator\":", type_names[record->type]);
++        text_string(&text, record->initiator ? record->initiator : "", record->initiator ? strlen(record->initiator) : 0);
++        if (record->error || record->blocked || record->cancelled) {
++            const char *error = record->error ? record->error : record->blocked ? "blocked by CORS" : "cancelled";
++            text_literal(&text, ",\"_error\":");
++            text_string(&text, error, strlen(error));
++        }
++        text_literal(&text, "}");
++    }
++    text_literal(&text, "]}}\n");
++    if (text.failed) {
++        free(text.bytes);
++        return NULL;
++    }
++    *length = text.length;
++    return text.bytes;
++}
+diff --git a/src/c/sources.c b/src/c/sources.c
+index f0510d6..d24ab0d 100644
+--- a/src/c/sources.c
++++ b/src/c/sources.c
+@@ -1741,6 +1741,7 @@ const Source source_table[] = {
+     {"tab.displaylist", SOURCE_TAB_PAGE, "What exactly is drawn, in paint order: kind, rect, clip, colour?", source_displaylist},
+     {"tab.media", SOURCE_TAB_PAGE, "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?", source_media},
+     {"tab.timing", SOURCE_TAB_PAGE, "Where did the page's load time go, and what has the engine counted so far?", source_timing},
++    {"tab.network", SOURCE_TAB, "Which requests did this page make: what, from whom, how big, how long, and what went wrong?", net_rows},
+     {"tab.log", SOURCE_BROWSER, "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?", source_log},
+     {"config", SOURCE_BROWSER, "Which settings are in effect for this tab's site, where does each come from?", source_config},
+     {"browser.tabs", SOURCE_BROWSER, "Which tabs are open, what each shows, which is active?", source_tabs},
+diff --git a/src/js/net.js b/src/js/net.js
+index fec68d4..c9e7e10 100644
+--- a/src/js/net.js
++++ b/src/js/net.js
+@@ -819,6 +819,7 @@
+                                 if (!whole)
+                                     native.netCancel(id);
+                                 settled = true;
++                                native.netNote(id);
+                                 reject(typeError('Failed to fetch: blocked by CORS (no Access-Control-Allow-Origin for ' + pageOrigin + ')'));
+                                 return;
+                             } else {
+@@ -1035,6 +1036,7 @@
+             if (state.generation !== generation) return;
+             var headers = error ? null : parseHeaderLines(headerText);
+             if (error || !readable(headers, pageOrigin, url || state.url, credentials && !sameOrigin)) {
++                if (!error) native.netNote(state.id);  // the answer came; CORS kept it (#112's log says so)
+                 fail('error');
+                 return;
+             }
+@@ -1063,7 +1065,8 @@
+             finish(null, answer[0], answer[1], answer[2], answer[3]);
+             return;
+         }
+-        state.id = send(state.method, state.url, state.headers, payload, credentials, finish);
++        // Flag 8: an XMLHttpRequest, for the network log (#112).
++        state.id = send(state.method, state.url, state.headers, payload, (credentials ? 1 : 0) | 8, finish);
+     };
+     XMLHttpRequest.prototype.abort = function () {
+         var state = this._state;
+@@ -1257,7 +1260,7 @@
+             }
+             text = text.slice(start);
+         }
+-        var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2);
++        var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2 | 16);
+         source._request = id;
+         streamedRequests.set(id, {
+             // last: the whole answer came at once (netDone); a failure then cancels nothing.
+@@ -1267,6 +1270,7 @@
+                     var response = parseHeaderLines(headerText);
+                     var type = (response.get('content-type') || '').split(';')[0].trim().toLowerCase();
+                     if (status !== 200 || type !== 'text/event-stream' || !readable(response, pageOrigin, url || source.url, credentials)) {
++                        if (status === 200 && type === 'text/event-stream') native.netNote(id);
+                         if (last) source._request = 0;
+                         eventSourceFail(source);
+                         return;
+diff --git a/tests/build-site-probe.sh b/tests/build-site-probe.sh
+index 644c037..76c54ef 100755
+--- a/tests/build-site-probe.sh
++++ b/tests/build-site-probe.sh
+@@ -18,7 +18,7 @@ for name in quickjs libregexp libunicode dtoa; do
+ done
+ CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c"
+ JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c $C/media.c $C/media_mp4.c $C/media_webm.c $C/media_player.c $C/media_fake.c"
+-BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
++BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/netlog.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
+ timeout 600 $CC $OPT $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/src/host" \
+     "$ROOT/tests/site_probe.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE \
+     "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/site_probe"
+diff --git a/tests/measure/load_bench.sh b/tests/measure/load_bench.sh
+index dc48286..f5bca7b 100755
+--- a/tests/measure/load_bench.sh
++++ b/tests/measure/load_bench.sh
+@@ -39,8 +39,8 @@ A_NAMES="$COMMON jni_bridge"
+ # js_worker (#83), browser_about (#84) and browser_commands (#85) exist from those items on; a
+ # base before them has none to build.
+ # browser_download/download (#134) and sources/table/panels (#104) likewise.
+-for name in $A_NAMES js_worker browser_about browser_commands browser_download download sources table panels chrome chrome_phone config config_shipped media media_mp4 media_webm media_player media_fake; do
+-    case $name in js_worker|browser_about|browser_commands|browser_download|download|sources|table|panels|chrome|chrome_phone|config|config_shipped|media*) [ -f "$B/m18/src/c/$name.c" ] || continue ;; esac
++for name in $A_NAMES js_worker browser_about browser_commands browser_download download sources table panels netlog chrome chrome_phone config config_shipped media media_mp4 media_webm media_player media_fake; do
++    case $name in js_worker|browser_about|browser_commands|browser_download|download|sources|table|panels|netlog|chrome|chrome_phone|config|config_shipped|media*) [ -f "$B/m18/src/c/$name.c" ] || continue ;; esac
+     A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"
+ done
+ timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$B/m18/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+@@ -59,7 +59,7 @@ fi
+ # B: this tree.
+ mkdir -p "$B/b"
+ B_SOURCES=""
+-for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome chrome_phone browser_download download config config_shipped url session page_store file_io text_decode; do
++for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels netlog chrome chrome_phone browser_download download config config_shipped url session page_store file_io text_decode; do
+     B_SOURCES="$B_SOURCES $ROOT/src/c/$name.c"
+ done
+ timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+diff --git a/tests/measure/ua-compare.sh b/tests/measure/ua-compare.sh
+index 4c528fc..869fc37 100755
+--- a/tests/measure/ua-compare.sh
++++ b/tests/measure/ua-compare.sh
+@@ -31,7 +31,7 @@ C=$ROOT/src/c
+ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+ CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c"
+ JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c $C/media.c $C/media_mp4.c $C/media_webm.c $C/media_player.c $C/media_fake.c"
+-BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/chrome.c $C/chrome_phone.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
++BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/netlog.c $C/chrome.c $C/chrome_phone.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
+ timeout 900 cc -O1 -g -shared -fPIC $DEFINES -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+     "$C/jni_bridge.c" "$C/jni_browser.c" $BROWSER $JS $CORE "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" \
+     -lm -lpthread -o "$BUILD/libbrowser.so"
+diff --git a/tests/run.sh b/tests/run.sh
+index 612e536..9642e20 100755
+--- a/tests/run.sh
++++ b/tests/run.sh
+@@ -34,7 +34,7 @@ for suite in $JS_SUITES; do
+         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
+ done
+ # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
+-BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/sources.c $ROOT/src/c/table.c $ROOT/src/c/panels.c $ROOT/src/c/chrome.c $ROOT/src/c/chrome_phone.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
++BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/sources.c $ROOT/src/c/table.c $ROOT/src/c/panels.c $ROOT/src/c/netlog.c $ROOT/src/c/chrome.c $ROOT/src/c/chrome_phone.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
+     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
+ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
+     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
+@@ -47,6 +47,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"
+ # Panels (#104): sources' rows, the table's window, the panel tree from config, panels end to end.
+ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+     "$ROOT/tests/test_panels.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_panels"
++# The network log (#112): every kind of request from a page served in-process, the view, HAR.
++timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
++    "$ROOT/tests/test_network.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_network"
+ # The desktop chrome (#105): editors, the URL field's Enter, the list and hits chrome_build makes.
+ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+     "$ROOT/tests/test_chrome.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_chrome"
+@@ -180,6 +183,8 @@ timeout 300 "$BUILD/test_media_element" "$FIXTURES" "$ROOT/src/js/prelude.js" ||
+ echo "== suite about"
+ timeout 300 "$BUILD/test_about" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
+ timeout 300 "$BUILD/test_panels" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
++echo "== suite network"
++timeout 300 "$BUILD/test_network" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
+ echo "== suite chrome"
+ timeout 120 "$BUILD/test_chrome" || failed_suites=$((failed_suites + 1))
+ 
+diff --git a/tests/suite.sh b/tests/suite.sh
+index fd16c1c..bf9be78 100755
+--- a/tests/suite.sh
++++ b/tests/suite.sh
+@@ -14,7 +14,7 @@ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+ C=$ROOT/src/c
+ CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c $C/text_select.c"
+ JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c $C/media.c $C/media_mp4.c $C/media_webm.c $C/media_player.c $C/media_fake.c"
+-BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
++BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/browser_about.c $C/browser_commands.c $C/sources.c $C/table.c $C/panels.c $C/netlog.c $C/browser_download.c $C/download.c $C/config.c $C/config_shipped.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
+ failed=0
+ for suite in "$@"; do
+     case $suite in
+diff --git a/tests/test_network.c b/tests/test_network.c
+new file mode 100644
+index 0000000..f68cd69
+--- /dev/null
++++ b/tests/test_network.c
+@@ -0,0 +1,509 @@
++// The network log (#112): a page served from a server in this process makes every kind of request
++// (document, style, script, image, fetch, XHR, EventSource, a redirect, a 304, a CORS refusal, an
++// abort, a worker's fetch, a media element's file) and each is checked field by field in the tab's
++// NetLog; then the view's rows (credentials hidden), the filter, the body capture rule, the HAR
++// file (redacted unless asked), the caps, and clearing on navigation.
++#include <arpa/inet.h>
++#include <netinet/in.h>
++#include <pthread.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <strings.h>
++#include <sys/socket.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "browser.h"
++#include "browser_internal.h"
++#include "check.h"
++#include "host_platform.h"
++#include "panels.h"
++
++static char *prelude;
++static size_t prelude_length;
++static BrowserModule modules[BROWSER_PRELUDE_MODULE_COUNT];
++static uint32_t module_count;
++static const char *fixtures;
++static int port;
++static int listener;
++
++static char *read_file(const char *path, size_t *length)
++{
++    FILE *file = fopen(path, "rb");
++    if (!file)
++        return NULL;
++    fseek(file, 0, SEEK_END);
++    long size = ftell(file);
++    fseek(file, 0, SEEK_SET);
++    char *bytes = malloc((size_t)size + 1);
++    if (bytes && fread(bytes, 1, (size_t)size, file) != (size_t)size) {
++        free(bytes);
++        bytes = NULL;
++    }
++    fclose(file);
++    if (bytes) {
++        bytes[size] = 0;
++        *length = (size_t)size;
++    }
++    return bytes;
++}
++
++// ---- the server ------------------------------------------------------------------------------------
++
++static void respond(int connection, int status, const char *extra_headers, const char *body, size_t body_length)
++{
++    char head[2048];
++    int length = snprintf(head, sizeof head, "HTTP/1.1 %d X\r\nContent-Length: %zu\r\nConnection: close\r\n%s\r\n", status, body_length,
++                          extra_headers ? extra_headers : "");
++    send(connection, head, (size_t)length, MSG_NOSIGNAL);
++    if (body_length)
++        send(connection, body, body_length, MSG_NOSIGNAL);
++}
++
++#define PAGE                                                                                                                                  \
++    "<!doctype html><title>net</title><link rel=stylesheet href=/style.css><script src=/app.js></script>"                                     \
++    "<img src=/pic.gif><video src=/clip.mp4 muted></video><script>"                                                                           \
++    "window.done = 0; function mark() { window.done++; }"                                                                                     \
++    "fetch('/data.json').then(function (r) { return r.text(); }).then(mark, mark);"                                                           \
++    "var x = new XMLHttpRequest(); x.open('GET', '/xhr'); x.onloadend = mark; x.send();"                                                       \
++    "fetch('/redirect').then(mark, mark);"                                                                                                    \
++    "fetch('/etag', {headers: {'If-None-Match': '\"v1\"'}}).then(mark, mark);"                                                                \
++    "fetch('http://localhost:%d/cors').then(mark, mark);"                                                                                     \
++    "var controller = new AbortController(); fetch('/slow', {signal: controller.signal}).then(mark, mark); controller.abort();"               \
++    "var source = new EventSource('/events'); source.onmessage = function () { source.close(); mark(); };"                                     \
++    "new Worker('/worker.js').onmessage = mark;"                                                                                              \
++    "</script>"
++
++static void *serve_connection(void *argument)
++{
++    int connection = (int)(intptr_t)argument;
++    char request[16384];
++    size_t used = 0;
++    while (used + 1 < sizeof request) {
++        ssize_t count = recv(connection, request + used, sizeof request - 1 - used, 0);
++        if (count <= 0)
++            break;
++        used += (size_t)count;
++        request[used] = 0;
++        if (strstr(request, "\r\n\r\n"))
++            break;
++    }
++    request[used] = 0;
++    char target[4096] = {0};
++    sscanf(request, "%*15s %4095s", target);
++    char path[4096];
++    snprintf(path, sizeof path, "%.*s", (int)strcspn(target, "?"), target);
++    char page[8192];
++    if (strcmp(path, "/page") == 0) {
++        snprintf(page, sizeof page, PAGE, port);
++        respond(connection, 200, "Content-Type: text/html; charset=utf-8\r\nSet-Cookie: session=SECRET-COOKIE-VALUE; Path=/\r\n", page, strlen(page));
++    } else if (strcmp(path, "/second") == 0) {
++        respond(connection, 200, "Content-Type: text/html\r\n", "<title>second</title><p>another page", 36);
++    } else if (strcmp(path, "/many") == 0) {
++        const char *script = "<title>many</title><script>window.left = 600; for (var i = 0; i < 600; i++)"
++                             " fetch('/data.json?' + i).then(function () { window.left--; }, function () { window.left--; });</script>";
++        respond(connection, 200, "Content-Type: text/html\r\n", script, strlen(script));
++    } else if (strcmp(path, "/style.css") == 0) {
++        respond(connection, 200, "Content-Type: text/css\r\n", "p { color: red }", 16);
++    } else if (strcmp(path, "/app.js") == 0) {
++        respond(connection, 200, "Content-Type: text/javascript\r\n", "window.app = 1;", 15);
++    } else if (strcmp(path, "/pic.gif") == 0) {
++        size_t length = 0;
++        char file[1200];
++        snprintf(file, sizeof file, "%s/images/quad.gif", fixtures);
++        char *bytes = read_file(file, &length);
++        respond(connection, 200, "Content-Type: image/gif\r\n", bytes ? bytes : "", bytes ? length : 0);
++        free(bytes);
++    } else if (strcmp(path, "/clip.mp4") == 0) {
++        size_t length = 0;
++        char file[1200];
++        snprintf(file, sizeof file, "%s/media/h264-aac-faststart.mp4", fixtures);
++        char *bytes = read_file(file, &length);
++        respond(connection, 200, "Content-Type: video/mp4\r\n", bytes ? bytes : "", bytes ? length : 0);
++        free(bytes);
++    } else if (strcmp(path, "/data.json") == 0) {
++        respond(connection, 200, "Content-Type: application/json\r\n", "{\"answer\": 42}", 14);
++    } else if (strcmp(path, "/xhr") == 0) {
++        respond(connection, 200, "Content-Type: text/plain\r\n", "xhr body", 8);
++    } else if (strcmp(path, "/redirect") == 0) {
++        respond(connection, 302, "Location: /final\r\n", "", 0);
++    } else if (strcmp(path, "/final") == 0) {
++        respond(connection, 200, "Content-Type: text/plain\r\n", "arrived", 7);
++    } else if (strcmp(path, "/etag") == 0) {
++        respond(connection, 304, "ETag: \"v1\"\r\n", "", 0);
++    } else if (strcmp(path, "/cors") == 0) {
++        respond(connection, 200, "Content-Type: text/plain\r\n", "not for you", 11);
++    } else if (strcmp(path, "/slow") == 0) {
++        struct timespec wait = {0, 300000000};
++        nanosleep(&wait, NULL);
++        respond(connection, 200, "Content-Type: text/plain\r\n", "late", 4);
++    } else if (strcmp(path, "/events") == 0) {
++        respond(connection, 200, "Content-Type: text/event-stream\r\n", "data: hello\n\n", 13);
++    } else if (strcmp(path, "/worker.js") == 0) {
++        const char *script = "fetch('/from-worker').then(function () { postMessage('ok'); }, function () { postMessage('no'); });";
++        respond(connection, 200, "Content-Type: text/javascript\r\n", script, strlen(script));
++    } else if (strcmp(path, "/from-worker") == 0) {
++        respond(connection, 200, "Content-Type: text/plain\r\n", "worker data", 11);
++    } else {
++        respond(connection, 404, "Content-Type: text/html\r\n", "", 0);
++    }
++    close(connection);
++    return NULL;
++}
++
++static void *serve(void *argument)
++{
++    (void)argument;
++    for (;;) {
++        int connection = accept(listener, NULL, NULL);
++        if (connection < 0)
++            return NULL;
++        pthread_t thread;
++        pthread_attr_t attributes;
++        pthread_attr_init(&attributes);
++        pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
++        pthread_create(&thread, &attributes, serve_connection, (void *)(intptr_t)connection);
++        pthread_attr_destroy(&attributes);
++    }
++}
++
++static int server_start(void)
++{
++    listener = socket(AF_INET, SOCK_STREAM, 0);
++    int reuse = 1;
++    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse);
++    struct sockaddr_in address;
++    memset(&address, 0, sizeof address);
++    address.sin_family = AF_INET;
++    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    if (bind(listener, (struct sockaddr *)&address, sizeof address) != 0 || listen(listener, 128) != 0)
++        return -1;
++    socklen_t length = sizeof address;
++    getsockname(listener, (struct sockaddr *)&address, &length);
++    port = ntohs(address.sin_port);
++    pthread_t thread;
++    pthread_create(&thread, NULL, serve, NULL);
++    pthread_detach(thread);
++    return 0;
++}
++
++// ---- the browser -----------------------------------------------------------------------------------
++
++static Browser *start(HostPlatform *host, const char *files_directory)
++{
++    host_platform_init(host, 0);
++    host->panels_enabled = 1;
++    BrowserConfig config;
++    memset(&config, 0, sizeof config);
++    config.platform = host_platform_interface(host);
++    config.files_directory = files_directory;
++    config.engine_id = "test-network";
++    config.user_agent = "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36";
++    config.accept_language = "en-US,en;q=0.9";
++    config.prelude = prelude;
++    config.prelude_length = prelude_length;
++    config.modules = modules;
++    config.module_count = module_count;
++    config.open_tab = 1;
++    config.viewport_width = 412;
++    config.viewport_height = 780;
++    config.device_pixel_ratio = 1;
++    Browser *browser = browser_create(&config);
++    host->browser = browser;
++    return browser;
++}
++
++static int threads_done(HostPlatform *host, void *opaque)
++{
++    (void)opaque;
++    pthread_mutex_lock(&host->lock);
++    int running = host->threads_running;
++    pthread_mutex_unlock(&host->lock);
++    return running == 0;
++}
++
++static void stop(HostPlatform *host)
++{
++    host_run_until(host, threads_done, NULL, 15000);
++    browser_destroy(host->browser);
++    host_platform_destroy(host);
++}
++
++static void command(HostPlatform *host, const char *name, const char *argument)
++{
++    browser_post_command(host->browser, name, argument, strlen(argument));
++    host_run_for(host, 100);
++}
++
++static void go(HostPlatform *host, const char *path)
++{
++    char url[256];
++    snprintf(url, sizeof url, "http://127.0.0.1:%d%s", port, path);
++    browser_post_command(host->browser, "navigate", url, strlen(url));
++    host_run_until_loaded(host, 10000);
++}
++
++static NetLog *log_of(Browser *browser)
++{
++    BrowserTab *tab = browser_active(browser);
++    return tab ? &tab->net : NULL;
++}
++
++// The newest record whose URL ends with suffix.
++static const NetRecord *record_ending(NetLog *log, const char *suffix)
++{
++    for (uint32_t position = log ? log->count : 0; position > 0; position--) {
++        const NetRecord *record = &log->records[(log->first + position - 1) % NET_RECORDS];
++        size_t length = record->url ? strlen(record->url) : 0;
++        size_t suffix_length = strlen(suffix);
++        if (length >= suffix_length && strcmp(record->url + length - suffix_length, suffix) == 0)
++            return record;
++    }
++    return NULL;
++}
++
++static int all_ended(HostPlatform *host, void *opaque)
++{
++    (void)opaque;
++    NetLog *log = log_of(host->browser);
++    uint32_t ended = 0;
++    for (uint32_t position = 0; log && position < log->count; position++)
++        ended += log->records[(log->first + position) % NET_RECORDS].done_ms != 0;
++    return log && log->count >= 13 && ended == log->count;
++}
++
++static void rows_of(Browser *browser, Arena *arena, RowSink *sink)
++{
++    arena_reset(arena);
++    panels_rows(browser, source_find("tab.network", 11), browser_active_tab(browser), NODE_NONE, "", NULL, arena, 0, 50000, sink);
++}
++
++static int rows_contain(const RowSink *sink, const char *text)
++{
++    for (uint32_t index = 0; index < sink->count; index++) {
++        if (strstr(sink->rows[index].name, text) || strstr(sink->rows[index].value, text))
++            return 1;
++    }
++    return 0;
++}
++
++static void network_cases(void)
++{
++    char directory[] = "/tmp/test-network-XXXXXX";
++    if (!mkdtemp(directory)) {
++        check(0, "network_directory", NULL);
++        return;
++    }
++    HostPlatform host;
++    Browser *browser = start(&host, directory);
++    go(&host, "/page");
++    host_run_until(&host, all_ended, NULL, 10000);
++    host_run_for(&host, 500);
++    NetLog *log = log_of(browser);
++    char detail[1024];
++    snprintf(detail, sizeof detail, "%u records", log ? log->count : 0);
++    check(log && log->count >= 13, "every_request_recorded", detail);
++
++    struct {
++        const char *suffix;
++        uint8_t type;
++        const char *name;
++    } kinds[] = {
++        {"/page", NET_TYPE_DOCUMENT, "type_document"}, {"/style.css", NET_TYPE_STYLE, "type_style"},   {"/app.js", NET_TYPE_SCRIPT, "type_script"},
++        {"/pic.gif", NET_TYPE_IMAGE, "type_image"},    {"/data.json", NET_TYPE_FETCH, "type_fetch"},   {"/xhr", NET_TYPE_XHR, "type_xhr"},
++        {"/events", NET_TYPE_EVENTSOURCE, "type_eventsource"}, {"/clip.mp4", NET_TYPE_MEDIA, "type_media"},
++        {"/from-worker", NET_TYPE_WORKER, "type_worker"},
++    };
++    for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
++        const NetRecord *record = record_ending(log, kinds[index].suffix);
++        snprintf(detail, sizeof detail, "%s: %s type %d", kinds[index].suffix, record ? "found" : "missing", record ? record->type : -1);
++        check(record && record->type == kinds[index].type, kinds[index].name, detail);
++    }
++    const NetRecord *page = record_ending(log, "/page");
++    snprintf(detail, sizeof detail, "status %d mime %s initiator %s queued %lld sent %lld head %lld done %lld received %llu", page ? page->status : -1,
++             page && page->mime ? page->mime : "-", page && page->initiator ? page->initiator : "-", page ? (long long)page->queued_ms : 0,
++             page ? (long long)page->sent_ms : 0, page ? (long long)page->head_ms : 0, page ? (long long)page->done_ms : 0,
++             page ? (unsigned long long)page->received : 0);
++    check(page && page->status == 200 && page->mime && strcmp(page->mime, "text/html") == 0 && page->queued_ms <= page->sent_ms &&
++              page->sent_ms <= page->head_ms && page->head_ms <= page->done_ms && page->received > 100,
++          "document_fields", detail);
++    check(page && page->request_headers && strstr(page->request_headers, "User-Agent:") && page->response_headers &&
++              strstr(page->response_headers, "SECRET-COOKIE-VALUE"),
++          "headers_kept", NULL);
++    const NetRecord *data = record_ending(log, "/data.json");
++    snprintf(detail, sizeof detail, "initiator '%s'", data && data->initiator ? data->initiator : "-");
++    check(data && data->initiator && strstr(data->initiator, "/page"), "fetch_initiator_is_the_page_script", detail);
++    check(data && data->request_headers && strstr(data->request_headers, "SECRET-COOKIE-VALUE"), "cookie_sent_and_kept", NULL);
++    const NetRecord *redirect = record_ending(log, "/redirect");
++    snprintf(detail, sizeof detail, "status %d redirects %u final %s", redirect ? redirect->status : -1, redirect ? redirect->redirects : 0,
++             redirect && redirect->final_url ? redirect->final_url : "-");
++    check(redirect && redirect->status == 200 && redirect->redirects == 1 && redirect->final_url && strstr(redirect->final_url, "/final"),
++          "redirect_folded_in", detail);
++    const NetRecord *etag = record_ending(log, "/etag");
++    check(etag && etag->status == 304, "not_modified_recorded", NULL);
++    const NetRecord *cors = record_ending(log, "/cors");
++    snprintf(detail, sizeof detail, "status %d blocked %u", cors ? cors->status : -1, cors ? cors->blocked : 0);
++    check(cors && cors->status == 200 && cors->blocked, "cors_refusal_noted", detail);
++    const NetRecord *slow = record_ending(log, "/slow");
++    snprintf(detail, sizeof detail, "cancelled %u done %lld error %s", slow ? slow->cancelled : 0, slow ? (long long)slow->done_ms : 0,
++             slow && slow->error ? slow->error : "-");
++    check(slow && slow->cancelled && slow->done_ms, "abort_recorded", detail);
++
++    // Bodies: none kept while no view looked; a view's rows start the capture for what follows.
++    check(data && data->body_length == 0, "bodies_not_kept_without_a_view", NULL);
++    Arena *arena = arena_create(1 << 20);
++    RowSink sink;
++    rows_of(browser, arena, &sink);
++    check(rows_contain(&sink, "GET http://127.0.0.1") && rows_contain(&sink, "/style.css"), "rows_list_requests", NULL);
++    check(rows_contain(&sink, "(hidden: open to show)"), "cookie_row_marked_hidden", NULL);
++    const char *line = "fetch('/data.json?captured')";
++    browser_post_console_line(browser, line, strlen(line));
++    host_run_for(&host, 1000);
++    const NetRecord *captured = record_ending(log_of(browser), "/data.json?captured");
++    snprintf(detail, sizeof detail, "body %u bytes", captured ? captured->body_length : 0);
++    check(captured && captured->body_length == 14 && memcmp(captured->body, "{\"answer\": 42}", 14) == 0, "bodies_kept_while_viewed", detail);
++
++    // A panel's rows show credentials closed: the HTML of about:network opens every row, so the
++    // check is on a panel window (expand_all off).
++    arena_reset(arena);
++    PanelState state;
++    memset(&state, 0, sizeof state);
++    row_sink_begin(&sink, arena, 0, 50000, &state, 0);
++    SourceContext context;
++    memset(&context, 0, sizeof context);
++    context.browser = browser;
++    context.tab = browser_active(browser);
++    context.tab_id = browser_active_tab(browser);
++    context.node = NODE_NONE;
++    context.filter = "";
++    context.scratch = arena;
++    // Open the document's record, its response headers, and leave Set-Cookie closed.
++    uint64_t record_key = 0;
++    net_rows(&sink, &context);
++    for (uint32_t index = 0; index < sink.count; index++) {
++        if (strstr(sink.rows[index].name, "/page") && (sink.rows[index].flags & ROW_HAS_CHILDREN) && !record_key)
++            record_key = sink.rows[index].key;
++    }
++    panel_state_toggle(&state, record_key);
++    arena_reset(arena);
++    row_sink_begin(&sink, arena, 0, 50000, &state, 0);
++    net_rows(&sink, &context);
++    for (uint32_t index = 0; index < sink.count; index++) {
++        if (strcmp(sink.rows[index].name, "response headers") == 0)
++            panel_state_toggle(&state, sink.rows[index].key);
++    }
++    arena_reset(arena);
++    row_sink_begin(&sink, arena, 0, 50000, &state, 0);
++    net_rows(&sink, &context);
++    check(record_key && rows_contain(&sink, "(hidden: open to show)") && rows_contain(&sink, "text/html") && !rows_contain(&sink, "SECRET-COOKIE-VALUE"),
++          "set_cookie_hidden_in_a_panel", NULL);
++    uint64_t secret_key = 0;
++    for (uint32_t index = 0; index < sink.count; index++) {
++        if (strcasecmp(sink.rows[index].name, "set-cookie") == 0)
++            secret_key = sink.rows[index].key;
++    }
++    panel_state_toggle(&state, secret_key);
++    arena_reset(arena);
++    row_sink_begin(&sink, arena, 0, 50000, &state, 0);
++    net_rows(&sink, &context);
++    check(secret_key && rows_contain(&sink, "SECRET-COOKIE-VALUE"), "set_cookie_shown_when_opened", NULL);
++
++    // The filter.
++    command(&host, "network.filter", "type:script");
++    rows_of(browser, arena, &sink);
++    check(rows_contain(&sink, "/app.js") && !rows_contain(&sink, "/style.css") && rows_contain(&sink, "type:script"), "filter_by_type", NULL);
++    command(&host, "network.filter", "status:3xx");
++    rows_of(browser, arena, &sink);
++    check(rows_contain(&sink, "/etag") && !rows_contain(&sink, "/app.js"), "filter_by_status", NULL);
++    command(&host, "network.filter", "status:blocked");
++    rows_of(browser, arena, &sink);
++    check(rows_contain(&sink, "/cors") && !rows_contain(&sink, "/etag"), "filter_blocked", NULL);
++    command(&host, "network.filter", "");
++
++    // HAR: redacted by default, the values with unredacted.
++    size_t length = 0;
++    char *har = net_har(browser, browser_active(browser), 1, &length);
++    check(har && strstr(har, "\"version\":\"1.2\"") && strstr(har, "(redacted)") && !strstr(har, "SECRET-COOKIE-VALUE") && strstr(har, "/style.css"),
++          "har_redacted", NULL);
++    free(har);
++    har = net_har(browser, browser_active(browser), 0, &length);
++    check(har && strstr(har, "SECRET-COOKIE-VALUE"), "har_unredacted", NULL);
++    free(har);
++    snprintf(host.download_directory, sizeof host.download_directory, "%s", directory);
++    command(&host, "network.export", "");
++    host_run_for(&host, 500);
++    size_t file_length = 0;
++    char *file = host.download_path[0] ? read_file(host.download_path, &file_length) : NULL;
++    snprintf(detail, sizeof detail, "path '%s', %zu bytes", host.download_path, file_length);
++    // NETWORK_HAR_OUT=path keeps the file for a JSON check outside (a HAR reader, python's json).
++    if (file && getenv("NETWORK_HAR_OUT")) {
++        FILE *out = fopen(getenv("NETWORK_HAR_OUT"), "wb");
++        if (out) {
++            fwrite(file, 1, file_length, out);
++            fclose(out);
++        }
++    }
++    check(file && strstr(host.download_path, "network-tab") && strstr(file, "\"entries\"") && strstr(file, "(redacted)") &&
++              !strstr(file, "SECRET-COOKIE-VALUE"),
++          "network_export_writes_har", detail);
++    free(file);
++
++    // A new page: a new list.
++    go(&host, "/second");
++    log = log_of(browser);
++    snprintf(detail, sizeof detail, "%u records", log ? log->count : 0);
++    check(log && log->count == 1 && record_ending(log, "/second"), "navigation_starts_a_new_list", detail);
++    command(&host, "network.clear", "");
++    check(log_of(browser)->count == 0, "network_clear", NULL);
++
++    // The caps: 600 requests keep the newest 512.
++    go(&host, "/many");
++    host_run_for(&host, 4000);
++    log = log_of(browser);
++    snprintf(detail, sizeof detail, "%u records, %u dropped, %zu text bytes", log->count, log->dropped, log->text_bytes);
++    check(log->count == NET_RECORDS && log->dropped >= 600 + 1 - NET_RECORDS && log->text_bytes <= NET_TEXT_BYTES, "ring_keeps_the_newest", detail);
++
++    // network.bodies switches the capture on for the tab without a view.
++    command(&host, "network.bodies", "");
++    check(config_switch(browser->config, CONFIG_NETWORK_BODIES, browser_active_tab(browser), NULL) == 1, "bodies_switch_on", NULL);
++
++    arena_destroy(arena);
++    stop(&host);
++    char remove_command[1100];
++    snprintf(remove_command, sizeof remove_command, "rm -rf '%s'", directory);
++    if (system(remove_command) != 0)
++        printf("  (could not remove %s)\n", directory);
++}
++
++int main(int argument_count, char **arguments)
++{
++    fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
++    const char *prelude_path = argument_count > 2 ? arguments[2] : "src/js/prelude.js";
++    prelude = read_file(prelude_path, &prelude_length);
++    char directory[1024];
++    snprintf(directory, sizeof directory, "%.*s", (int)(strrchr(prelude_path, '/') ? strrchr(prelude_path, '/') - prelude_path : 1),
++             strrchr(prelude_path, '/') ? prelude_path : ".");
++    for (uint32_t index = 0; index < BROWSER_PRELUDE_MODULE_COUNT; index++) {
++        char path[1100];
++        snprintf(path, sizeof path, "%s/%s.js", directory, browser_prelude_modules[index]);
++        size_t length = 0;
++        char *source = read_file(path, &length);
++        if (!source)
++            continue;
++        modules[module_count].name = browser_prelude_modules[index];
++        modules[module_count].source = source;
++        modules[module_count].length = length;
++        module_count++;
++    }
++    if (server_start() != 0) {
++        printf("  (no server)\n");
++        return 1;
++    }
++    network_cases();
++    free(prelude);
++    for (uint32_t index = 0; index < module_count; index++)
++        free((char *)modules[index].source);
++    return check_summary("network");
++}

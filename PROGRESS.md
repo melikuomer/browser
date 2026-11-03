@@ -7236,3 +7236,37 @@
   tests/fixtures/speedometer is gitignored, so a fresh worktree has none; copied main's 31 MB copy in and re-ran.
 - Result: main fast-forwarded to this tree, contains viz 922d413 (not the viz tip; #112 untouched). No A/B beyond #107's own
   (Android chrome off by default). No release build, nothing published.
+
+## #112: network requests view (worker w-542317, 2026-11-03)
+
+- Claimed 07:35. Usage weekly 19 %. INBOX: nothing new. #107 done on viz; phase 0 `git merge --no-ff main` -> 1f8f1ea
+  (NOTES/PROGRESS append conflicts, both kept).
+- Design (before code): per-tab ring of NetRecord (netlog.c, new): 512 records, 2 MB of strings, bodies in their own
+  4 MB store per tab, 64 KB preview each, freed with the tab; cleared when the tab navigates. Hooks in browser_fetch.c
+  (fetch_start, send_hop per hop, fetch_handle_event: head/body/end/cancel). Kinds from the owner and destination;
+  fetch/XHR/EventSource/media/worker from new NetRequest kind bits; initiator = the calling script's URL (QuickJS
+  JS_GetScriptOrModuleName; no line). CORS blocks noted from net.js. Phases the core knows: queued, sent, first byte,
+  done; DNS/connect/TLS are not reported by the platform interface (said in the view). Source tab.network + about:network;
+  commands network.clear, network.filter, network.export (HAR 1.2 through the download path), network.bodies.
+- 08:0x Code written (not committed: one gate for the item): src/c/netlog.c (ring, hooks, rows, HAR), hooks in
+  browser_fetch.c, kinds/initiator/CORS note through js_web.c (NetRequest kind, initiator, netNote), js_worker.c
+  (no-op netNote), net.js (XHR flag 8, EventSource 16, netNote on CORS refusals), browser_tab.c (poll_net reads the
+  kind and initiator, the log freed with the tab), source tab.network + about:network, commands network.clear /
+  .filter / .export / .bodies, config key network.bodies; netlog.c in every build list. tests/test_network.c (new,
+  in run.sh). Diff: logs/075218-112-wip.diff. Quick: network 34/0/0 [logs/*-112-network3.log]; browser 207/0/0, panels 137/0/0, about
+  113/0/0 [logs/*-112-quick2.log]. The exported HAR parses as JSON (python json; 15 entries, 9 types).
+- Page-load A/B vs 1f8f1ea (load_bench.sh A_KIND=core, gcc -O2, 15 rounds, 12 sites, quiet host)
+  [logs/075235-112-load-ab.log + .verdict.txt]: first paint B/A 1.009 [1.001, 1.019], floor 1.006 [1.000, 1.016];
+  complete 1.010 [1.001, 1.021], floor 1.006 [0.999, 1.015]: within noise (about +-1.6 %).
+- Linux screenshots out/net-screens (panel, a record opened, status:4xx filter, about:network) [logs/*-112-screens.log].
+  table.c: a gone row with a value keeps its value column (failed requests' status was dropped).
+- Gate 1 [logs/082739-112-suites.log, -asan.log, -speedometer.log]: Speedometer 20 done true / 20 no error; suites
+  failed 1 (web_globals 463/3: its own unpackers read 4 fields, and a CORS refusal now queues a note before the next
+  request; the test adapted: 5 fields, drain after the refusal); ASan stopped at gcc -Werror format-truncation in
+  test_network.c:439 (%.900s).
+- Gate 2 on the fixed frozen tree (src identical; Speedometer not rerun: only tests changed)
+  [logs/092612-112-suites2.log]: "suites failed 0", clang 22.1.8: network 34/0/0, web_globals 466/0/0, browser 207/0/0,
+  panels 137/0/0, chrome 99/0/0, about 113/0/0, js_workers 55/0/0, media_element 71/0/0, layout 293/0/0, linux_smoke
+  30/0/0, windows_compile 52/0/0, macos_compile 48/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan gcc 14.2.0 [logs/092612-112-asan2.log]:
+  "suites failed 0", 0 runtime errors, only SEGV the deliberate test_crash_child.

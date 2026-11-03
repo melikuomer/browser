@@ -1,0 +1,4 @@
+FAIL har_redacted: {"log":{"version":"1.2","creator":{"name":"browser","version":
+FAIL har_unredacted: 
+FAIL network_export_writes_har: path '/tmp/test-network-tLVQa2/network-tab1.har', 17006 bytes
+suite network: passed 31 failed 3 skipped 0
