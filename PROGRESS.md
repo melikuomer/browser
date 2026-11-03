@@ -7560,3 +7560,13 @@
   three cards in ~2 min (trace.log), and its in-flight count stays high so later images (sidebar) never unveil.
   (b) Windows: MAL serves .webp URLs when the document request's Accept has image/webp (curl: 0 vs 64 .webp URLs);
   the Windows skin has no decode_image (src/win32/win32_platform.c:1019), so every cover is broken there.
+- (4) dark band: Quantcast's overlay (.qc-cmp-cleanslate, fixed) has z-index:99999999999999; style.c cast the float to
+  int32_t (x86: INT32_MIN), so it painted under the page. Fixed 8c80d2c (clamp; CSS Values 4), test_style
+  z_index_out_of_range_clamped red -> green (style 100/0/0).
+- (1) fixed 3252eda: layout_deferred pushes the intersection of the containing block's clip and every clip record open
+  where that block was laid out (PositionedBox.outer_clip). test_layout 296/0/0 (2 red before).
+- (2a) fixed 8f34e02: live getElementsByClassName/TagName (Proxy over the querySelectorAll array, refilled when
+  native.treeGeneration moves; document_append_child bumps layout_generation). web_globals 497/0/0 (red before).
+- (2b) fixed 6c3145b: Accept names avif/webp only with platform.decode_image. browser 215/0/0 (red before).
+- (3) episode cards: two `a.di-b` (display:block) per card in the absolute .title, i.e. two lines by MAL's CSS; arrows
+  are 30 px wide windows on a 60 px circle sprite (background-position -30px for the left one): half circles by design.
