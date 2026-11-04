@@ -7869,3 +7869,17 @@
 - Not published (the coordinator publishes). Nothing run on Windows.
 - 2026-11-04 #167 (A): console.error keeps an error's text without page code (js_seam.c console_put_error_without_page_code; JsPage.error_stack_getter). Red: tests/test_error_log.c test_console_error_keeps_text 9 failed [logs/122603-167-red-error_log.log], tests/test_browser.c console_error_export_after_frame_gone_keeps_text 1 failed [logs/123208-167-red-browser.log]. Green: tests/run.sh (zig cc clang 22.1.8) 48 suite lines, `suites failed 0`, error_log 30/0/0, browser 228/0/0, js_frames 52/0/0, html5lib_tokenizer skipped 60 (the standing skips), wpt_fast 273/265/0 (regressions 0, improved 16; known failures) [logs/123335-167-host-suites.log]. Widget console calls on Linux recorded: reports/sahibinden/2026-11-04-linux-diag-console-calls.txt (devtools probes, NOTES #167).
 - 2026-11-04 #167 gates and (B): console A/B vs main e5f901d: objects/widget within noise, new errorlog workload slower by 16.0 % (30.6 -> 35.5 ms, floor [+0.1 %, +1.7 %]) [logs/130900-167-console-ab-vs-main-verdict.log]; vs pre-#162 cc49d4f: objects -41.3 %, widget -73.7 %, errorlog -69.9 % [logs/133300-167-console-ab-vs-cc49d4f-verdict.log]. Speedometer (PORT=8167) 20/20 "done true", 20/20 "no error" [logs/132230-167-speedometer-suites.log] (script exit 1 from its final empty grep under pipefail); server stopped by PID. ASan+UBSan deferred (owner 2026-11-03). Live Linux loads (fixed build out/browser-c167-linux): sahibinden.com and claude.ai each reach the widget, run its devtools-probe battery (the 4 console.errors of the owner's log) 8.6-9.9 s after the 403, and api.js reports "crashed" at ~60 s, reload: same as the owner's Windows log; no failing call (NOTES #167).
+
+## #168 merge errlog eb51d25 (#167; worker w-67bff9, 2026-11-04)
+- Merged errlog eb51d25 (#167: console.error keeps an error's text when written unread; pinned sha, not the tip) into main
+  e5f901d as 04b6534 (--no-ff), fast-forwarded. No conflicts; duplicate-heading check on NOTES.md empty. Usage 58 % weekly
+  all-models; df 3561 MB free at start. Main's checkout held two untracked files identical (cmp) to the branch's
+  reports/sahibinden/2026-11-04-owner-windows-{errorlog,claude-network}.txt; moved aside so the fast-forward could write them.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg ~0.1-1.6) [logs/132524-168-suites.log]:
+  `suites failed 0`, exit 0; 48 suite lines; browser `passed 228 failed 0 skipped 0`, error_log `passed 30 failed 0 skipped 0`,
+  js_seam `passed 58 failed 0 skipped 0`, js_frames `passed 52 failed 0 skipped 0`, web_globals `passed 502 failed 0 skipped 0`;
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)` (known failures) on the first run, not rerun;
+  html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips, the only skips).
+- Speedometer, PORT 8168 [logs/135405-168-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep under
+  pipefail, as before. Server stopped by PID (0 listening on 8168).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B redone: #167's console A/B stands (no code conflict in the merge).
