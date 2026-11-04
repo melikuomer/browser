@@ -1,0 +1,11 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/ciimg/out/turnstile-replay/tree/out/browser-diag-linux
+/home/meliksah/projects/browser-wt/ciimg/out/turnstile-replay/tree/src/c/browser_tab.c:1255:28: error: cast to smaller integer type 'int' from 'const char *' [-Werror,-Wpointer-to-int-cast]
+ 1255 |             slot->version, (int)answer->error, (int)answer->status, (void *)answer->body, (size_t)answer->body_length, (uint32_t)(slot->frame >> 32), (uint32_t)slot->frame);
+      |                            ^~~~~~~~~~~~~~~~~~
+1 error generated.

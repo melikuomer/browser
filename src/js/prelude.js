@@ -1753,7 +1753,8 @@
                 var settle = function () {
                     var state = native.imageState(image);
                     if (!state[0]) return false;
-                    if (state[1] > 0) resolve(); else reject(domError('EncodingError', 'The source image cannot be decoded.'));
+                    // Loaded with a size but pixel data that does not decode: HTML's "decoding fails" case.
+                    if (state[1] > 0 && !state[3]) resolve(); else reject(domError('EncodingError', 'The source image cannot be decoded.'));
                     return true;
                 };
                 if (settle()) return;

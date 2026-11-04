@@ -2940,8 +2940,9 @@ static JSValue native_request_image(JSContext *context, JSValueConst this_value,
     return JS_UNDEFINED;
 }
 
-// native.imageState(img): [complete, naturalWidth, naturalHeight] for HTMLImageElement's
-// getters. complete: no source, or the fetch has settled (decoded, shown, evicted after
+// native.imageState(img): [complete, naturalWidth, naturalHeight, undecodable] for
+// HTMLImageElement's getters and decode(); undecodable: loaded with its size, but its pixel
+// data does not decode (decode() rejects). complete: no source, or the fetch has settled (decoded, shown, evicted after
 // showing, or broken). An <img> not collected yet (detached, or before the first layout)
 // with a source is still loading.
 static JSValue native_image_state(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -2958,7 +2959,9 @@ static JSValue native_image_state(JSContext *context, JSValueConst this_value, i
     int complete;
     uint32_t width = 0;
     uint32_t height = 0;
+    int undecodable = 0;
     if (image) {
+        undecodable = image->state == IMAGE_UNDECODABLE;
         complete = image->state != IMAGE_IDLE && image->state != IMAGE_LOADING;
         if (image->state != IMAGE_BROKEN) {
             width = image->natural_width;
@@ -2974,6 +2977,7 @@ static JSValue native_image_state(JSContext *context, JSValueConst this_value, i
     JS_SetPropertyUint32(context, state, 0, JS_NewBool(context, complete));
     JS_SetPropertyUint32(context, state, 1, JS_NewUint32(context, width));
     JS_SetPropertyUint32(context, state, 2, JS_NewUint32(context, height));
+    JS_SetPropertyUint32(context, state, 3, JS_NewBool(context, undecodable));
     return state;
 }
 

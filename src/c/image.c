@@ -135,8 +135,14 @@ ImageDecodeStatus image_decode(const uint8_t *bytes, size_t length, uint32_t max
     if ((uint64_t)width * (uint64_t)height > IMAGE_MAXIMUM_PIXELS)
         return IMAGE_DECODE_TOO_LARGE;
     uint8_t *rgba = stbi_load_from_memory(bytes, (int)length, &width, &height, &components, 4);
-    if (!rgba)
-        return IMAGE_DECODE_BROKEN;
+    if (!rgba) {
+        // The header decoded, the pixel data did not (a corrupt or foreign IDAT, say). Browsers
+        // still fire load for it with this size: "broken" is for files whose dimensions cannot
+        // be obtained.
+        output->natural_width = (uint32_t)width;
+        output->natural_height = (uint32_t)height;
+        return IMAGE_DECODE_SIZE_ONLY;
+    }
     double scale = 1.0;
     if (max_width && (uint32_t)width > max_width)
         scale = (double)max_width / width;
@@ -790,11 +796,17 @@ static void account(Document *document, PageImage *image, uint32_t pixel_width, 
 
 int image_install(Document *document, uint32_t index, DecodedImage *decoded)
 {
-    if (index >= document->image_count || document->images[index].state != IMAGE_LOADING || !decoded->pixels) {
+    int size_only = !decoded->pixels && decoded->natural_width > 0 && decoded->natural_height > 0;
+    if (index >= document->image_count || document->images[index].state != IMAGE_LOADING || (!decoded->pixels && !size_only)) {
         image_decoded_free(decoded);
         return 0;
     }
     PageImage *image = &document->images[index];
+    if (size_only) {
+        image->state = IMAGE_UNDECODABLE;
+        account(document, image, 0, 0, decoded->natural_width, decoded->natural_height);
+        return 1;
+    }
     image->pixels = decoded->pixels;
     decoded->pixels = NULL;
     image->state = IMAGE_DECODED;

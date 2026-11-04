@@ -4388,3 +4388,34 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
 - Canvas: the widget's 2D canvas work in this frame (fingerprint draws, getImageData of 1x1..257x158 canvases) never
   draws the ci image (no drawImage of an IMG in r1/r2). The canvas has no pixels (src/js/canvas.js:8), a known gap,
   not on the ci step.
+- Checkpoint 2, the fix (red then green). image_decode (src/c/image.c) answers IMAGE_DECODE_SIZE_ONLY with the natural
+  size when stbi_info reads the header and stbi_load refuses the pixels; image_install takes such a decode as the new
+  IMAGE_UNDECODABLE state (src/c/image.h: sized and loaded, never painted, 0 decoded bytes); the decode worker passes it
+  as DECODED_SIZE_ONLY to both the top-document and the frame path (src/c/browser_tab.c decode_main,
+  tab_image_decoded), so load fires there as for decoded pixels. native.imageState gains a 4th field, undecodable
+  (src/c/js_web.c native_image_state), and HTMLImageElement.decode() rejects with EncodingError for it
+  (src/js/prelude.js decode). Layout sizes it as any image with a known size and paints nothing (layout.c only
+  paints DECODED/UPLOADED). Tests: tests/test_images.c undecodable_pixels_keep_their_size (red: `status 2 natural 0x0`,
+  logs/161620-173-red-images-browser.log, images 73/1/0), tests/test_browser.c size_only_image_cases (5 checks red:
+  `frame error,top error`, browser 236/5/0, same log); green logs/161900-173-green-images-browser.log (images 74/0/0,
+  browser 241/0/0: `frame decode EncodingError,frame load 3x2,top decode EncodingError,top load 3x2 true`).
+- Checkpoint 3, what the IDAT is: not garbage. Its bytes are a raw DEFLATE stream with no zlib wrapper: `01 e0 07 1f f8`
+  is a final stored block of LEN 0x07e0 = 2016 = 32 rows x (1 filter byte + 62) (NLEN its complement); the live
+  sahibinden ci (20x17, 437 B) starts `01 65 01 9a fe`, LEN 357 = 17 x 21. So the pixels are there for a decoder that
+  skips the zlib header; zlib (and stb) require it (RFC 1950; PNG says the IDAT stream is zlib). Whether Chrome's PNG
+  decoder accepts it is not known here (not measured: no Chrome on this VM). The widget never draws the image (no
+  drawImage of an IMG, no decode() call in r1-r4 or the live runs), so its pixels are not read by any path we saw; its
+  load/error and natural size are.
+- Checkpoint 4, does load unblock it: no, not alone. Replay r3/r4 (fix + diagnostics, out/c173/r3, r4): ci now loads
+  (`img load ... state=[true,62,32,true]`), the widget's VM runs its load listener (r4 trace.txt 14731.8, fn
+  :1:117618, then promise reactions :1:117680, two iframes created and appended at 14899/14916 (sources not traced)), then only the
+  900 ms "meow"/"food" heartbeats until api.js reports at ~58 s. Live sahibinden loads with the fix (out/c173/live1
+  90 s, live2 180 s, one at a time, 16:27 and 16:31): 5 widgets. 3 of 5 never requested ci at all (fo, then pat and
+  brunhild, then nothing: the #169 stall); 2 of 5 requested ci after a 5-9 s VM run (live1 widget 2: ci 437 B, load
+  at +77 s; live2 widget 3: ci, load at +135 s) and then sent nothing in the 12 s and 45 s left. So in our runs the
+  second fo is not held by the image event alone. Chrome orders pat -> brunhild -> ci (+0.17 s); ours does ci before
+  pat/brunhild when it does it at all, after a multi-second VM run on the core thread (the #154 overrun: Chrome's
+  whole ci-to-second-fo gap is 2.3 s).
+- Seen on the way, not fixed: favicon.ico (an ICO, 15 KB, three PNG/BMP entries) fires error in ours, load in Chrome
+  (owner's HAR: chl_page's new Image() for /favicon.ico). stb has no ICO; an ICO's directory gives the size, so it is
+  the same "size known" rule plus a format we do not read.

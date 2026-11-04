@@ -35,6 +35,10 @@ typedef enum ImageDecodeStatus {
     IMAGE_DECODE_BROKEN = 2,       // a format we know, but corrupt or truncated
     IMAGE_DECODE_TOO_LARGE = 3,    // over IMAGE_MAXIMUM_PIXELS
     IMAGE_DECODE_OUT_OF_MEMORY = 4,
+    // The header gave the dimensions (natural_* set) but the pixel data does not decode (pixels
+    // NULL). HTML counts that image completely available, not broken: load fires with the
+    // natural size, and only decode() reports the bad data.
+    IMAGE_DECODE_SIZE_ONLY = 5,
 } ImageDecodeStatus;
 
 typedef struct DecodedImage {
@@ -58,7 +62,8 @@ typedef enum ImageState {
     IMAGE_DECODED,     // pixels here, the shell has not made its bitmap yet
     IMAGE_UPLOADED,    // the shell's bitmap holds the pixels
     IMAGE_EVICTED,     // dropped for the cap; re-requested when it comes near the viewport
-    IMAGE_BROKEN,      // no usable source, fetch failed, or undecodable: the alt box
+    IMAGE_BROKEN,      // no usable source, fetch failed, or not even the dimensions decode: the alt box
+    IMAGE_UNDECODABLE, // dimensions known, pixels not (IMAGE_DECODE_SIZE_ONLY): sized, loaded, never painted
 } ImageState;
 
 typedef struct PageImage {
@@ -141,7 +146,8 @@ uint32_t image_requests(Document *document, float layout_width, ImageRequest *ou
 
 // A decode for image index arrived. Takes ownership of decoded (frees it when the image is
 // no longer LOADING: a stale or cancelled request). Then enforces the cap. Returns 1 when
-// installed.
+// installed. A decode with no pixels but a natural size (IMAGE_DECODE_SIZE_ONLY) installs as
+// IMAGE_UNDECODABLE, which still counts as loaded.
 int image_install(Document *document, uint32_t index, DecodedImage *decoded);
 // The shell decoded it itself (WebP/AVIF) and holds the bitmap: only the accounting comes
 // here. natural_* are the file's pixels. Returns 1 when installed.

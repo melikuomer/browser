@@ -1,0 +1,6 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/ciimg/out/turnstile-replay/tree/out/browser-tracediag-linux
+-rwxrwxr-x 1 meliksah meliksah 3233920 Nov  4 16:25 /home/meliksah/projects/browser-wt/ciimg/out/turnstile-replay/tree/out/browser-tracediag-linux
+b70066ffcc7c5e22f5590a4f7b50ec2f34e131787da56fd0f71a1c5d1ea99c5f  /home/meliksah/projects/browser-wt/ciimg/out/turnstile-replay/tree/out/browser-tracediag-linux

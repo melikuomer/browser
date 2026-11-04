@@ -614,6 +614,28 @@ static void *serve_connection(void *argument)
                  " setTimeout(function () { parent.postMessage('%s timer', '*'); }, 300);</script>",
                  kind, kind, source, kind);
         respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/size-only-images") == 0) {
+        // #173: an image whose dimensions decode and whose pixels do not, in the top document and
+        // in a frame. Each reports load/error with the natural size, then what decode() says.
+        const char *page = "<title>size only</title><script>window.got = []; window.addEventListener('message', function (e) { got.push(e.data); });"
+                           " var img = new Image(); img.onload = function () { got.push('top load ' + img.naturalWidth + 'x' + img.naturalHeight + ' ' + img.complete);"
+                           " img.decode().then(function () { got.push('top decode resolved'); }, function (e) { got.push('top decode ' + e.name); }); };"
+                           " img.onerror = function () { got.push('top error'); }; img.src = '/size-only.png';</script>"
+                           "<iframe src='/size-only-frame'></iframe>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/size-only-frame") == 0) {
+        const char *page = "<script>var img = new Image(); img.onload = function () { parent.postMessage('frame load ' + img.naturalWidth + 'x' + img.naturalHeight, '*');"
+                           " img.decode().then(function () { parent.postMessage('frame decode resolved', '*'); },"
+                           " function (e) { parent.postMessage('frame decode ' + e.name, '*'); }); };"
+                           " img.onerror = function () { parent.postMessage('frame error', '*'); }; img.src = '/size-only.png';</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/size-only.png") == 0) {
+        // A valid 3x2 gray IHDR over an IDAT that is not a zlib stream (CRCs valid).
+        static const unsigned char png[] = {
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00,
+            0x00, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x1f, 0x39, 0xc6, 0x00, 0x00, 0x00, 0x08, 0x49, 0x44, 0x41, 0x54, 0x01, 0xe0, 0x07,
+            0x1f, 0x55, 0xaa, 0x12, 0x34, 0xaf, 0x8b, 0x68, 0xa5, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+        respond(connection, 200, "Content-Type: image/png\r\n", (const char *)png, sizeof png);
     } else if (strcmp(path, "/pixel.gif") == 0) {
         static const unsigned char gif[] = {0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
                                             0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00,
@@ -1292,6 +1314,26 @@ static void frame_image_cases(void)
     check(strstr(got, "http load 1") != NULL, "frame_http_image_fires_load", got);
     check(strstr(got, "missing error") != NULL, "frame_missing_image_fires_error", got);
     check(strstr(got, "data timer") && strstr(got, "http timer") && strstr(got, "missing timer"), "frame_timers_run_while_images_load", got);
+    stop(&host);
+}
+
+// HTML "update the image data": an image is broken only when not even its dimensions can be
+// obtained. One whose header decodes and whose pixel data does not is completely available: load
+// fires with the natural size, and decode() rejects with an EncodingError. Turnstile's ci image
+// (#173) is such a PNG, and its widget waited on the load that never came.
+static void size_only_image_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    open_path(&host, "/size-only-images");
+    host_run_for(&host, 2500);
+    char *got = evaluate(browser, "window.got.slice().sort().join()");
+    printf("  (size-only images: %s)\n", got);
+    check(strstr(got, "top load 3x2 true") != NULL, "undecodable_image_with_size_fires_load", got);
+    check(strstr(got, "top decode EncodingError") != NULL, "undecodable_image_decode_rejects_encoding_error", got);
+    check(strstr(got, "frame load 3x2") != NULL, "frame_undecodable_image_with_size_fires_load", got);
+    check(strstr(got, "frame decode EncodingError") != NULL, "frame_undecodable_image_decode_rejects_encoding_error", got);
+    check(!strstr(got, "top error") && !strstr(got, "frame error"), "undecodable_image_with_size_fires_no_error", got);
     stop(&host);
 }
 
@@ -2633,6 +2675,7 @@ int main(int argument_count, char **arguments)
         cancel_cases();
         slot_table_full_cases();
         frame_image_cases();
+        size_only_image_cases();
         frame_dom_exception_cases();
         frame_blank_load_cases();
         script_mime_cases();
