@@ -1,0 +1,10 @@
+simple thread16M limit 1024 KB: depth 1007 (RangeError), 1041 bytes per level
+simple thread16M limit 2048 KB: depth 2015 (RangeError), 1041 bytes per level
+simple thread16M limit 4096 KB: depth 4032 (RangeError), 1040 bytes per level
+simple thread16M limit 8192 KB: depth 8065 (RangeError), 1040 bytes per level
+simple thread16M limit 12288 KB: depth 12098 (RangeError), 1040 bytes per level
+react thread16M limit 1024 KB: depth 457 (RangeError), 2294 bytes per level
+react thread16M limit 2048 KB: depth 916 (RangeError), 2289 bytes per level
+react thread16M limit 4096 KB: depth 1832 (RangeError), 2289 bytes per level
+react thread16M limit 8192 KB: depth 3666 (RangeError), 2288 bytes per level
+react thread16M limit 12288 KB: depth 5499 (RangeError), 2288 bytes per level

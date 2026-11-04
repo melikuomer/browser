@@ -1,0 +1,9 @@
+== windows
+ok
+== macos
+ok
+== android
+59:MIN_SDK=26
+123:        arm64-v8a) triple=aarch64-linux-android$MIN_SDK ;;
+124:        x86_64)    triple=x86_64-linux-android$MIN_SDK ;;
+

@@ -10,6 +10,7 @@
 #include "error_log.h"
 #include "js_page.h"
 #include "media_player.h"
+#include "os.h"
 #include "style.h"
 #include "timing.h"
 #include "quickjs.h"
@@ -248,14 +249,47 @@ void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), vo
     process->clock_opaque = opaque;
 }
 
+// How deep page JS may recurse, in bytes of native stack. QuickJS's own default (1 MB) gave
+// a React-commit-shaped recursion ~330 fiber levels on the Windows build, where V8 gives ~3700,
+// and claude.ai/login's commit overflowed it there (#176). 8 MB gives that shape ~3700 levels on
+// Linux and ~2700 on Windows (3.1 KB per level there against 2.3 KB: Win64 frames are bigger);
+// the numbers are in NOTES.md. It is half of the 16 MB core thread every skin starts. A cap,
+// not a promise: set_stack_limit gives a smaller stack less.
+#define PAGE_JS_STACK_BYTES ((size_t)8 << 20)
+
+// The limit counts down from the stack top recorded here, so it follows whichever thread is
+// calling (the core thread in the skins, main in the host tests, a JVM thread in the JNI
+// tests). Half of what is left below this frame, capped: the other half is for the native
+// code page JS calls into (bindings, layout, the regexp and JSON recursion) after the last
+// check QuickJS makes. A fixed limit cannot be right for all of them: 1 MB on a 1 MB JVM
+// thread ran off its end with SIGSEGV instead of throwing RangeError.
+static void set_stack_limit(JSRuntime *runtime)
+{
+    // A thread's stack never moves, and glibc answers for the main thread by reading
+    // /proc/self/maps: ask once per thread.
+    static _Thread_local uintptr_t stack_low;
+    static _Thread_local int stack_low_asked;
+    if (!stack_low_asked) {
+        stack_low = os_thread_stack_low();
+        stack_low_asked = 1;
+    }
+    JS_UpdateStackTop(runtime);
+    uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    size_t limit = JS_DEFAULT_STACK_SIZE;
+    if (stack_low && here > stack_low) {
+        limit = (here - stack_low) / 2;
+        if (limit > PAGE_JS_STACK_BYTES)
+            limit = PAGE_JS_STACK_BYTES;
+    }
+    JS_SetMaxStackSize(runtime, limit);
+}
+
 void js_budget_begin(JsPage *page, int64_t milliseconds)
 {
     if (!page->runtime)
         return;  // a page without JavaScript: nothing to time
     JsProcess *process = page->tab->process;
-    // The stack limit is measured from the top recorded here, so it follows whichever
-    // thread is calling (the JS thread on Android, main in the host tests).
-    JS_UpdateStackTop(page->runtime);
+    set_stack_limit(page->runtime);
     process->interrupted = 0;
     process->deadline_ms = js_monotonic_ms() + milliseconds;
 }
@@ -1393,6 +1427,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
             return NULL;
         }
         JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
+        set_stack_limit(page->runtime);
         JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
         JS_SetModuleLoaderFunc(page->runtime, js_module_normalize, module_load, tab->process);
         JS_SetHostPromiseRejectionTracker(page->runtime, track_rejection, NULL);

@@ -1,0 +1,9 @@
+wine-10.0 (Debian 10.0~repack-6)
+wine: created the configuration directory '/home/meliksah/projects/browser-wt/jsstack/out/c176/wineprefix'
+simple win-thread16M limit 1024 KB: depth 710 (RangeError), 1477 bytes per level
+simple win-thread16M limit 8192 KB: depth 5697 (RangeError), 1472 bytes per level
+simple win-thread16M limit 12288 KB: depth 8546 (RangeError), 1472 bytes per level
+react win-thread16M limit 1024 KB: depth 331 (RangeError), 3168 bytes per level
+react win-thread16M limit 8192 KB: depth 2660 (RangeError), 3154 bytes per level
+react win-thread16M limit 12288 KB: depth 3991 (RangeError), 3153 bytes per level
+react win-thread16M limit 15360 KB: depth 4989 (RangeError), 3153 bytes per level

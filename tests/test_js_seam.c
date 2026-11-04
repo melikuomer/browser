@@ -1,8 +1,11 @@
 // Host tests for src/c/js_seam.c, the same file the APK's libbrowser.so is built from.
 // Prints one line per check and a summary "passed N failed N skipped N" at the end.
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "js_seam.h"
 
@@ -255,6 +258,86 @@ static void test_unhandled_rejections(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Recursion depth (#176). React's commit phase recurses two frames per level of the fiber tree
+// (vendor-frame on claude.ai/login: cl -> ul -> cl ...). V8 at its default stack gives this
+// shape ~3700 levels and plain recursion ~12500 (node v24, measured); QuickJS's own 1 MB
+// default gave the owner's Windows build ~330. The skins run page JS on a 16 MB core thread,
+// so the checks run there too; the limit must still come from the thread's real stack, so a
+// small thread throws RangeError instead of running off its end.
+static const char *react_shaped_recursion =
+    "var level = 0, deepest = 0;"
+    "function cl(root, fiber) { if (fiber.subtreeFlags & 13886) for (fiber = fiber.child; fiber !== null;) ul(fiber, root), fiber = fiber.sibling; }"
+    "function ul(e, t) { var n = e.alternate, r = e.flags; level++; if (level > deepest) deepest = level;"
+    "  switch (e.tag) { case 0: case 11: case 14: case 15: cl(t, e); r & 4 && (n = 1); break;"
+    "  case 1: cl(t, e); r & 512 && (n === null || n); break; case 5: cl(t, e); if (r & 32) { var a = e.stateNode; } break;"
+    "  default: cl(t, e); } level--; }"
+    "var root = {tag: 3, child: null, sibling: null, subtreeFlags: 13886, flags: 0, alternate: null}, p = root;"
+    "for (var k = 0; k < 2000; k++) { p.child = {tag: [0, 5, 1, 11, 15][k % 5], child: null, sibling: null, subtreeFlags: 13886, flags: 4, alternate: null}; p = p.child; }"
+    "cl({}, root); deepest";
+
+typedef struct RecursionRun {
+    JsProcess *process;
+    int react_ok;
+    int plain_ok;
+    int unbounded_ok;
+    int usable_after_ok;
+} RecursionRun;
+
+static void *recursion_main(void *argument)
+{
+    RecursionRun *run = argument;
+    JsTab *tab = js_tab_create(run->process);
+    run->react_ok = result_is(tab, react_shaped_recursion, "2000", 0);
+    run->plain_ok = result_is(tab, "function down(n) { return n === 0 ? 0 : 1 + down(n - 1); } down(5000)", "5000", 0);
+    JsResult unbounded = evaluate(tab, "function forever() { return forever() + 1; } forever()");
+    run->unbounded_ok = unbounded.is_exception && unbounded.text && strstr(unbounded.text, "RangeError") != NULL;
+    if (!run->unbounded_ok)
+        printf("  got '%s'\n", unbounded.text ? unbounded.text : "(null)");
+    js_result_free(&unbounded);
+    run->usable_after_ok = result_is(tab, "6*7", "42", 0);
+    js_tab_destroy(tab);
+    return NULL;
+}
+
+static int run_on_thread(RecursionRun *run, size_t stack_bytes)
+{
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, stack_bytes);
+    pthread_t thread;
+    int started = pthread_create(&thread, &attributes, recursion_main, run) == 0;
+    pthread_attr_destroy(&attributes);
+    if (started)
+        pthread_join(thread, NULL);
+    return started;
+}
+
+static void test_recursion_depth(JsProcess *process)
+{
+    RecursionRun core = {process, 0, 0, 0, 0};
+    int started = run_on_thread(&core, (size_t)16 << 20);
+    check(started && core.react_ok, "recursion_react_commit_2000_levels_on_core_thread", NULL);
+    check(started && core.plain_ok, "recursion_plain_5000_frames_on_core_thread", NULL);
+    check(started && core.unbounded_ok, "recursion_unbounded_is_range_error_on_core_thread", NULL);
+    check(started && core.usable_after_ok, "recursion_tab_usable_after_overflow", NULL);
+    // A 1 MB thread (a JVM thread's default): before #176 the 1 MB JS limit ran past the native
+    // end and the process died of SIGSEGV. In a child, so a crash fails this check, not the suite.
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        JsProcess *child_process = js_process_create();
+        RecursionRun small = {child_process, 0, 0, 0, 0};
+        int child_started = run_on_thread(&small, (size_t)1 << 20);
+        _exit(child_started && small.unbounded_ok && small.usable_after_ok ? 0 : 1);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    char detail[64];
+    snprintf(detail, sizeof detail, "child %s %d", WIFSIGNALED(status) ? "signal" : "exit",
+             WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+    check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "recursion_unbounded_is_range_error_on_1mb_thread", detail);
+}
+
 int main(void)
 {
     JsProcess *process = js_process_create();
@@ -269,6 +352,7 @@ int main(void)
     test_time_budget(process);
     test_destroy_with_pending_job(process);
     test_unhandled_rejections(process);
+    test_recursion_depth(process);
     js_process_destroy(process);
     printf("passed %d failed %d skipped %d\n", passed_count, failed_count, skipped_count);
     return failed_count == 0 ? 0 : 1;

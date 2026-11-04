@@ -4419,3 +4419,38 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
 - Seen on the way, not fixed: favicon.ico (an ICO, 15 KB, three PNG/BMP entries) fires error in ours, load in Chrome
   (owner's HAR: chl_page's new Image() for /favicon.ico). stb has no ICO; an ICO's directory gives the size, so it is
   the same "size known" rule plus a format we do not read.
+
+## #176: page JS recursion depth: "Maximum call stack size exceeded" on claude.ai/login (2026-11-04, branch jsstack)
+
+- What overflowed: vendor-frame-DHONXWqD.js (React 19.2.4) 8:100092 is `ul(t,e)` inside `cl`, React's
+  recursivelyTraverseMutationEffects; `ul` (commitMutationEffectsOnFiber) calls `cl` back. Two JS frames per level of
+  the fiber tree, so the commit phase needs stack in proportion to how deeply the page's components nest.
+- Why ours and not Chrome: the page runtime never set a stack size, so QuickJS's JS_DEFAULT_STACK_SIZE (1 MB) applied,
+  on a core thread with 16 MB (all three skins). QuickJS-ng spends ~1 KB of C stack per JS call on Linux and ~1.5 KB on
+  Windows (JS_CallInternal's frame, plus its alloca'd locals and operand stack; Win64 adds shadow space and saves
+  xmm6-15), where V8 frames are tens of bytes.
+- Measured (out/c176/stackdepth.c, -O2 zig cc; Windows = the qjs objects 2c2ef19 shipped, run under wine 10.0;
+  deterministic, one run each):
+
+  | JS limit | Linux simple / react-shaped | Windows simple / react-shaped |
+  |---|---|---|
+  | 1 MB (before) | 1007 / 457 | 710 / 331 |
+  | 8 MB (now)    | 8065 / 3666 | 5697 / 2660 |
+  | 12 MB         | 12098 / 5499 | 8546 / 3991 |
+  | V8, node v24.22.0 default stack (Chrome's engine and default) | 12518 / 3681 | |
+
+  [logs/211622-176-stackdepth-linux.log, logs/211639-176-stackdepth-windows-wine.log, logs/211632-176-node-depth.log]
+- Decision: the limit comes from the calling thread's real stack (src/c/js_seam.c set_stack_limit, at runtime creation
+  and every js_budget_begin): half of what is left below the caller, capped at 8 MB (PAGE_JS_STACK_BYTES). On the
+  16 MB core threads that is the 8 MB cap: V8's react-shaped depth on Linux, 72 % of it on Windows. Not 12 MB: on
+  a 16 MB thread that leaves 4 MB for the native code page JS calls into after QuickJS's last check (layout of a
+  512-deep DOM, regexp, JSON, structured clone at 1000 levels), and nothing measured needs it yet. Not a fixed number:
+  a fixed limit is only safe for one thread size. Measured: 1 MB of JS on a 1 MB thread (a JVM thread's default,
+  the JNI tests) died with SIGSEGV instead of RangeError; half-of-what-is-left throws RangeError there
+  (tests/test_js_seam.c recursion_unbounded_is_range_error_on_1mb_thread).
+- The thread's stack bottom (os_thread_stack_low in src/c/os.h / os_windows.c: pthread_getattr_np, macOS
+  pthread_get_stackaddr_np - size, Windows GetCurrentThreadStackLimits) is asked once per thread: glibc answers for the
+  main thread by reading /proc/self/maps.
+- Workers keep their fixed 3 MB on a 4 MB thread (src/c/js_worker.c:37-38): both numbers are theirs.
+- Not verified: GetCurrentThreadStackLimits on real Windows (documented to return the reservation; the exe was not
+  run on Windows); the fiber depth claude.ai/login actually reaches (see PROGRESS for the live loads).
