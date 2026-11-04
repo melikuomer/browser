@@ -4189,3 +4189,13 @@ left how eagerly the console reads logged objects to the owner; the owner chose 
   recorded: nothing shows one today and QuickJS has no cheap line lookup. Promise jobs a getter queues while being
   formatted run with the next task. hcaptcha's `Uncaught TypeError: not a function at domError (net.js:25:53)` seen on
   claude.ai's sign-in page: not looked at.
+
+## #167: sahibinden.com / claude.ai Turnstile errors on Windows 1a1266cbb219 (2026-11-04, in progress)
+
+Evidence: reports/sahibinden/2026-11-04-owner-windows-errorlog.txt (sahibinden, 5 loads, 403 challenge each, widget
+console.error 5-7 s after load) and reports/sahibinden/2026-11-04-owner-windows-claude-network.txt (claude.ai, same
+sitekey 0x4AAAAAAADnPIDROrmt1Wwj, error at +6 s after: ci image 4154 ms, brunhild failed (IPv6 probe), pat 401 1 B,
+eb POST chl_api_m 200 2 B). Both logs show the lost text: `[unread error]` / `[unread object]` (about:blank and the
+challenge frame, settled unread at frame/page teardown, js_seam.c console_settle_page -> console_put_unread) and
+`<unprintable>` / `{}` (read path, js_seam.c console_put_value / js_display_string). Coordinator's guess (not
+established): the early error is Windows-only (Win32 skin or Wine); on Linux #148/#151/#154 saw an 8-15 s run.
