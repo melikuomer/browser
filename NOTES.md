@@ -4359,3 +4359,32 @@ and settling, P = a posted message's JSON. Recording: ~/projects/browser-wt/qjs/
   cases as always; wpt_fast 273/265/0 with regressions 0, improved 17), clang 22.1.8, no Node.
   Speedometer logs/145413-169-speedometer.log: 20/20 done true, no error. ASan+UBSan deferred
   (owner 2026-11-03).
+
+## #173: what holds the widget's second fo POST (2026-11-04, branch ciimg from main 0fd84df)
+
+Reference: reports/sahibinden/2026-11-04-owner-chrome-reference.txt (Chrome 156 solves in ~4.3 s; its second widget fo
+POST, 90 KB, follows the ci image by ~2.3 s through a Promise.then chain that shares function `e`, frame col 644583,
+with the chain that loaded ci). Diagnostics only under out/c173 (out/c173/diag_patch.py: stderr `D173` lines for
+img.src/load/error/decode, getContext, drawImage, getImageData, toDataURL, and the C frame-image path; applied to the
+tree for a build and reverted, never committed). Replay of #169's live1 recording
+(~/projects/browser-wt/twait/out/c169/live1/rec, read in place) through tests/measure/turnstile-replay.
+
+- Checkpoint 1 (replay r1/r2, out/c173/r2/trace.log): the widget frame does `new Image()` with src .../h/g/ci/...
+  (detached, never inserted) and gets **error**, not load: `img error ... state=[true,0,0]` 6.5 s later (4 s answer
+  inside a 9 s core-thread run). The C path: tab_frame_image_answer (src/c/browser_tab.c:1249) status 200, 2096 bytes;
+  the decode worker answers DECODED_BROKEN (browser_tab.c decode_main), js_tab_frame_image_settled
+  (src/c/js_seam.c:2841) marks it broken and fires error.
+- Why broken: the ci body (rec 0007.body, Content-Type image/png) is a PNG whose IHDR is valid (62x32, 8-bit gray, CRCs
+  all valid, one tEXt chunk `r`) but whose IDAT is not a zlib stream (first bytes 01 e0: CM 1, FDICT set, header check
+  fails; Python zlib and raw inflate both refuse it). stb_image: stbi_info_from_memory succeeds (62x32), stbi_load fails
+  "bad zlib header" (out/c173/stbprobe.c). image_decode (src/c/image.c:120) then answers IMAGE_DECODE_BROKEN.
+- What the spec says (HTML, images.html "update the image data" and the img decode() steps, read 2026-11-04): an image
+  is *broken* only when "it cannot even decode the image enough to get the image dimensions"; when the dimensions can be
+  determined and all data has arrived it is *completely available* and `load` fires. Undecodable pixel data is reported
+  by decode(), which rejects with an EncodingError "if decoding fails, for example due to invalid image data". So a
+  browser fires load with naturalWidth 62 / naturalHeight 32 for this file; we fire error with 0 x 0. That is the
+  difference on the step that precedes the second fo in Chrome's initiator chain. My reading, not yet shown by a run:
+  this is what holds it.
+- Canvas: the widget's 2D canvas work in this frame (fingerprint draws, getImageData of 1x1..257x158 canvases) never
+  draws the ci image (no drawImage of an IMG in r1/r2). The canvas has no pixels (src/js/canvas.js:8), a known gap,
+  not on the ci step.
