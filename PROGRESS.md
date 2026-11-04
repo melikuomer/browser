@@ -7767,3 +7767,14 @@
   run without them loaded nothing and was stopped and its log deleted) [logs/021933-161-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the
   trailing grep, as in #153/#155. Own server stopped after (0 listening on 8161).
 - Not done: the runaway itself (not reproduced). Blocked on the owner: needs heap make-up at the cap from their machine.
+
+## #163 merge mal2 7b2e760 (#161)
+- 2026-11-04 #163: merged mal2 7b2e760 (#161: performance.setResourceTimingBufferSize / clearResourceTimings as spec-allowed
+  no-ops) into main as ef20461 (fast-forward from cc49d4f). No conflicts: mal2 was cut from cc49d4f. NOTES.md duplicate-heading
+  check empty. Gated in worktree ~/projects/browser-wt/merge163 (speedometer fixtures copied in), clang 22.1.8, openjdk 21.0.12.1.
+- Host suites [logs/022207-163-host-suites.log]: `suites failed 0`; web_globals `passed 502 failed 0 skipped 0` (includes
+  resource_timing_buffer_controls PASS); wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`, first run, so it
+  was not rerun; html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips). Load average was about 5-6.
+- Speedometer, PORT 8163 [logs/030752-163-speedometer.log]: 20 "done true", 20 "no error". The script exits 1 because its last
+  pipeline is a grep that matches no error lines under pipefail, as in #158/#161. Server stopped by PID (0 listening on 8163).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: no hot path changed.
