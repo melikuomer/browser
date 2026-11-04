@@ -7962,3 +7962,18 @@
 - Speedometer, PORT 8174 [logs/173120-174-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
   under pipefail, as before. Server stopped by PID 1197261 (0 listening on 8174).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
+
+## #175 release 2c2ef19efca5: Windows exe (worker w-7449d9, 2026-11-04)
+- Built from main 2c2ef19 (= #174's gated merge 2bbf397 plus its PROGRESS/logs commit; no code difference). Gates reused
+  from #174 on that tree, not rerun, because 2bbf397..2c2ef19 touches only PROGRESS.md and logs/: host suites
+  [logs/170348-174-host-suites.log] `suites failed 0`, wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved
+  17)`, html5lib_tokenizer `passed 6976 failed 0 skipped 60` (standing skips, the only skips), clang 22.1.8, openjdk
+  21.0.12.1; Speedometer [logs/173120-174-speedometer.log] 20 "done true", 20 "no error". ASan+UBSan: deferred (owner
+  2026-11-03).
+- df -m / before build: 1906 MB free (floor 1500); after: 1898 MB. ~/.cache/zig is 15 GB (not touched).
+- `scripts/build-windows.sh release` (zig 0.17.0, -O2) [logs/173250-175-build-windows.log]: out/browser-2c2ef19efca5.exe,
+  3730432 B, sha256 b8e8530dc29ddcb1472faae054ac1737eed8eb3ccc7a25f520443e1c1c3e87f5.
+- `scripts/check-windows.sh` [logs/173347-175-check-windows.log]: `checks passed 8 failed 0`.
+- Page: previous kept as download-page/index-windows-1a1266cbb219.html; notes download-page/notes-2c2ef19efca5-exe.html
+  (#167 error text kept, #161 js-heap entry, #169 frame fixes, #173 size-only image load; Turnstile not expected to pass);
+  download-page.py + verify-download-page.py [logs/173418-175-download-page.log]: `OK`. Not published; not run on Windows.

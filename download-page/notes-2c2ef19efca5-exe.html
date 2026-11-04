@@ -1,0 +1,50 @@
+
+<p>This is the Windows build after 1a1266cbb219. It was built and checked on Linux and has not been run on Windows yet. Wine ran an earlier build of the same skin (see below), but Wine is not Windows.</p>
+<h2>What changed since 1a1266cbb219</h2>
+<ul>
+  <li><b>The error log keeps error text.</b> Your sahibinden.com log had lines reading "[unread error]". The lazy console wrote errors nobody had looked at without their text. Now each such entry keeps the error's name, message and stack.
+    <ul>
+      <li>Those sahibinden errors were not a failure. They come from Cloudflare's widget checking whether developer tools are open. The same thing happens on Linux.</li>
+    </ul>
+  </li>
+  <li><b>Out of memory now leaves a record.</b> The first time a page's JavaScript runs out of memory, the error log gets one "js-heap" entry. It lists what filled the memory (objects, strings, arrays, shapes, atoms, bytes) and the page and frame address. There is at most one entry per page load. If the myanimelist "out of memory" comes back, export the log and that entry will be in it.</li>
+  <li><b>Frames</b> (inner pages, such as Cloudflare's check box):
+    <ul>
+      <li>Frames have <code>DOMException</code> now. Before this, a frame's check that should have failed with a SecurityError failed with "not a function".</li>
+      <li>A frame with no address, an empty address or about:blank fires its load event when it is added to the page, as HTML requires. Before, it never fired.</li>
+      <li><code>TextDecoder</code> accepts 'iso-8859-1' and the other windows-1252 names. Cloudflare's widget uses one of them, and the error used to stop it handling its worker's messages.</li>
+    </ul>
+  </li>
+  <li><b>Images we can size but not draw</b> now fire <code>load</code> with their real size, as HTML requires, and <code>decode()</code> on them fails with EncodingError. They take up their space on the page and draw nothing. Before, they fired <code>error</code> with a size of 0 x 0. Cloudflare's widget loads one image like this: a PNG whose pixel data has no zlib header, which our decoder refuses.</li>
+</ul>
+<h2>claude.ai and sahibinden.com</h2>
+<p>This build is not expected to get past the Cloudflare check on either site yet. The changes above fix standard behaviour on the check's path, but in our tests the check still stops at the same point.</p>
+<ul>
+  <li>Chrome solves sahibinden's check in about 4.3 s. Ours loads the widget's image now, then sends nothing more until the widget reports "crashed" after about 60 s. Chrome sends a second request about 2.3 s after that image.</li>
+  <li>Tried with the image fix: an offline replay and two live sahibinden loads. On these, firing the image's load event was not enough on its own.</li>
+</ul>
+<p>Nothing in this build is aimed at Cloudflare's checks. Windows has not been tried.</p>
+<h2>Please check</h2>
+<ol>
+  <li>sahibinden.com and claude.ai: wait up to two minutes and note what happens. Then export the error log. Its console lines should show the error text, never "[unread error]".</li>
+  <li>myanimelist.net, an anime page: leave it open for several minutes. If "out of memory" appears, export the error log at once. It should now contain a "js-heap" entry.</li>
+  <li>The console on a busy page: open it after the page has loaded. The earlier lines should be there, with their objects.</li>
+  <li>The reload button's arrow and a Chinese or Japanese page (e.g. ja.wikipedia.org): the glyphs should draw.</li>
+  <li>Open about: and check that the build shown is 2c2ef19efca5.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Under Wine</b> (an earlier build, on Linux): it starts in about 0.4 s and uses 75 MB with 3 tabs. Pages over HTTP and HTTPS, JavaScript, forms, images, the console, the palette and two pages side by side all worked. Alt+F4 restored the tabs on the next start. None of these numbers is from Windows.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>claude.ai and sahibinden.com, as above.</li>
+  <li>Favicons in .ico format fire error instead of load. We do not read ICO files.</li>
+  <li>Canvas drawing produces no pixels, so pages that read a canvas back get an empty one.</li>
+  <li>Logging from page workers is still read at once, not lazily.</li>
+  <li>No WebP or AVIF images on Windows yet.</li>
+  <li>SVG images (logos such as Hacker News' and Wikipedia's) are empty boxes. An image opened as the page shows its bytes as text.</li>
+  <li>CSS text-indent is not supported, so some hidden button labels such as "play" show as text.</li>
+  <li>Selection inside a text field is still whole-field only.</li>
+  <li>Downloads have no cancel or resume.</li>
+  <li>Icon fonts show their names.</li>
+  <li>YouTube can still stop after about a minute. Protected (DRM) video does not play.</li>
+</ul>

@@ -1,0 +1,5 @@
+== zig 0.17.0, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-unnamed.exe
+-rwxrwxr-x 1 meliksah meliksah 3730432 Nov  4 17:33 /home/meliksah/projects/browser/out/browser-2c2ef19efca5.exe
+b8e8530dc29ddcb1472faae054ac1737eed8eb3ccc7a25f520443e1c1c3e87f5  /home/meliksah/projects/browser/out/browser-2c2ef19efca5.exe
