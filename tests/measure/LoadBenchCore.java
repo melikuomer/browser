@@ -77,7 +77,12 @@ public final class LoadBenchCore {
         Skin skin = new Skin();
         Browser.Config config = HostSkin.config(js, 412, 780, 2.625f, null, "[\"en-US\",\"en\"]");
         config.userAgent = Browser.chromeUserAgent("16", "Linux");
-        config.filesDirectory = Files.createTempDirectory("loadbench-core").toString();
+        // load_bench.sh owns this directory (out/load-bench/run.*/<side>.*) and deletes it on every
+        // exit, so one JVM per side per round no longer leaves a directory behind (453 were found in
+        // /tmp, 1.2 GB of RAM, 2026-11-04).
+        Path files = Paths.get(System.getProperty("loadbench.files"));
+        Files.createDirectories(files);
+        config.filesDirectory = files.toString();
         // The m18 bench passed the environment with its own UA; the core takes the same JSON.
         config.environmentJson = "{\"userAgent\":\"" + config.userAgent + "\",\"languages\":[\"en-US\",\"en\"],"
                 + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"

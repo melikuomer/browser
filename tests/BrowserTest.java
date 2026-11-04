@@ -374,6 +374,15 @@ public final class BrowserTest {
         });
         server.start();
         Path files = Files.createTempDirectory("browser-test");
+        // The core writes its session and cache here. A shutdown hook, not the end of main, removes
+        // it, so a thrown check or timeout's SIGTERM does not leave one more directory in /tmp
+        // (which is RAM on this VM; 47 of them were found there 2026-11-04).
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try (java.util.stream.Stream<Path> walk = Files.walk(files)) {
+                walk.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            } catch (java.io.IOException ignored) {
+            }
+        }));
         RecordingSkin skin = new RecordingSkin();
         Browser.Config config = config(js);
         config.filesDirectory = files.toString();

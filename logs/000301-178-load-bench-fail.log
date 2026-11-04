@@ -1,0 +1,18 @@
+before: tmp loadbench* 0, out/load-bench/run.* 0
+(gcc 22.1.8 -O2 both sides; openjdk version "21.0.12.1" 2026-08-18 LTS; A = ab1cfa3 (m18), B = 6fcf0d1+dirty;
+ 1 rounds x A,B,A2, 1 loads per site per process after 1 warm-up; load at start 1.62 1.54 1.36)
+Exception in thread "main" java.nio.file.NoSuchFileException: /home/meliksah/projects/browser-wt/scratch/tests/fixtures/loads/no-such-site.map
+	at java.base/sun.nio.fs.UnixException.translateToIOException(UnixException.java:92)
+	at java.base/sun.nio.fs.UnixException.rethrowAsIOException(UnixException.java:106)
+	at java.base/sun.nio.fs.UnixException.rethrowAsIOException(UnixException.java:111)
+	at java.base/sun.nio.fs.UnixFileSystemProvider.newByteChannel(UnixFileSystemProvider.java:261)
+	at java.base/java.nio.file.Files.newByteChannel(Files.java:380)
+	at java.base/java.nio.file.Files.newByteChannel(Files.java:432)
+	at java.base/java.nio.file.spi.FileSystemProvider.newInputStream(FileSystemProvider.java:420)
+	at java.base/java.nio.file.Files.newInputStream(Files.java:160)
+	at java.base/java.nio.file.Files.newBufferedReader(Files.java:2910)
+	at java.base/java.nio.file.Files.readAllLines(Files.java:3405)
+	at dev.meliksah.browser.LoadBench.readMap(LoadBench.java:40)
+	at dev.meliksah.browser.LoadBench.main(LoadBench.java:376)
+EXIT 1
+after: tmp loadbench* 0, out/load-bench/run.* 0

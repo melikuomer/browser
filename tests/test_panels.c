@@ -958,6 +958,10 @@ static void phone_cases(void)
     snprintf(detail, sizeof detail, "panels %u; page %.0fx%.0f", host.panel_count, host.page_rect[2], host.page_rect[3]);
     check(host.panel_count == 0 && host.page_rect[2] == 412 && host.page_rect[3] == 752, "phone_reset_gives_the_page_back", detail);
     stop(&host);
+    char remove_command[1100];
+    snprintf(remove_command, sizeof remove_command, "rm -rf '%s'", directory);
+    if (system(remove_command) != 0)
+        printf("  (could not remove %s)\n", directory);
 }
 
 int main(int argument_count, char **arguments)

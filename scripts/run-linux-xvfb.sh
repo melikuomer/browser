@@ -5,7 +5,7 @@
 #     --binary PATH     default out/browser-dev-linux (scripts/build-linux.sh)
 #     --out PNG         default out/linux/screen.png
 #     --size WxH        window in device px, default 1100x800
-#     --profile DIR     XDG data/cache/config under DIR (kept); default a fresh temp directory
+#     --profile DIR     XDG data/cache/config under DIR (kept); default a fresh out/linux/profile.XXXXXX
 #     --timeout S       give up waiting for the load after S seconds (default 30)
 #     --settle S        after the load looks done, wait S seconds and check it still is (default 1)
 #     --wait-title T    also wait until the active tab's title starts with T
@@ -49,6 +49,7 @@ mkdir -p "$ROOT/out/linux" "$(dirname "$OUT")"
 GRAB=$ROOT/out/linux/linux_grab
 if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
     source "$HOME/tools/env.sh"
+    source "$ROOT/scripts/zig-cache.sh"
     timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_grab.c" -lX11 -lz -o "$GRAB" || exit 1
 fi
 XVFB_PID=
@@ -80,7 +81,10 @@ stop_x() {
     fi
 }
 if [ -z "$PROFILE" ]; then
-    PROFILE=$(mktemp -d /tmp/browser-linux-profile.XXXXXX)
+    # Kept after the run (the trace is read afterwards), so under out/, which goes with the
+    # worktree, rather than /tmp, which is RAM here and where these piled up unremoved.
+    mkdir -p "$ROOT/out/linux"
+    PROFILE=$(mktemp -d "$ROOT/out/linux/profile.XXXXXX")
 fi
 mkdir -p "$PROFILE"
 export XDG_DATA_HOME=$PROFILE/data XDG_CACHE_HOME=$PROFILE/cache XDG_CONFIG_HOME=$PROFILE/config

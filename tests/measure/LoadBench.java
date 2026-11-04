@@ -367,7 +367,9 @@ public final class LoadBench {
             JsEngine.setLayoutViewport(780, 2.625f);
             return made;
         }).get();
-        Path storeDirectory = Files.createTempDirectory("loadbench-pages");
+        // Owned and deleted by load_bench.sh, as in LoadBenchCore.
+        Path storeDirectory = Paths.get(System.getProperty("loadbench.files"));
+        Files.createDirectories(storeDirectory);
         PageStore store = new PageStore(storeDirectory.toFile(), PageStore.DEFAULT_MAXIMUM_PAGES, PageStore.DEFAULT_MAXIMUM_BYTES);
         for (int index = 5; index < arguments.length; index++) {
             String name = arguments[index];

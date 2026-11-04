@@ -8116,3 +8116,45 @@
   then logs/232841-182-download-page.log after adding #176's Wine depth numbers to the notes). index-windows*.html left
   untracked like previous releases. Not published; the coordinator publishes.
 - Disk 14988 MB free before the build, 14942 MB after. Read inbox up to 2026-10-28 (#131 entry).
+
+## #178 build/test scratch out of shared places (worker w-cb6e59, 2026-11-05)
+- Owner 2026-11-04: "dont use temp and use actual user folder". /tmp is tmpfs (1961 MB, RAM); ~/.cache/zig reached 15 GB.
+  Weekly usage 69 % at start. Read inbox up to 2026-10-28 (#131 entry). Branch scratch from main 6fcf0d1.
+- Leftovers found in /tmp before the fix: 47 browser-test* (tests/BrowserTest.java:376), 49 test-panels-phone-*
+  (tests/test_panels.c:921); the 453 loadbench-core dirs were already cleared by the owner.
+- Temp-dir leaks fixed (created, never deleted):
+  - tests/measure/LoadBenchCore.java:80 and tests/measure/LoadBench.java:370: directory now comes from -Dloadbench.files;
+    tests/measure/load_bench.sh makes out/load-bench/run.XXXXXX (one <side>.XXXXXX per JVM), removes each after its JVM
+    and the whole run dir from an EXIT trap (failure and timeout included).
+  - tests/BrowserTest.java:376: JVM shutdown hook deletes the files dir (runs after the session.bin check, on exceptions
+    and on SIGTERM too). Stays in /tmp like the other host tests.
+  - tests/test_panels.c phone_cases: rm -rf at the end, as its two sibling cases already did.
+  - tests/test262/run.sh: EXIT trap instead of a final rm (set -e skipped the rm on a failed compile).
+  - scripts/run-linux-xvfb.sh: the default profile is kept on purpose (trace read afterwards) but was never removed;
+    it now goes to out/linux/profile.XXXXXX instead of /tmp.
+- Checked, not changed (they clean up on every normal path or overwrite a fixed name): test_browser.c (8 mkdtemp, 8 rm -rf),
+  test_script_cache.c, test_network.c, test_error_log.c, test_about.c, test_session.c, test_panels.c's other two cases,
+  panels-screens.sh and make-m24-profile.sh (trap), linux_smoke/check.sh (rm unless KEEP=1), fetch-speedometer.sh (trap),
+  scripts/check.sh (mktemp work dir removed at the end, no set -e; /tmp/browser-check-*.txt fixed names),
+  tests/HostSkin.java:83 (probe-download-<name> in java.io.tmpdir, one fixed name per download name),
+  scripts/drive-linux.sh (DRIVE default /tmp/drive, fixed name). These still use /tmp; moving them all is a follow-up.
+- zig cache: new scripts/zig-cache.sh holds the one assignment and its reason:
+  ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-<worktree>/out/zig-cache}. Sourced by scripts/build-windows.sh,
+  build-linux.sh, build-macos.sh, drive-linux.sh, run-linux-xvfb.sh, tests/run.sh (its children such as
+  windows_compile.sh/macos_compile.sh inherit it) and tests/measure/load_bench.sh. scripts/check-linux.sh runs only
+  readelf/ldd, not zig: unchanged. scripts/build.sh uses the NDK's clang: unchanged. Not covered: ~25 other
+  tests/*.sh and tests/measure/*.sh that source env.sh and compile (env.sh's cc/gcc/clang are zig cc).
+- Host suites (zig cc = clang 22.1.8, openjdk 21.0.12.1, load 0.04 at start) [logs/233229-178-host-suites.log]:
+  `suites failed 0`, exit 0, 47 suites; panels `passed 137 failed 0 skipped 0`, BrowserTest `passed 33 failed 0
+  skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)`; html5lib_tokenizer `passed 6976
+  failed 0 skipped 60` (the standing skips, the only skips). 1669 s with a cold out/zig-cache (307 MB after);
+  not A/B-measured against a warm global cache.
+  - /tmp after the run: browser-test 47 -> 47, test-panels-phone 49 -> 49 (no new directories).
+  - ~/.cache/zig during the run: 128 new manifests (h/), 126 naming browser-wt/tprof (another worker's diag build from
+    main's scripts), 2 zig housekeeping, 0 naming browser-wt/scratch.
+- load_bench.sh 1 1 example [logs/000107-178-load-bench-ok.log]: exit 0, A/B/A2 RESULT lines; /tmp/loadbench* 0 -> 0,
+  out/load-bench/run.* 0 -> 0. Failure path, site no-such-site [logs/000301-178-load-bench-fail.log]: the JVM throws
+  NoSuchFileException, exit 1; run.* 0 -> 0.
+- run-linux-xvfb.sh default profile [logs/*-178-xvfb-default-profile.log]: profile at out/linux/profile.*, /tmp
+  browser-linux-profile 0 -> 0. The data: URL was taken as a search, so this check made one live google.com request.
+- ASan+UBSan: deferred (owner 2026-11-03).
