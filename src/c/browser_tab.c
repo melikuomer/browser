@@ -978,6 +978,7 @@ enum {
     DECODED_BROKEN = 0,
     DECODED_PIXELS = 1,
     DECODED_PLATFORM = 2,
+    DECODED_SIZE_ONLY = 3,  // image.natural_* only: the header decoded, the pixels did not
 };
 
 typedef struct DecodedEvent {
@@ -1026,6 +1027,8 @@ static void *decode_main(void *argument)
             status = image_decode(job->bytes, job->length, job->maximum_width, job->maximum_height, &event.image);
         if (status == IMAGE_DECODE_OK) {
             event.kind = DECODED_PIXELS;
+        } else if (status == IMAGE_DECODE_SIZE_ONLY) {
+            event.kind = DECODED_SIZE_ONLY;
         } else if (status == IMAGE_DECODE_UNSUPPORTED && browser->platform.decode_image
                    && browser->platform.decode_image(browser->platform.context, job->bytes, job->length, job->maximum_width, job->maximum_height,
                                                      &event.platform_image) == 0) {
@@ -1321,7 +1324,8 @@ void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
         if (event.serial != js_tab_page_serial(tab->js)) {
             image_decoded_free(&event.image);
         } else {
-            js_tab_frame_image_settled(tab->js, event.frame_realm, event.index, event.version, event.kind == DECODED_PIXELS ? &event.image : NULL,
+            int has_size = event.kind == DECODED_PIXELS || event.kind == DECODED_SIZE_ONLY;
+            js_tab_frame_image_settled(tab->js, event.frame_realm, event.index, event.version, has_size ? &event.image : NULL,
                                        event.kind == DECODED_PLATFORM ? platform_size : NULL);
         }
         tab_after_script(browser, tab);
@@ -1339,7 +1343,7 @@ void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
         start_image_fetches(browser, tab);
         return;
     }
-    if (event.kind == DECODED_PIXELS) {
+    if (event.kind == DECODED_PIXELS || event.kind == DECODED_SIZE_ONLY) {
         if (js_tab_image_install(tab->js, event.serial, event.index, &event.image) && event.index < document->image_count) {
             PageImage *image = &document->images[event.index];
             if (image->state == IMAGE_DECODED && image->pixels) {

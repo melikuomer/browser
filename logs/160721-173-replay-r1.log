@@ -1,0 +1,5 @@
+/home/meliksah/projects/browser-wt/ciimg/scripts/drive-linux.sh: line 47: /home/meliksah/projects/browser-wt/ciimg/out/c173/r1/home/tools/env.sh: No such file or directory
+/home/meliksah/projects/browser-wt/ciimg/scripts/drive-linux.sh: line 52: /home/meliksah/projects/browser-wt/ciimg/out/c173/r1/home/tools/env.sh: No such file or directory
+started pid 1168827 on display :100 in /home/meliksah/projects/browser-wt/ciimg/out/c173/r1/drive
+stopped
+done /home/meliksah/projects/browser-wt/ciimg/out/c173/r1

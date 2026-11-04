@@ -100,6 +100,21 @@ static void test_formats(void)
         corrupt[index] = (uint8_t)(index * 37);
     check(image_decode(corrupt, sizeof corrupt, 0, 0, &image) == IMAGE_DECODE_BROKEN, "corrupt_png_broken", NULL);
     free(png);
+    // A valid IHDR (3x2, 8-bit gray) over an IDAT that is not a zlib stream: the dimensions are
+    // known, the pixels are not. HTML calls that image completely available, not broken: it fires
+    // load with its natural size, and only decode() reports the bad data (#173: Turnstile's ci
+    // image is such a file).
+    static const uint8_t size_only[] = {
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00,
+        0x00, 0x02, 0x08, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x1f, 0x39, 0xc6, 0x00, 0x00, 0x00, 0x08, 0x49, 0x44, 0x41, 0x54, 0x01, 0xe0, 0x07,
+        0x1f, 0x55, 0xaa, 0x12, 0x34, 0xaf, 0x8b, 0x68, 0xa5, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+    ImageDecodeStatus size_status = image_decode(size_only, sizeof size_only, 0, 0, &image);
+    snprintf(detail, sizeof detail, "status %d natural %ux%u pixels %p", (int)size_status, image.natural_width, image.natural_height,
+             (void *)image.pixels);
+    check(size_status != IMAGE_DECODE_OK && size_status != IMAGE_DECODE_BROKEN && image.natural_width == 3 && image.natural_height == 2 &&
+              !image.pixels,
+          "undecodable_pixels_keep_their_size", detail);
+    image_decoded_free(&image);
     check(image_decode((const uint8_t *)"", 0, 0, 0, &image) == IMAGE_DECODE_BROKEN, "empty_broken", NULL);
     check(image_decode((const uint8_t *)"<svg xmlns='http://www.w3.org/2000/svg'/>", 41, 0, 0, &image) == IMAGE_DECODE_UNSUPPORTED,
           "svg_unsupported", NULL);

@@ -7928,3 +7928,21 @@
 - Speedometer, PORT 8172 [logs/152414-172-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
   under pipefail, as before. Server stopped by PID 1165086 (0 listening on 8172).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
+
+## #173: Turnstile's ci image fires load (2026-11-04, branch ciimg from main 0fd84df)
+- Finding (NOTES "#173"): the widget's ci image is a PNG with a valid header and an IDAT that is raw DEFLATE without
+  the zlib wrapper; stb refuses the pixels, image_decode answered BROKEN and the widget got `error` with 0x0. HTML:
+  dimensions known = completely available = `load`; decode() rejects with EncodingError. Fixed (IMAGE_DECODE_SIZE_ONLY,
+  IMAGE_UNDECODABLE): src/c/image.c, image.h, browser_tab.c, js_web.c, src/js/prelude.js.
+- Red: logs/161620-173-red-images-browser.log (images 73/1/0, browser 236/5/0). Green: logs/161900-173-green-images-browser.log
+  (images 74/0/0, browser 241/0/0).
+- Host suites [logs/163337-173-host-suites.log], clang 22.1.8, no JDK on PATH (java: command not found; the JNI suites
+  ran as they do in run.sh): `suites failed 0`, exit 0; images `passed 74 failed 0 skipped 0`; browser `passed 241
+  failed 0 skipped 0`; js_dom 105/0/0; js_frames 52/0/0; web_globals 505/0/0; layout 300/0/0; wpt_fast `passed 273
+  failed 265 skipped 0 (regressions 0, improved 17)`; html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the
+  standing skips, the only skips).
+- Speedometer, PORT 8173 [logs/165902-173-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep.
+  Server stopped by PID 1183640 (0 listening on 8173).
+- Not unblocked: replay (out/c173/r3, r4) and two live sahibinden loads (out/c173/live1, live2): ci now loads, no
+  second widget fo follows (NOTES "#173" checkpoint 4). ASan+UBSan: deferred (owner 2026-11-03). No A/B: the change
+  adds one branch on a decode failure path only.
