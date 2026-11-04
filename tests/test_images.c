@@ -115,6 +115,43 @@ static void test_formats(void)
               !image.pixels,
           "undecodable_pixels_keep_their_size", detail);
     image_decoded_free(&image);
+    // ICO (#177, favicon.ico): a 16x16 BMP entry and the 40x30 quad.png as a PNG entry. The
+    // largest entry stands for the file, and a PNG entry decodes in full; an ICO of BMP entries
+    // only keeps the entry's size (load fires, nothing painted).
+    size_t quad_length;
+    uint8_t *quad = load("quad.png", &quad_length);
+    size_t ico_length = 6 + 2 * 16 + 48 + quad_length;
+    uint8_t *ico = calloc(1, ico_length);
+    ico[2] = 1;
+    ico[4] = 2;
+    uint8_t *entry = ico + 6;
+    entry[0] = 16;
+    entry[1] = 16;
+    entry[8] = 48;
+    entry[12] = 6 + 32;
+    entry = ico + 6 + 16;
+    entry[0] = 40;
+    entry[1] = 30;
+    entry[8] = (uint8_t)quad_length;
+    entry[9] = (uint8_t)(quad_length >> 8);
+    entry[12] = (uint8_t)(6 + 32 + 48);
+    ico[6 + 32] = 40;  // the BMP entry's DIB header size
+    memcpy(ico + 6 + 32 + 48, quad, quad_length);
+    ImageDecodeStatus ico_status = image_decode(ico, ico_length, 0, 0, &image);
+    detail[0] = 0;
+    check(ico_status == IMAGE_DECODE_OK && image.natural_width == 40 && image.natural_height == 30 && pixel_is(&image, 5, 5, 255, 0, 0, 255, 1),
+          "ico_png_entry_decodes", detail);
+    image_decoded_free(&image);
+    ico[4] = 1;  // only the BMP entry
+    ico_status = image_decode(ico, ico_length, 0, 0, &image);
+    snprintf(detail, sizeof detail, "status %d natural %ux%u", (int)ico_status, image.natural_width, image.natural_height);
+    check(ico_status == IMAGE_DECODE_SIZE_ONLY && image.natural_width == 16 && image.natural_height == 16 && !image.pixels,
+          "ico_bmp_entry_size_only", detail);
+    image_decoded_free(&image);
+    ico[4] = 0;
+    check(image_decode(ico, ico_length, 0, 0, &image) == IMAGE_DECODE_BROKEN, "ico_without_entries_broken", NULL);
+    free(ico);
+    free(quad);
     check(image_decode((const uint8_t *)"", 0, 0, 0, &image) == IMAGE_DECODE_BROKEN, "empty_broken", NULL);
     check(image_decode((const uint8_t *)"<svg xmlns='http://www.w3.org/2000/svg'/>", 41, 0, 0, &image) == IMAGE_DECODE_UNSUPPORTED,
           "svg_unsupported", NULL);

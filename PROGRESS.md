@@ -7977,3 +7977,39 @@
 - Page: previous kept as download-page/index-windows-1a1266cbb219.html; notes download-page/notes-2c2ef19efca5-exe.html
   (#167 error text kept, #161 js-heap entry, #169 frame fixes, #173 size-only image load; Turnstile not expected to pass);
   download-page.py + verify-download-page.py [logs/173418-175-download-page.log]: `OK`. Not published; not run on Windows.
+
+## #177 (worker w-900d7b): sahibinden Turnstile: why most widgets never request ci (2026-11-04)
+
+- Start: weekly all-models 65 % (< 85 %). Disk 1385 MB free. INBOX read to the #131 entry (last). Worktree
+  ~/projects/browser-wt/tci, branch tci from main 655eed3. Recordings read in place only (ciimg/out/c173/live2/rec).
+- Read in place: api.js (live2 rec 0004, 86756 B) oi() builds its widget diagnostics from
+  `{height: innerHeight, visibilityState: document.visibilityState, width: innerWidth}`; ours had no
+  document.visibilityState (undefined). frameElement: undefined at top level (a bare `frameElement` threw
+  ReferenceError), and in a cross-origin frame it was the embedder's iframe element (src/c/js_seam.c install_frame);
+  HTML and Chrome give null for both. Standard gaps on the widget's path; whether they decide the ci request is
+  not known (the VM is opaque).
+- Fix 1 (standard): window.frameElement null at top level (src/js/prelude.js) and null in a frame whose origin
+  differs from the nearest non-about: ancestor's (src/c/js_seam.c install_frame); document.visibilityState 'visible',
+  document.hidden false (prelude.js, next to hasFocus). Red [logs/220152-177-red-js-frames.log]: js_frames `passed 56
+  failed 2 skipped 0`; green [logs/220348-177-green-js-frames.log]: `passed 58 failed 0 skipped 0`.
+- Fix 2 (standard, owner's favicon note): ICO decode in image_decode (src/c/image.c): largest entry; a PNG entry
+  decodes in full, a BMP entry gives its size only (load fires). Red [logs/220443-177-red-images.log] images `passed 74
+  failed 3 skipped 0`; green [logs/220524-177-green-images.log] `passed 77 failed 0 skipped 0`.
+- Live load 1 (out/c177/live1, 22:06, 120 s, out/browser-dev-linux = this branch -O2, sha256 9df33ff7..., build
+  [logs/220547-177-build-dev.log]): still no ci. Widget 1: frame fo 200 at +0, pat 401 at +9.09 s, brunhild connect
+  fail, nothing more; api.js "Turnstile Widget seem to have crashed" and the page retried (checkLoading 403 at
+  +59 s). Widget 2: fo, then pat/brunhild +6.35 s, nothing more. Chrome's fo -> pat is 0.53 s (owner HAR):
+  the widget's VM run before pat is 12-17x longer here, on the core thread (#154's overrun). favicon.ico 200 both
+  times (ICO decode now gives it load; not traced live).
+- Host suites (clang 22.1.8, openjdk 21.0.12.1) [logs/222516-177-host-suites.log]: `suites failed 0`, exit 0;
+  js_frames 58/0/0, images 77/0/0, browser 241/0/0, web_globals 505/0/0, wpt_fast `passed 273 failed 265 skipped 0
+  (regressions 0, improved 17)` (same as main), html5lib_tokenizer skipped 60 (the standing skips). A first run
+  died at link time: ~/.cache/zig objects vanished mid-run (disk went 1.2 GB -> 15 GB free, a cleanup outside this
+  worker); rerun clean.
+- Speedometer, PORT 8177 [logs/222311-177-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing
+  grep. Server stopped by PID 1219396.
+- Result: two standard gaps and the ICO decode fixed; the widget still never requests ci in the one live load. The
+  measured difference left on that step is the VM run before pat: 6.4-9.1 s here, 0.53 s in Chrome. My reading,
+  not shown: the widget decides from timing/data it collected in that run, so the next lever is engine speed on the
+  widget's interpreter loop (#154 profile: 92 % inside quickjs.c), not a missing callback. ASan+UBSan: deferred
+  (owner 2026-11-03). Not merged, no build/publish.

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
 #include "error_log.h"
@@ -1744,7 +1745,30 @@ static int install_frame(JsPage *parent, uint32_t element, JsPage *frame)
         int flags = JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE;
         JS_DefinePropertyValueStr(context, global, "parent", JS_GetGlobalObject(parent->context), flags);
         JS_DefinePropertyValueStr(context, global, "top", JS_GetGlobalObject(top->context), flags);
-        JS_DefinePropertyValueStr(context, global, "frameElement", js_dom_wrap(parent, element), flags);
+        // frameElement is null unless the parent document is same origin (HTML "frameElement"):
+        // a widget from another site must not reach into its embedder's DOM, and checks it
+        // (#177). about:blank and about:srcdoc frames take their creator's origin; so does a
+        // parent that is one of them, so the comparison is with the nearest non-about: ancestor.
+        const JsPage *origin_parent = parent;
+        while (origin_parent->parent && (!origin_parent->url || strncmp(origin_parent->url, "about:", 6) == 0))
+            origin_parent = origin_parent->parent;
+        int same_origin = 1;
+        if (frame->url && strncmp(frame->url, "about:", 6) != 0 && origin_parent->url) {
+            // The origin of an http(s) URL is its scheme and authority: the text before the
+            // first '/', '?' or '#' after "://" (url.c is not in every program js_seam.c links into).
+            const char *frame_origin_end = strstr(frame->url, "://");
+            const char *parent_origin_end = strstr(origin_parent->url, "://");
+            if (frame_origin_end)
+                frame_origin_end += 3 + strcspn(frame_origin_end + 3, "/?#");
+            if (parent_origin_end)
+                parent_origin_end += 3 + strcspn(parent_origin_end + 3, "/?#");
+            size_t frame_origin_length = frame_origin_end ? (size_t)(frame_origin_end - frame->url) : 0;
+            size_t parent_origin_length = parent_origin_end ? (size_t)(parent_origin_end - origin_parent->url) : 0;
+            same_origin = frame_origin_length > 0 && frame_origin_length == parent_origin_length &&
+                          strncasecmp(frame->url, origin_parent->url, frame_origin_length) == 0;
+        }
+        JSValue frame_element = same_origin ? js_dom_wrap(parent, element) : JS_NULL;
+        JS_DefinePropertyValueStr(context, global, "frameElement", frame_element, flags);
         JS_FreeValue(context, global);
     }
     for (uint32_t index = 0; index < parent->frame_count; index++) {
