@@ -1,0 +1,12 @@
+errorlog: rounds base 15, new 15, base2 15
+  median of medians: base 30506.0 us, new 35217.8 us, base2 30428.0 us
+  new/base 1.1545, min/min 1.1654; A/A floor [-1.2 %, +0.6 %] of base
+  verdict: slower by 15.4 %
+objects: rounds base 15, new 15, base2 15
+  median of medians: base 34584.8 us, new 34645.2 us, base2 34685.2 us
+  new/base 1.0017, min/min 1.0067; A/A floor [-1.2 %, +1.8 %] of base
+  verdict: within noise
+widget: rounds base 15, new 15, base2 15
+  median of medians: base 30124.0 us, new 30151.0 us, base2 29949.8 us
+  new/base 1.0009, min/min 1.0116; A/A floor [-1.5 %, +0.5 %] of base
+  verdict: within noise

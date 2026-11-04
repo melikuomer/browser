@@ -4233,3 +4233,36 @@ compares against the wrong realm's getter and reads `[getters: stack]`.
 Tests (red before, green after): tests/test_error_log.c test_console_error_keeps_text (9 checks red
 [logs/122603-167-red-error_log.log], 30/0 green [logs/123012-167-green-error_log.log]); tests/test_browser.c
 console_error_export_after_frame_gone_keeps_text (red: `| [unread error]` [logs/123208-167-red-browser.log]).
+- **Measured (A)'s cost.** tests/measure/console_ab.sh, clang -O2, 15 rounds A/B/A2, 10 000 calls, console closed;
+  console_bench.c gained an `errorlog` workload (console.error('%c%o', css, error): 9 000 of them settle past the
+  bound and now read the error's data). vs main e5f901d [logs/130900-167-console-ab-vs-main-verdict.log]: objects
+  within noise (1.0013, floor [-0.5 %, +1.3 %]), widget within noise (1.0026, floor [-0.3 %, +1.7 %]), errorlog
+  slower by 16.0 % (30.6 -> 35.5 ms, about 0.5 us per settled console.error, floor [+0.1 %, +1.7 %]). Accepted: it is
+  the price of a log entry that says what was logged, and only console.error pays it. vs pre-#162 cc49d4f
+  [logs/133300-167-console-ab-vs-cc49d4f-verdict.log]: objects faster by 41.3 % (59.5 -> 34.9 ms, floor [-1.3 %,
+  +3.4 %]), widget faster by 73.7 % (115.0 -> 30.2 ms, floor [-1.4 %, +0.6 %]), errorlog faster by 69.9 % (117.5 ->
+  35.4 ms, floor [-1.1 %, +0.4 %]): #162's speedup is kept. (A run against 37526ae, #162's own first commit and not
+  its base, is in logs/131900-167-console-ab-vs-37526ae*.log; console_ab.sh now applies its pre-#162 shim only to a
+  base that lacks js_tab_console_format.)
+
+**(B) on Linux with (A) in place (fixed build, one live load each, 2026-11-04 10:17 and 10:20 UTC).**
+sahibinden.com [reports/sahibinden/2026-11-04-linux-c167-errorlog.txt, -console.txt]: 403 at +0.6 s; the first
+widget (2uidj) logged nothing at all and api.js printed "Turnstile Widget seem to have crashed" at +60 s, reload; the
+second (c9sls) ran the probe battery 9.9 s after its 403 and crashed the same way; the third started. claude.ai
+[reports/sahibinden/2026-11-04-linux-c167-claude-errorlog.txt]: 403 at 10:20:31, the 4 probe console.errors at
+10:20:39.65 (+8.6 s; the owner's Windows: +6 s), crashed at +62 s, reload into /login 403. The error log now reads
+`Error [getters: name, message, stack]` / `{}` / `[unread object]`: the probe objects as they are.
+The owner's Windows log has the same shape: probes 5-7 s after some loads (09:06:52, 09:07:00, 09:10:21), none after
+others (09:08:02, 09:09:08), and the next 403 65-75 s later (the crash-and-reload loop). So:
+- The Windows behaviour reproduces on Linux; it is not Windows-only (the coordinator's guess). Wine not run: nothing
+  differs to explain.
+- No call fails. The console.errors are the widget's devtools probes, and no uncaught error, missing API or
+  console.error other than the probes appears in the two exported error logs (kinds: http-status 2,
+  js-console-error 4, each) or in the console text of the four Linux loads (0 "Uncaught" lines). "Which call it fails on" has no answer
+  in the console: the widget gives up silently, as #148 found (overrunBegin, then heartbeats until api.js declares it
+  crashed at ~60 s; #148 measured ~80 s).
+- "It does not take 10 minutes": consistent: each widget is abandoned after ~60-75 s and the page reloads into a new
+  challenge, forever.
+- What is left is #148's open question, what the widget waits for after its fingerprint stage. The next step that
+  would decide it is still #148's: instrument the widget's VM where it stops scheduling work (last functions run
+  before the idle period, out/c148/diagtree's diagnostic QuickJS). Not done here.

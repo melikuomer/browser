@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/errlog/out/browser-c167-linux
+-rwxrwxr-x 1 meliksah meliksah 3202584 Nov  4 13:17 /home/meliksah/projects/browser-wt/errlog/out/browser-c167-linux
+45ba4574c9ad6e7b88a748fe6cd28ca840b96ef898e57e172dcc474ab1d4614b  /home/meliksah/projects/browser-wt/errlog/out/browser-c167-linux

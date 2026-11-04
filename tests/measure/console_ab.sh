@@ -33,7 +33,10 @@ printf '#include "js_seam.h"\nstatic inline unsigned js_tab_console_format(JsTab
 for side in base new; do
     C=$BUILD/$side/src/c
     SHIM=""
-    [ "$side" = base ] && SHIM="-include $BUILD/base_shim.h"
+    # Only a base from before #162 lacks it; a later base (#167 measured against #162) has its own.
+    if [ "$side" = base ] && ! grep -q js_tab_console_format "$C/js_seam.h"; then
+        SHIM="-include $BUILD/base_shim.h"
+    fi
     SOURCES=""
     for name in js_seam js_dom js_web js_worker webcrypto error_log cookie script_cache media media_mp4 media_webm media_player media_fake arena \
                 html_tokenizer html_tree dom layout selector form image css style text_select; do
