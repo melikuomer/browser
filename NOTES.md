@@ -4442,7 +4442,7 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
   [logs/211622-176-stackdepth-linux.log, logs/211639-176-stackdepth-windows-wine.log, logs/211632-176-node-depth.log]
 - Decision: the limit comes from the calling thread's real stack (src/c/js_seam.c set_stack_limit, at runtime creation
   and every js_budget_begin): half of what is left below the caller, capped at 8 MB (PAGE_JS_STACK_BYTES). On the
-  16 MB core threads that is the 8 MB cap: V8's react-shaped depth on Linux, 72 % of it on Windows. Not 12 MB: on
+  16 MB core threads that is just under the cap (8025 KB measured on the Linux core thread, diag-load2): V8's react-shaped depth on Linux, 72 % of it on Windows. Not 12 MB: on
   a 16 MB thread that leaves 4 MB for the native code page JS calls into after QuickJS's last check (layout of a
   512-deep DOM, regexp, JSON, structured clone at 1000 levels), and nothing measured needs it yet. Not a fixed number:
   a fixed limit is only safe for one thread size. Measured: 1 MB of JS on a 1 MB thread (a JVM thread's default,
@@ -4453,4 +4453,5 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
   main thread by reading /proc/self/maps.
 - Workers keep their fixed 3 MB on a 4 MB thread (src/c/js_worker.c:37-38): both numbers are theirs.
 - Not verified: GetCurrentThreadStackLimits on real Windows (documented to return the reservation; the exe was not
-  run on Windows); the fiber depth claude.ai/login actually reaches (see PROGRESS for the live loads).
+  run on Windows); the fiber depth claude.ai/login actually reaches: both live loads (diagnostic build) stayed on the
+  Cloudflare challenge (#177's stall), so the sign-in page's React never committed here.

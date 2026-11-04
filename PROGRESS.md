@@ -8017,3 +8017,14 @@
 - Host suites (clang 22.1.8, openjdk 21.0.12.1) [logs/212325-176-host-suites.log]: `suites failed 0`, run.sh exit 0.
   js_seam `passed 63 failed 0 skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)` and
   html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips), both identical to main's #174 run.
+- Speedometer, PORT 8176 [logs/214923-176-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing
+  grep. Server stopped by PID (1214001), port free after.
+- Live loads (2, one at a time, diagnostic build = this branch + a stack high-water print in quickjs.c
+  js_check_stack_overflow, out/c176/diag.diff, never in the tree; out/c176/live.sh, private Xvfb, honest UA as built)
+  [logs/214959-176-build-diag.log, logs/215405-176-build-diag2.log]: diag-load1 21:52 120 s, diag-load2 21:56 180 s
+  (out/c176/live-loads.txt). Both: /login -> Cloudflare challenge, "Verifying..." to the end (shot-120s / shot-180s),
+  never the sign-in page, so vendor-frame's commit never ran; no RangeError in either. Page JS limit on the Linux
+  core thread: 8025 KB (measured, diag-load2 out.log); deepest page JS stack on the challenge: 67 KB. Not repeated
+  further (brief: a few loads, never in a loop). The depth claude.ai's sign-in tree needs stays not measured.
+- Cleanup: deleted my out/host (246 MB), diag objects, the wine prefix; kept out/c176 tools, binary and load dirs.
+- ASan+UBSan: deferred (owner 2026-11-03). Not merged, no build/publish.
