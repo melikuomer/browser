@@ -12,6 +12,7 @@
 #include "check.h"
 #include "error_log.h"
 #include "js_test_util.h"
+#include "js_page.h"
 
 static char *formatted(void)
 {
@@ -327,6 +328,70 @@ static void test_console_error_keeps_text(const char *fixtures)
     js_process_destroy(process);
 }
 
+// #161: Taboola on myanimelist hit the page's JS heap cap on the owner's Windows machine and the
+// log said only "InternalError: out of memory" and "null", once a second. The first out-of-memory
+// in a page load writes one js-heap entry with what the heap held, so an exported log says which
+// allocation grew. Once per load: the page keeps failing every second after that, and 256 copies
+// of the same numbers would push everything else out of the ring.
+static void run_out_of_memory(JsTab *tab)
+{
+    // Leave a little room over what the page holds now, then allocate from a frame's timer.
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(tab->page->runtime, &usage);
+    JS_SetMemoryLimit(tab->page->runtime, (size_t)usage.malloc_size + 2 * 1024 * 1024);
+    const char *script =
+        "var f = document.createElement('iframe'); document.body.appendChild(f);"
+        "f.contentWindow.eval(\"setTimeout(function grow() { var held = []; for (;;) held.push({n: held.length, s: 'x' + held.length}); }, 0);"
+        "setTimeout(function again() { var held = []; for (;;) held.push([held.length]); }, 0);\");";
+    js_tab_run_script(tab, script, strlen(script), "inline");
+    js_tab_run_timers(tab);
+}
+
+static void test_out_of_memory_logs_heap_once(const char *fixtures)
+{
+    error_log_clear();
+    JsProcess *process = js_test_process_with_prelude(fixtures);
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse("", 0), "https://site.test/oom");
+    // A page's own `throw null` far below the cap is not an out-of-memory: no heap entry.
+    js_tab_run_script(tab, "throw null;", 11, "inline");
+    char *text = formatted();
+    check(count_of(text, " js-uncaught ") == 1 && count_of(text, " js-heap ") == 0, "thrown_null_below_cap_no_heap_entry", text);
+    free(text);
+    error_log_clear();
+    run_out_of_memory(tab);
+    text = formatted();
+    // QuickJS throws null when it cannot allocate the InternalError either (the owner's
+    // "Uncaught null"); with the stack still holding everything that is what both timers get.
+    check(count_of(text, " js-uncaught ") >= 2, "oom_both_timers_ran_out", text);
+    check(count_of(text, " js-heap ") == 1, "oom_one_heap_entry_per_load", text);
+    const char *entry = strstr(text, " js-heap https://site.test/oom ");
+    check(entry != NULL, "oom_heap_entry_names_top_page", text);
+    if (entry) {
+        const char *end = strchr(entry, '\n');
+        size_t length = end ? (size_t)(end - entry) : strlen(entry);
+        char line[1100];
+        snprintf(line, sizeof line, "%.*s", (int)length, entry);
+        printf("  (entry:%s)\n", line);
+        check(strstr(line, "| out of memory: heap ") != NULL && strstr(line, " limit ") != NULL && strstr(line, " peak ") != NULL && strstr(line, "; objects ") != NULL &&
+                  strstr(line, "; strings ") != NULL && strstr(line, "; arrays ") != NULL && strstr(line, "; shapes ") != NULL &&
+                  strstr(line, "; atoms ") != NULL && strstr(line, "; functions ") != NULL,
+              "oom_heap_entry_has_usage_rows", line);
+        check(strstr(line, "; frame about:blank") != NULL, "oom_heap_entry_names_frame", line);
+    }
+    free(text);
+    // A new page load is a new budget: its first out-of-memory writes its own entry.
+    error_log_clear();
+    js_tab_navigate(tab, html_parse("", 0), "https://site.test/oom2");
+    run_out_of_memory(tab);
+    text = formatted();
+    check(count_of(text, " js-heap https://site.test/oom2 ") == 1, "oom_next_load_logs_again", text);
+    free(text);
+    free(take_console(tab));
+    js_tab_destroy(tab);
+    js_process_destroy(process);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -336,5 +401,6 @@ int main(int argc, char **argv)
     test_crash_child();
     test_js_paths(fixtures);
     test_console_error_keeps_text(fixtures);
+    test_out_of_memory_logs_heap_once(fixtures);
     return check_summary("error_log");
 }

@@ -38,7 +38,7 @@ static uint64_t next_sequence = 1;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
 static const char *const kind_names[ERROR_KIND_COUNT] = {
-    "unknown", "js-uncaught", "js-console-error", "missing-web-api", "network", "http-status", "parse-limit", "native-crash", "java-crash", "config",
+    "unknown", "js-uncaught", "js-console-error", "missing-web-api", "network", "http-status", "parse-limit", "native-crash", "java-crash", "config", "js-heap",
 };
 
 const char *error_kind_name(ErrorKind kind)

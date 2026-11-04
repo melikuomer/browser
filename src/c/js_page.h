@@ -118,6 +118,7 @@ typedef struct JsPage {
     uint32_t rejection_capacity;
     JSRuntime *runtime;
     JsHeapCount js_heap;  // the top page's only (frames share its runtime)
+    uint8_t heap_logged;  // the top page's only: this load already wrote its js-heap entry
     JSContext *context;
     Document *document;  // its arena is the page arena; JsPage itself lives in it
 
