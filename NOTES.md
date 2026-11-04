@@ -4287,3 +4287,55 @@ and settling, P = a posted message's JSON. Recording: ~/projects/browser-wt/qjs/
   Node in the widget frame, and z8 (1:1:512839) posts a message to the parent. Nothing else is registered after it.
   Reading: the widget switched to its interactive step and waits for a click. Checking next what was posted and
   which node got the listener.
+
+### #169 checkpoint 2 (2026-11-04)
+
+- Correction to checkpoint 1: the click listener registered at ~11.7 s belongs to the overrun
+  "feedback" link (feedbackOrigin 'overrunning'), not an interactive checkbox. It is not the wait.
+- Finding A (fixed in the tree, uncommitted at this point): a frame's realm had no DOMException.
+  QuickJS-ng adds it only to the first context of a runtime; frames share their page's runtime.
+  The widget's `history.replaceState({}, '', 'https://example.org/')` probe threw TypeError
+  "not a function" (prelude.js:65 domError) instead of SecurityError. Fix src/c/js_seam.c page
+  creation (JS_AddIntrinsicDOMException when the realm lacks it); red/green in tests/test_browser.c
+  frame_dom_exception_cases (logs/135427-169-red-browser.log 228/4/0, logs/135650-169-green-browser.log
+  232/0/0). Replay f1 with the fix still stalls: real, not the unblocker.
+- Finding B (fixed, a real gap, not the unblocker): an iframe inserted by script with no src, an
+  empty src or src=about:blank never fired load. HTML "process the iframe attributes" on initial
+  insertion runs the iframe load event steps at once; Chrome and Firefox fire it inside appendChild.
+  The widget sets `iframe.onload`/`onerror` on such an iframe (replay f6, H line from w1:1:388681)
+  before appending it. Fix: js_dom_frame_attach (src/c/js_seam.c) reports a first insertion that
+  needs no navigation; connect_subtree (src/c/js_dom.c) fires load on those after the subtree walk.
+  Red/green test_browser frame_blank_load_cases (logs/141912-169-red2-browser.log 232/4/0,
+  logs/142004-169-green2-browser.log 236/0/0). Replay g1 with it: same stall.
+- Finding C (fixed, changes the widget's path): TextDecoder refused 'iso-8859-1' (blob.js:115
+  RangeError inside the widget's worker-message handler, w1:1:631367). Encoding Standard: it, latin1,
+  ascii and 11 more are labels of windows-1252. Fix in src/js/blob.js (labels + the 0x80-0x9F table).
+  Red/green test_web_globals (logs/142401-169-red3-web_globals.log 503/2/0, logs/142506-169-green3-web_globals.log
+  505/0/0). With it the widget no longer sends its `eb/.../chl_api_m` POST (replay g2): that POST
+  was its error beacon for this exception.
+- Still the wait (replay g2 and one live load live1 with all three fixes, 2026-11-04 ~14:30): live
+  requests are fo, ci, pat, then nothing from the widget until api.js reports at ~60 s and the
+  page retries. In the replay every promise the widget awaited has settled by ~7 s, every worker job
+  has answered (brunhild rejected: IPv6-only host, no IPv6 route here), every timeout fired, and no
+  on* handler or listener is left that the flow is known to need (the remaining ones are
+  click/keydown/pointer*/wheel/touchstart input listeners and the feedback link). So the widget is
+  not blocked on a callback this browser fails to deliver: its VM (T9 interpreting the fo
+  response's program) decides not to post. My reading, not shown: the decision is data, made
+  from what it collected.
+- Remaining exception on the path: `Cg` (w1:1:270220, "is a function" guard) throws TypeError
+  because `getExtentOfChar` is missing on the SVG text element it made (receiver's constructor
+  is Object: no SVGTextContentElement interface). It happens in the same worker-message handler as C.
+- Next step (not done): (1) SVG text interfaces (SVGTextContentElement.getExtentOfChar and
+  friends) need real SVG text layout; no fake geometry. (2) To see the branch, trace T9's opcode
+  dispatch around the last 300 ms of VM work (diag build only), or get a reference: the same
+  claude.ai load in Chrome on the owner's PC with DevTools' network log, to name the request that
+  should follow pat (expected: a second widget fo POST) and its delay.
+- Other gaps seen (U lines, widget realm), not fixed, not shown to matter: window.frameElement undefined (spec: null cross-origin), document.visibilityState
+  undefined (read by api.js oi), SVG getExtentOfChar missing, BroadcastChannel/Notification/
+  RTCPeerConnection/permissions/OffscreenCanvas absent. brunhild.challenges.cloudflare.com is IPv6-only
+  and this VM has no IPv6 route (curl: could not connect), so that probe fails here regardless.
+- Gates for the three fixes (one commit): host suites logs/142752-169-host-suites.log, every suite
+  failed 0 (browser 236/0/0, web_globals 505/0/0; html5lib_tokenizer skips its 60 xmlViolation
+  cases as always; wpt_fast 273/265/0 with regressions 0, improved 17), clang 22.1.8, no Node.
+  Speedometer logs/145413-169-speedometer.log: 20/20 done true, no error. ASan+UBSan deferred
+  (owner 2026-11-03).

@@ -1362,6 +1362,18 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         return NULL;
     }
     JS_SetContextOpaque(page->context, page);
+    // QuickJS-ng adds DOMException only to the first context of a runtime (JS_AddIntrinsicAToB
+    // asks whether the runtime has the class, not whether this realm has the constructor), and a
+    // frame's context shares its page's runtime. Without this a frame has no DOMException global,
+    // the prelude's domError throws "not a function" instead, and the bindings' DOMExceptions come
+    // out with a null prototype. WebIDL exposes DOMException in every Window (#169: Turnstile's
+    // widget frame probes history.replaceState to another origin and expects a SecurityError).
+    JSValue realm_global = JS_GetGlobalObject(page->context);
+    JSValue realm_dom_exception = JS_GetPropertyStr(page->context, realm_global, "DOMException");
+    if (JS_IsUndefined(realm_dom_exception))
+        JS_AddIntrinsicDOMException(page->context);
+    JS_FreeValue(page->context, realm_dom_exception);
+    JS_FreeValue(page->context, realm_global);
     // No page script has run yet: Error.prototype's stack accessor is still the engine's.
     JSValue fresh_error = JS_NewError(page->context);
     JSValue error_prototype = JS_GetPrototype(page->context, fresh_error);
@@ -1754,15 +1766,27 @@ static void queue_frame_load(JsPage *page, uint32_t element)
     JS_FreeCString(context, url);
 }
 
-void js_dom_frame_attach(JsPage *page, uint32_t element)
+// Returns 1 when this was the iframe's first insertion and its src is absent, empty or
+// about:blank: HTML then runs the iframe load event steps at once (the caller fires load
+// after the whole inserted subtree is connected). Every other src loads later, as a navigation.
+int js_dom_frame_attach(JsPage *page, uint32_t element)
 {
+    int initial_insertion = 0;
     if (!js_dom_frame_of(page, element)) {
         JsPage *frame = page_create(page->tab, html_parse("", 0), "about:blank", page);
         if (!frame || install_frame(page, element, frame) != 0)
-            return;
+            return 0;
+        initial_insertion = 1;
     }
-    if (document_has_attribute(page->document, element, "src"))
-        queue_frame_load(page, element);
+    if (!document_has_attribute(page->document, element, "src"))
+        return initial_insertion;
+    uint64_t key = ((uint64_t)page->realm_id << 32) | element;
+    queue_frame_load(page, element);
+    for (uint32_t index = 0; index < page->frame_navigation_count; index++) {
+        if (page->frame_navigations[index].frame == key)
+            return 0;
+    }
+    return initial_insertion;
 }
 
 void js_dom_frame_src_changed(JsPage *page, uint32_t element)

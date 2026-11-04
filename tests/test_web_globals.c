@@ -1268,6 +1268,17 @@ static void test_challenge_reads(JsProcess *process)
                 " [before, s.nonce, s.getAttribute('nonce'), document.createElement('div').nonce === '', 'nonce' in HTMLElement.prototype].join()",
            "abc123,xyz,abc123,true,true", "nonce_slot_from_attribute");
     EXPECT(tab, "s.setAttribute('nonce', 'changed'); s.nonce", "changed", "nonce_follows_attribute_change");
+    // Encoding standard: iso-8859-1, latin1, ascii and friends are labels of windows-1252, which
+    // TextDecoder decodes (only "replacement" is refused). 0x80-0x9F are the 1252 table, not C1
+    // controls; its five holes map to the C1 code point itself. #169: Turnstile's widget builds
+    // a TextDecoder('iso-8859-1') and the RangeError ended its handler.
+    EXPECT(tab, "[new TextDecoder('iso-8859-1').encoding, new TextDecoder(' Latin1 ').encoding, new TextDecoder('us-ascii').encoding,"
+                " new TextDecoder('windows-1252').encoding].join()",
+           "windows-1252,windows-1252,windows-1252,windows-1252", "text_decoder_windows_1252_labels");
+    EXPECT(tab, "Array.from(new TextDecoder('iso-8859-1').decode(new Uint8Array([0x41, 0x80, 0x81, 0x9F, 0xA0, 0xE9, 0xFF])),"
+                " function (c) { return c.charCodeAt(0).toString(16); }).join()",
+           "41,20ac,81,178,a0,e9,ff", "text_decoder_windows_1252_decodes");
+    EXPECT(tab, "try { new TextDecoder('replacement'); 'made' } catch (e) { e.name }", "RangeError", "text_decoder_replacement_label_refused");
     js_tab_destroy(tab);
     JsTab *plain = open(process, "<p id=p>x</p>", "https://challenges.example/a/b?c");
     EXPECT(plain, "document.baseURI + ' ' + document.getElementById('p').baseURI", "https://challenges.example/a/b?c https://challenges.example/a/b?c", "node_base_uri_is_document_url");

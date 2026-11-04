@@ -94,9 +94,11 @@
         return { read: String(text).length, written: written };
     };
 
-    // UTF-8 and UTF-16 (the Encoding standard's labels for them); any other label is a
-    // RangeError, as for an unknown label in a browser (the legacy single- and multi-byte
-    // encodings are decoded in C for documents, but not offered to script). decode(bytes,
+    // UTF-8, UTF-16 and windows-1252 (the Encoding standard's labels for them); any other label
+    // is a RangeError, as for an unknown label in a browser (the other legacy encodings are
+    // decoded in C for documents, but not offered to script). windows-1252 is here because
+    // iso-8859-1, latin1 and ascii are its labels and scripts ask for them by those names
+    // (#169: Turnstile's widget). decode(bytes,
     // {stream: true}) keeps an unfinished sequence at the end for the next call: pages decode
     // fetch bodies piece by piece (#75, Kagi's search stream), and a character split across two
     // pieces must come out whole.
@@ -105,8 +107,19 @@
         'x-unicode20utf8': 'utf-8',
         'utf-16le': 'utf-16le', 'utf-16': 'utf-16le', 'ucs-2': 'utf-16le', 'unicode': 'utf-16le', 'csunicode': 'utf-16le',
         'iso-10646-ucs-2': 'utf-16le', 'unicodefeff': 'utf-16le',
-        'utf-16be': 'utf-16be', 'unicodefffe': 'utf-16be'
+        'utf-16be': 'utf-16be', 'unicodefffe': 'utf-16be',
+        'windows-1252': 'windows-1252', 'ansi_x3.4-1968': 'windows-1252', 'ascii': 'windows-1252', 'cp1252': 'windows-1252',
+        'cp819': 'windows-1252', 'csisolatin1': 'windows-1252', 'ibm819': 'windows-1252', 'iso-8859-1': 'windows-1252',
+        'iso-ir-100': 'windows-1252', 'iso8859-1': 'windows-1252', 'iso88591': 'windows-1252', 'iso_8859-1': 'windows-1252',
+        'iso_8859-1:1987': 'windows-1252', 'l1': 'windows-1252', 'latin1': 'windows-1252', 'us-ascii': 'windows-1252',
+        'x-cp1252': 'windows-1252'
     };
+    // windows-1252 bytes 0x80-0x9F (the Encoding standard's index); the rest are Latin-1. The
+    // five unassigned bytes decode to the C1 code point of the same value.
+    var windows1252High = [
+        0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F,
+        0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178
+    ];
     function TextDecoder(label, options) {
         if (!(this instanceof TextDecoder))
             throw new TypeError("Failed to construct 'TextDecoder': Please use the 'new' operator");
@@ -240,7 +253,20 @@
             this._pending = null;
         }
         var text;
-        if (this.encoding === 'utf-8') {
+        if (this.encoding === 'windows-1252') {
+            // Single bytes: nothing is ever pending and nothing is ever invalid.
+            var units = [];
+            text = '';
+            for (var index = 0; index < bytes.length; index++) {
+                var byte = bytes[index];
+                units.push(byte >= 0x80 && byte <= 0x9F ? windows1252High[byte - 0x80] : byte);
+                if (units.length >= 8192) {
+                    text += String.fromCharCode.apply(null, units);
+                    units = [];
+                }
+            }
+            text += String.fromCharCode.apply(null, units);
+        } else if (this.encoding === 'utf-8') {
             var end = stream ? completeLength(bytes) : bytes.length;
             if (end < bytes.length)
                 this._pending = bytes.slice(end);
