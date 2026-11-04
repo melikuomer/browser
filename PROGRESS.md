@@ -8158,3 +8158,17 @@
 - run-linux-xvfb.sh default profile [logs/*-178-xvfb-default-profile.log]: profile at out/linux/profile.*, /tmp
   browser-linux-profile 0 -> 0. The data: URL was taken as a search, so this check made one live google.com request.
 - ASan+UBSan: deferred (owner 2026-11-03).
+
+## #178 merge scratch 00af7d2 (worker w-cb6e59, 2026-11-05)
+- Merged scratch 00af7d2 (the #178 section above) into main 6fcf0d1 as 8a77e95 (`git merge --no-ff`, worktree
+  ~/projects/browser-wt/merge178, since removed). scratch branched from 6fcf0d1: no conflicts, no duplicate headings.
+  main fast-forwarded 6fcf0d1 -> 8a77e95.
+- Host suites on the merged tree (zig cc = clang 22.1.8, openjdk 21.0.12.1, load 0.07 at start)
+  [logs/003417-178-merge-host-suites.log]: `suites failed 0`, exit 0, 47 suites, 1637 s with a cold out/zig-cache
+  (307 MB after); BrowserTest `passed 33 failed 0 skipped 0`, panels `passed 137 failed 0 skipped 0`; wpt_fast `passed
+  273 failed 265 skipped 0 (regressions 0, improved 17)`, first run; html5lib_tokenizer `passed 6976 failed 0 skipped
+  60` (the standing skips, the only skips). /tmp browser-test 47 -> 47, test-panels-phone 49 -> 49.
+- Speedometer, PORT 8178 [logs/010146-178-speedometer.log] (load 0.79 at start): 20 "done true", 20 "no error", no
+  suite "exit N"; script exit 1 is the trailing grep. Server stopped by PID 1279218 (0 listening on 8178).
+- Not removed: the 47 + 49 old directories already in /tmp (other runs' leftovers; deleting needs the owner's yes).
+- ASan+UBSan: deferred (owner 2026-11-03). Read inbox up to 2026-10-28 (#131 entry).
