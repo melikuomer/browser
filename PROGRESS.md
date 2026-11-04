@@ -7946,3 +7946,19 @@
 - Not unblocked: replay (out/c173/r3, r4) and two live sahibinden loads (out/c173/live1, live2): ci now loads, no
   second widget fo follows (NOTES "#173" checkpoint 4). ASan+UBSan: deferred (owner 2026-11-03). No A/B: the change
   adds one branch on a decode failure path only.
+
+## #174 merge ciimg c19f360 (#173; worker w-7449d9, 2026-11-04)
+- Merged ciimg c19f360 (#173: an image whose size decodes but whose pixels do not fires load with its natural size;
+  decode() rejects with EncodingError, per HTML) into main 0fd84df as 2bbf397 (`git merge --no-ff`, worktree
+  ~/projects/browser-wt/merge173, since removed). ciimg branched from main 0fd84df, so no conflicts; no duplicate
+  NOTES/PROGRESS headings. Checked the branch commits nothing under out/ (out/c173 recordings with cookies stay
+  uncommitted). main fast-forwarded 0fd84df -> 2bbf397.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg ~0.2-1.0) [logs/170348-174-host-suites.log]:
+  `suites failed 0`, exit 0; 47 suites; images `passed 74 failed 0 skipped 0`, browser `passed 241 failed 0 skipped 0`,
+  js_dom `passed 105 failed 0 skipped 0`, js_frames `passed 52 failed 0 skipped 0`, web_globals `passed 505 failed 0
+  skipped 0`, layout `passed 300 failed 0 skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved
+  17)` (known failures), first run, not rerun; html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips,
+  the only skips).
+- Speedometer, PORT 8174 [logs/173120-174-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
+  under pipefail, as before. Server stopped by PID 1197261 (0 listening on 8174).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
