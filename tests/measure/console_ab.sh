@@ -27,14 +27,19 @@ for side in base new; do
 done
 git -C "$ROOT" archive "$BASE_REVISION" src/js src/c | tar -x -C "$BUILD/base"
 cp -r "$ROOT/src/js" "$ROOT/src/c" "$BUILD/new/src/"
+# The harness (tests/js_test_util.h) formats the console before reading it; the base has no
+# such call, and there is nothing to format there (it formats at the call).
+printf '#include "js_seam.h"\nstatic inline unsigned js_tab_console_format(JsTab *tab) { (void)tab; return 0; }\n' > "$BUILD/base_shim.h"
 for side in base new; do
     C=$BUILD/$side/src/c
+    SHIM=""
+    [ "$side" = base ] && SHIM="-include $BUILD/base_shim.h"
     SOURCES=""
     for name in js_seam js_dom js_web js_worker webcrypto error_log cookie script_cache media media_mp4 media_webm media_player media_fake arena \
                 html_tokenizer html_tree dom layout selector form image css style text_select; do
         SOURCES="$SOURCES $C/$name.c"
     done
-    timeout 900 $CC -O2 $DEFINES -I"$QJS" -I"$C" -I"$ROOT/tests" "$ROOT/tests/measure/console_bench.c" $SOURCES \
+    timeout 900 $CC -O2 $DEFINES $SHIM -I"$QJS" -I"$C" -I"$ROOT/tests" "$ROOT/tests/measure/console_bench.c" $SOURCES \
         "$BUILD"/qjs/*.o -lm -lpthread -o "$BUILD/$side/console_bench"
 done
 echo "(cc: $($CC --version | head -1), -O2); base $(git -C "$ROOT" rev-parse --short "$BASE_REVISION"), new $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src || echo +dirty); $COUNT calls; $RUNS runs per process; $ROUNDS rounds; load $(cut -d' ' -f1-3 /proc/loadavg)"

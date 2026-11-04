@@ -7754,3 +7754,23 @@
   137/0/0, linux_smoke 30/0/0; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`;
   html5lib_tokenizer 6976/0/60 (the 60 standing skips, the only skips), html5lib_tree 1792/0/0. No Node in these
   suites (C + Java). ASan+UBSan: deferred (owner 2026-11-03).
+- Microbench A/B (tests/measure/console_ab.sh, -O2 clang 22.1.8, base cc49d4f vs 37526ae, 15 rounds A/B/A2, 7 runs per
+  process, 10 000 calls per run, console closed; host load from this worker only) [logs/020301-162-console-ab.log,
+  verdict logs/020301-162-console-ab-verdict.log]: `console.log({a,b,c})` 60.1 ms -> 35.3 ms, faster by 41.2 % (A/A
+  floor [-1.3 %, +2.8 %]); the widget's `console.log('%c%o', css, error)` 118.9 ms -> 30.7 ms, faster by 74.2 % (floor
+  [-0.6 %, +4.6 %]). The new side's figure includes settling 9 000 of the 10 000 entries unread (bound 1000).
+- Live claude.ai loads (6: base = main cc49d4f -O2 dev build out/c162/base-tree, new = 37526ae out/browser-dev-linux,
+  alternating, 120 s each, console closed until 105 s then console.toggle; out/c162/live.sh = #154's live.sh without
+  --console-file; per-thread CPU from /proc every 50 ms; logged in ~/projects/browser-wt/turnstile/out/c148/live-loads.txt
+  02:07-02:18) [logs/020753-162-live-loads.log; out/c162/*/analysis.txt]. Host load 3.8-5.6 (another lane).
+  Widget's first run, fo answer -> first quiet second (out/c162/widget_run.py, reports/c162/widget-runs.txt): base
+  core CPU 7.28 / 17.38 / 10.69 s, new 10.72 / 12.91 / 7.47 s (medians 10.69 vs 10.72): no difference visible at n=3
+  on a loaded host with a different challenge each load. claude.ai sign-in (/login 200): base 0 of 3 (/login 403,
+  second challenge, reports/c162/base-load3-120s.png shows the owner's "{} (x2) / NaN (x2)" console), new 2 of 3
+  (new-load2 66.8 s, new-load3 63.9 s; reports/c162/new-load3-120s-signin-console.png). "taking longer" not seen in
+  the 30/40 s shots of loads 2-3 on either side; load 1 of each side has no screenshots (wrong linux_grab path, fixed
+  after). overrunBegin itself was not recorded (no console file in console-closed mode).
+- Page-load A/B [logs/022010-162-load-ab.log + logs/022010-162-load-ab.verdict.txt] (load_bench.sh A_KIND=core
+  BEFORE_REV=cc49d4f, gcc -O2, 15 rounds x 12 sites, A/B/A2; B = 37526ae+dirty (uncommitted were only the measure
+  script and notes, not src); load at start 5.95 from another lane): first paint B/A geomean 0.999 [0.926, 1.037] vs
+  floor A2/A 0.959 [0.867, 1.027]; complete 0.967 [0.915, 1.022] vs floor 0.944 [0.881, 1.019]: within noise.
