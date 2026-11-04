@@ -7913,3 +7913,18 @@
 - Speedometer, PORT 8170 [logs/144306-170-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
   under pipefail, as before. Server stopped by PID 1141361 (0 listening on 8170).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B: #161 changes no hot path.
+
+## #172 merge twait 0fe4108 (#169; worker w-6ae06d, 2026-11-04)
+- Merged twait 0fe4108 (#169: DOMException in frame realms, load event for src-less/empty/about:blank iframes, TextDecoder
+  windows-1252 labels) into main 9f07325 as 15cfc3d (`git merge --no-ff`, worktree ~/projects/browser-wt/merge172, since
+  removed). twait branched from errlog eb51d25; main had since taken mal2 (062f509, 9f07325). No conflicts; no duplicate
+  NOTES/PROGRESS headings. Checked the branch commits nothing under out/ (c169 recordings with cookies stay uncommitted).
+  main fast-forwarded 9f07325 -> 15cfc3d.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg ~0.8-1.3) [logs/145653-172-host-suites.log]:
+  `suites failed 0`, exit 0; 47 suites; browser `passed 236 failed 0 skipped 0`, web_globals `passed 505 failed 0 skipped 0`,
+  js_frames `passed 52 failed 0 skipped 0`, js_dom `passed 105 failed 0 skipped 0`; wpt_fast `passed 273 failed 265
+  skipped 0 (regressions 0, improved 17)` (known failures), first run, not rerun; html5lib_tokenizer `passed 6976 failed 0
+  skipped 60` (the standing skips, the only skips).
+- Speedometer, PORT 8172 [logs/152414-172-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
+  under pipefail, as before. Server stopped by PID 1165086 (0 listening on 8172).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
