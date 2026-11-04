@@ -7767,6 +7767,22 @@
   run without them loaded nothing and was stopped and its log deleted) [logs/021933-161-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the
   trailing grep, as in #153/#155. Own server stopped after (0 listening on 8161).
 - Not done: the runaway itself (not reproduced). Blocked on the owner: needs heap make-up at the cap from their machine.
+- 2026-11-04 #161 (b), worker w-67bff9 (owner's follow-up): merged main 4e45202 into mal2 (97b2da3; #164 lazy console and
+  #168 errlog; no conflicts, duplicate-heading checks empty). One js-heap error-log entry per page load at the first JS
+  out-of-memory (e493768, src/c/js_seam.c js_report_exception; NOTES #161). Red: tests/test_error_log.c
+  test_out_of_memory_logs_heap_once, `suite error_log: passed 32 failed 3 skipped 0` [logs/135824-161-red-error_log.log;
+  the first draft in logs/135740-161-red-error_log.log expected an InternalError and saw null, as the owner's log did].
+  Green: `passed 37 failed 0 skipped 0` [logs/135939-161-green-error_log.log].
+- Host suites (clang 22.1.8, openjdk 21.0.12.1, load avg ~1.4) [logs/140001-161-host-suites.log]: `suites failed 0`, 48
+  suite lines; error_log `passed 37 failed 0 skipped 0`, browser `passed 228 failed 0 skipped 0`, js_frames `passed 52
+  failed 0 skipped 0`, web_globals `passed 502 failed 0 skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions
+  0, improved 16)` (known failures), first run; html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips,
+  the only skips).
+- Speedometer PORT 8161 [logs/141141-161-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
+  under pipefail. Server stopped by PID (0 listening on 8161). No A/B: no hot path changed (the usage walk runs only for an
+  exception that is null or reads "InternalError: out of memory"). ASan+UBSan: deferred (owner 2026-11-03).
+- No live myanimelist reload: the runaway did not reproduce in 21 min earlier, and this change only matters when it
+  does. Ready to merge: branch mal2.
 
 ## #163 merge mal2 7b2e760 (#161)
 - 2026-11-04 #163: merged mal2 7b2e760 (#161: performance.setResourceTimingBufferSize / clearResourceTimings as spec-allowed
