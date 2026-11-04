@@ -1182,6 +1182,48 @@ void js_report_exception(JsPage *page, const char *prefix)
             }
         }
         error_log_add(ERROR_JS_UNCAUGHT, page->tab->id, page->url, page->url_length, text, message_length, source, source_length);
+        // #161: a load's first out-of-memory also writes what the heap held, so an exported log
+        // says which allocation grew instead of only "out of memory" and "null" once a second.
+        // Once per load (on the top page: frames share its runtime and its cap), because a page
+        // at the cap usually keeps failing and repeats would push the rest out of the ring.
+        // QuickJS throws null when it cannot allocate the InternalError either, which is the
+        // usual case at the cap; a page may also throw null itself, so null counts only when the
+        // heap's high-water mark came within 1/16 of the limit. Sharp edge: QuickJS frees by
+        // refcount as the stack unwinds, so the rows are what is still held when the exception
+        // reaches us. A page whose growth is held (Taboola's lag samples) shows it; a transient
+        // spike shows only in the peak. An exception that cannot be shown at all writes no entry.
+        JsPage *top = page;
+        while (top->parent)
+            top = top->parent;
+        // The usage walk visits every object, so it runs only for the two shapes an
+        // out-of-memory takes, not for every uncaught error of a noisy page.
+        int out_of_memory = message_length == 28 && memcmp(text, "InternalError: out of memory", 28) == 0;
+        if (!top->heap_logged && (out_of_memory || JS_IsNull(exception))) {
+            JSMemoryUsage usage;
+            JS_ComputeMemoryUsage(page->runtime, &usage);
+            size_t limit = (size_t)usage.malloc_limit;
+            if (!out_of_memory && JS_IsNull(exception))
+                out_of_memory = limit > 0 && top->js_heap.peak_bytes >= limit - limit / 16;
+            if (out_of_memory) {
+                top->heap_logged = 1;
+                const char *frame = page == top ? "(the top page)" : page->url;
+                size_t frame_length = page == top ? 14 : page->url_length;
+                char line[ERROR_LOG_MESSAGE_BYTES];
+                int written = snprintf(line, sizeof line,
+                                       "out of memory: heap %lld B in %lld blocks, limit %lld B, peak %zu B; objects %lld (%lld B, properties %lld B);"
+                                       " strings %lld (%lld B); arrays %lld (%lld fast, %lld elements); shapes %lld (%lld B); atoms %lld (%lld B);"
+                                       " functions %lld (%lld B, bytecode %lld B); binary %lld (%lld B); exception %.*s; frame %.*s",
+                                       (long long)usage.malloc_size, (long long)usage.malloc_count, (long long)usage.malloc_limit, top->js_heap.peak_bytes,
+                                       (long long)usage.obj_count, (long long)usage.obj_size, (long long)usage.prop_size, (long long)usage.str_count,
+                                       (long long)usage.str_size, (long long)usage.array_count, (long long)usage.fast_array_count,
+                                       (long long)usage.fast_array_elements, (long long)usage.shape_count, (long long)usage.shape_size,
+                                       (long long)usage.atom_count, (long long)usage.atom_size, (long long)usage.js_func_count,
+                                       (long long)usage.js_func_size, (long long)usage.js_func_code_size, (long long)usage.binary_object_count,
+                                       (long long)usage.binary_object_size, (int)(message_length < 80 ? message_length : 80), text, (int)frame_length, frame);
+                size_t line_length = written < 0 ? 0 : (size_t)written < sizeof line ? (size_t)written : sizeof line - 1;
+                error_log_add(ERROR_JS_HEAP, page->tab->id, top->url, top->url_length, line, line_length, source, source_length);
+            }
+        }
         arena_release(page->document->arena, text);
     } else {
         js_console_append(page->tab, "<unprintable>", 13);

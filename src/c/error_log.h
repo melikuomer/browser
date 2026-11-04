@@ -30,6 +30,7 @@ typedef enum ErrorKind {
     ERROR_NATIVE_CRASH,
     ERROR_JAVA_CRASH,
     ERROR_CONFIG,  // config.txt refused at start (#86): kept as config.bad
+    ERROR_JS_HEAP,  // a page load's first JS out-of-memory, with what its heap held (#161)
     ERROR_KIND_COUNT,
 } ErrorKind;
 

@@ -1,0 +1,44 @@
+== suite error_log
+PASS empty_ring
+PASS wraps_to_256
+PASS oldest_overwritten_order_kept
+PASS line_format
+PASS truncated_at_character_boundary
+PASS fields_capped
+PASS empty_fields_dash
+PASS concurrent_total_and_full_ring
+PASS concurrent_no_torn_entries_seen
+PASS crash_reraised_same_signal
+PASS crash_file_written
+PASS java_crash_file_written
+PASS js_uncaught_logged_with_source
+PASS console_error_logged_log_not
+PASS missing_api_logged
+PASS console_format_specifiers
+PASS uncaught_keeps_line_column_and_names_method
+PASS uncaught_names_dom_method
+PASS inserted_external_script_errors_name_its_url
+PASS inserted_inline_script_errors_name_the_document
+PASS frame_gone_console_error_keeps_message_and_stack
+PASS frame_gone_probe_error_names_its_getters
+PASS frame_gone_no_unread_error
+PASS frame_gone_console_line_keeps_stack
+PASS frame_gone_probe_getters_never_ran
+PASS page_gone_console_error_keeps_message
+PASS page_gone_percent_s_error_keeps_message
+PASS read_error_never_unprintable
+PASS read_error_whose_tostring_throws_keeps_message
+PASS read_error_whose_getter_throws_names_it
+PASS thrown_null_below_cap_no_heap_entry
+PASS oom_both_timers_ran_out
+FAIL oom_one_heap_entry_per_load: 2026-11-04T10:58:25.187Z +152799534 tab 3 js-uncaught about:blank - | null
+2026-11-04T10:58:25.190Z +152799537 tab 3 js-uncaught about:blank - | null
+
+FAIL oom_heap_entry_names_top_page: 2026-11-04T10:58:25.187Z +152799534 tab 3 js-uncaught about:blank - | null
+2026-11-04T10:58:25.190Z +152799537 tab 3 js-uncaught about:blank - | null
+
+FAIL oom_next_load_logs_again: 2026-11-04T10:58:25.205Z +152799552 tab 3 js-uncaught about:blank - | null
+2026-11-04T10:58:25.208Z +152799554 tab 3 js-uncaught about:blank - | null
+
+suite error_log: passed 32 failed 3 skipped 0
+suites failed 1

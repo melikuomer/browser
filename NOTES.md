@@ -4137,6 +4137,26 @@ cdn.taboola.com/libtrc/myanimelist/loader.js:52:404655, one `<anonymous>` frame 
   to get it: about:memory's "JS heap (tab N)" rows when it happens, plus how long the tab was open and what was done
   in it; or a one-time error-log line with js_tab_heap's breakdown the first time a page hits the cap, so log.export
   carries it. The second is not built; it waits for the owner's call.
+- **Owner chose (b), built (2026-11-04, worker w-67bff9, e493768): one js-heap error-log entry per page load at the
+  first JS out-of-memory** (src/c/js_seam.c js_report_exception; kind `js-heap`, src/c/error_log.h). The entry's URL is
+  the top page; its source is the throw's file:line:column when there is one; its message holds JS_ComputeMemoryUsage's
+  rows (malloc bytes and blocks, limit, our allocator's peak, objects, properties, strings, arrays, shapes, atoms,
+  functions with bytecode, binary objects), the exception's first line and the frame URL. Only the first one per load:
+  the top page holds the flag, because frames share its runtime and its cap.
+  - Measured in the red test: an allocation loop in a frame timer, with the cap forced to the heap's current size plus
+    2 MB, got `null` and not "InternalError: out of memory" both times. QuickJS throws null when it cannot allocate the
+    InternalError either (quickjs.c JS_ThrowError2), so null is the usual shape at the cap, the owner's "Uncaught null"
+    included. A page can also `throw null` itself, so null counts only when the heap's high-water mark
+    (JsHeapCount.peak_bytes) came within 1/16 of the limit. The test checks that a `throw null` far below the cap
+    writes no entry.
+  - Sharp edge, measured in the same test: QuickJS frees by refcount while the stack unwinds, so the rows show what is
+    still held when the exception reaches js_report_exception. The test's entry read heap 1720848 B against a limit
+    of 3044128 B, with peak 3168448 B: the loop's array had already been freed. Taboola's growth, if it is in its
+    lag-sample array or anything else that stays held, shows in the rows. A transient spike shows only in the peak.
+  - Cost: the usage walk visits every object, so it runs only for an exception that is null or reads exactly
+    "InternalError: out of memory", and only until the load's entry is written. Other uncaught errors pay one
+    memcmp and one tag test. Not benchmarked: the walk runs at most once per load except for a page that throws null
+    below the cap, and that page pays one walk per such throw.
 
 ## #162: the console reads logged objects only when someone looks (owner: "lazy", 2026-11-04)
 
