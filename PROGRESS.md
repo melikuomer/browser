@@ -7850,3 +7850,20 @@
 - Speedometer, PORT 8164 [logs/034217-164-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep under
   pipefail, as before. Server stopped by PID (0 listening on 8164).
 - ASan+UBSan: deferred (owner 2026-11-03).
+
+## #166 release 1a1266cbb219 (exe only; worker w-027925, 2026-11-04)
+- Built from main 1a1266c (#163 Taboola resource-timing calls, #164 lazy console) for the owner's "publish latest version as
+  artifact on the Windows page". Usage 55 % weekly all-models; df 4.8 GB free at start, 4.7 GB after the suites.
+- Host suites on that tree (clang 22.1.8, openjdk 21.0.12.1, no Node in these suites) [logs/114821-166-suites.log]: `suites
+  failed 0`, exit 0; 47 suite lines, every one failed 0; browser `passed 227 failed 0 skipped 0`, web_globals `passed 502 failed 0
+  skipped 0`, error_log 20/0/0; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`; html5lib_tokenizer
+  `passed 6976 failed 0 skipped 60` (the standing skips, the only skips). ASan+UBSan: deferred (owner 2026-11-03).
+- Speedometer, PORT 8166, own fixture server (PID 1055579, stopped by PID, 0 listening on 8166 after)
+  [logs/120021-166-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep under pipefail, as before.
+- exe: scripts/build-windows.sh release (zig 0.17.0, -O2) [logs/120024-166-build-windows.log] -> out/browser-1a1266cbb219.exe,
+  3722240 B, sha256 cf0e32eff5248bdfbb2d3cd97c6ff04daf3be86e524ea5b09b71307c60f07136. check-windows `checks passed 8 failed 0`
+  [logs/120152-166-check-windows.log].
+- Page: previous kept as download-page/index-windows-2125084d66a8.html; notes download-page/notes-1a1266cbb219-exe.html;
+  rendered download-page/index-windows.html (1970171 B); verify-download-page.py printed OK
+  [logs/120208-166-download-page.log; 120200 is the first render, before a memory figure in the notes was corrected].
+- Not published (the coordinator publishes). Nothing run on Windows.
