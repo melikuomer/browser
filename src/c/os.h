@@ -38,9 +38,12 @@ void os_random_bytes(void *bytes, size_t length);
 int os_set_modified(const char *path, int64_t milliseconds);
 // The modification time set to now (the script cache's least-recently-used order).
 int os_touch(const char *path);
+// The lowest address of the calling thread's stack, 0 when the system will not say.
+uintptr_t os_thread_stack_low(void);
 
 #else
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -84,6 +87,25 @@ static inline int os_set_modified(const char *path, int64_t milliseconds)
 static inline int os_touch(const char *path)
 {
     return utimensat(AT_FDCWD, path, NULL, 0);
+}
+
+// glibc's answer for the main thread reads /proc/self/maps and guesses from RLIMIT_STACK, so
+// callers cache it per thread. macOS reports the top and the size instead of the bottom.
+static inline uintptr_t os_thread_stack_low(void)
+{
+#ifdef __APPLE__
+    pthread_t self = pthread_self();
+    return (uintptr_t)pthread_get_stackaddr_np(self) - pthread_get_stacksize_np(self);
+#else
+    pthread_attr_t attributes;
+    if (pthread_getattr_np(pthread_self(), &attributes) != 0)
+        return 0;
+    void *low = NULL;
+    size_t size = 0;
+    int failed = pthread_attr_getstack(&attributes, &low, &size);
+    pthread_attr_destroy(&attributes);
+    return failed ? 0 : (uintptr_t)low;
+#endif
 }
 
 #endif

@@ -7977,3 +7977,54 @@
 - Page: previous kept as download-page/index-windows-1a1266cbb219.html; notes download-page/notes-2c2ef19efca5-exe.html
   (#167 error text kept, #161 js-heap entry, #169 frame fixes, #173 size-only image load; Turnstile not expected to pass);
   download-page.py + verify-download-page.py [logs/173418-175-download-page.log]: `OK`. Not published; not run on Windows.
+
+## #176 (worker w-900d7b): claude.ai/login "Maximum call stack size exceeded" in vendor-frame (2026-11-04)
+
+- Start: weekly all-models 64 % (< 85 %). Disk 1895 MB free (df -m /). Read INBOX.md to the 2026-10-28 #131 entry
+  (last). Worktree ~/projects/browser-wt/jsstack, branch jsstack from main 655eed3. ASan+UBSan deferred (owner 2026-11-03).
+- Script: one fetch of vendor-frame-DHONXWqD.js (513461 B, React 19.2.4). 8:100092 is inside `cl`
+  (recursivelyTraverseMutationEffects): `for(t=t.child;t!==null;)ul(t,e)`, and `ul` (commitMutationEffectsOnFiber)
+  calls `cl` again: React's commit phase recurses two JS frames per level of fiber-tree depth.
+- Native stacks of the threads that run page JS (read, not measured): Windows core thread
+  src/win32/win32_platform.c:1207 CreateThread 16 MB reservation; Linux core thread src/linux/linux_platform.c:948
+  16 MB; Android core thread src/java/dev/meliksah/browser/Browser.java:350 16 MB; host tests run on the main thread
+  (ulimit -s). Skins only post into the core (no JS on the UI thread). The page runtime (src/c/js_seam.c:1390) never
+  calls JS_SetMaxStackSize, so QuickJS's JS_DEFAULT_STACK_SIZE 1 MB (vendor/quickjs-ng/quickjs.h:445) applies;
+  workers: 3 MB on a 4 MB thread (src/c/js_worker.c:37-38). The Windows exe's link flags (scripts/build-windows.sh:79)
+  set no --stack: that only sizes the UI thread, which runs no JS.
+- Depth measured (diagnostic out/c176/stackdepth.c, never in the tree; QuickJS-ng at -O2 with zig cc; one run each,
+  deterministic): "simple" = `function f(){depth++;f()}`, "react" = two functions shaped like React's ul/cl
+  (commitMutationEffectsOnFiber / recursivelyTraverseMutationEffects) over a chain of fibers, depth = fiber levels.
+  Linux x86_64 build, 16 MB thread [logs/211622-176-stackdepth-linux.log]: 1040 B per simple frame, 2289 B per react
+  level; JS limit 1 MB -> simple 1007 / react 457; 8 MB -> 8065 / 3666; 12 MB -> 12098 / 5499.
+  Windows build = the qjs objects 2c2ef19 shipped (main out/windows/obj, zig -O2 x86_64-windows-gnu) under wine 10.0,
+  16 MB thread [logs/211639-176-stackdepth-windows-wine.log]: 1472 B per simple frame, 3154 B per react level (1.4x
+  Linux: Win64 shadow space + callee-saved xmm6-15); 1 MB -> 710 / 331; 8 MB -> 5697 / 2660; 12 MB -> 8546 / 3991.
+  V8 reference (node v24.22.0, default ~984 KB stack, same engine and default as Chrome; Chrome itself is not on this
+  VM) [logs/211632-176-node-depth.log]: simple 12518, react 3681 (3 runs, identical).
+  So the owner's Windows exe gives React ~331 fiber levels (fewer with the real ul's larger frame) where Chrome gives
+  ~3700: claude.ai/login's tree falls between. Linux reaches 457 at 1 MB, so the Linux build may not reproduce.
+- Also measured: JS limit 1 MB on a 1 MB native thread segfaults (exit 139) instead of throwing RangeError; 1100 KB
+  thread is enough. The limit is counted from the stack top, so it must leave native room below it.
+- Wine prefix (1.4 GB) deleted right after the run; disk 1725 MB free.
+- Red [logs/211950-176-red-js-seam.log, output tail only]: tests/test_js_seam.c test_recursion_depth: `passed 60 failed 3
+  skipped 0` (react-shaped 2000 levels and plain 5000 frames on a 16 MB thread fail with RangeError; unbounded
+  recursion on a 1 MB thread: child signal 11).
+- Fix: src/c/js_seam.c set_stack_limit (half of the caller's remaining stack, cap PAGE_JS_STACK_BYTES 8 MB, at runtime
+  creation and in js_budget_begin), src/c/os.h + src/c/os_windows.c os_thread_stack_low. Green
+  [logs/212158-176-green-js-seam.log]: `passed 63 failed 0 skipped 0`. Cross-compiles -Werror: Windows zig and macOS
+  [logs/212220-176-cross-compile.log], Android NDK clang aarch64/x86_64 API 26 [logs/212237-176-android-compile.log].
+- Host suites (clang 22.1.8, openjdk 21.0.12.1) [logs/212325-176-host-suites.log]: `suites failed 0`, run.sh exit 0.
+  js_seam `passed 63 failed 0 skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)` and
+  html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips), both identical to main's #174 run.
+- Speedometer, PORT 8176 [logs/214923-176-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing
+  grep. Server stopped by PID (1214001), port free after.
+- Live loads (2, one at a time, diagnostic build = this branch + a stack high-water print in quickjs.c
+  js_check_stack_overflow, out/c176/diag.diff, never in the tree; out/c176/live.sh, private Xvfb, honest UA as built)
+  [logs/214959-176-build-diag.log, logs/215405-176-build-diag2.log]: diag-load1 21:52 120 s, diag-load2 21:56 180 s
+  (out/c176/live-loads.txt). Both: /login -> Cloudflare challenge, "Verifying..." to the end (shot-120s / shot-180s),
+  never the sign-in page, so vendor-frame's commit never ran; no RangeError in either. Page JS limit on the Linux
+  core thread: 8025 KB (measured, diag-load2 out.log); deepest page JS stack on the challenge: 67 KB. Not repeated
+  further (brief: a few loads, never in a loop). The depth claude.ai's sign-in tree needs stays not measured.
+- Cleanup: deleted my out/host (246 MB), diag objects, the wine prefix; kept out/c176 tools, binary and load dirs.
+- ASan+UBSan: deferred (owner 2026-11-03). Not merged, no build/publish.

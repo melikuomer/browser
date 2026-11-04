@@ -37,6 +37,15 @@ void os_random_bytes(void *bytes, size_t length)
     BCryptGenRandom(NULL, bytes, (ULONG)length, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
 }
 
+// The bottom of the reservation, guard pages included: callers keep half the distance free.
+uintptr_t os_thread_stack_low(void)
+{
+    ULONG_PTR low = 0;
+    ULONG_PTR high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    return (uintptr_t)low;
+}
+
 int os_set_modified(const char *path, int64_t milliseconds)
 {
     struct _utimbuf times;

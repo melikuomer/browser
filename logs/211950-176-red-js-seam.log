@@ -1,0 +1,12 @@
+    at down (<test>:1:53)
+    at down (<test>:1:53)
+    at down (<test>:1:53)
+    at down (<test>:1:53)
+    at down (<test>:1:53)
+    at down (<test>:1:53)' for function down(n) { return n === 0 ? 0 : 1 + down(n - 1); } down(5000)
+FAIL recursion_react_commit_2000_levels_on_core_thread: 
+FAIL recursion_plain_5000_frames_on_core_thread: 
+PASS recursion_unbounded_is_range_error_on_core_thread
+PASS recursion_tab_usable_after_overflow
+FAIL recursion_unbounded_is_range_error_on_1mb_thread: child signal 11
+passed 60 failed 3 skipped 0
