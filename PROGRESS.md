@@ -7835,3 +7835,18 @@
   out/c162 (live-load captures, HARs with cookies: diagnostic, never commit). Disk / 2.9 GB free.
 - Done. Not done / left: worker console still eager; no source location recorded; ASan+UBSan deferred (owner
   2026-11-03); no release build (none asked). Branch console, commits 37526ae + 4276dbb + this line; for /browser-merge.
+
+## #164 merge console adc2a62 (#162)
+- 2026-11-04 #164: merged console adc2a62 (#162: lazy console; console.* holds object arguments unread and formats each call
+  once when the console is shown, log.export, about:log or `errors`; Formatter moved to C) into main as f19752f, on top of #163
+  (f83ab82). Conflicts: NOTES.md and PROGRESS.md only (append logs). Resolved by keeping both sides, main's #161/#163 sections first,
+  then #162's. Duplicate-heading check empty. src/js/prelude.js auto-merged; #161's resource-timing stubs are still there. No code
+  conflict in js_seam.c/browser.c, so #162's page-load A/B (within noise, 0.999 vs floor 0.959) stands and was not redone.
+- Host suites (clang 22.1.8, openjdk 21.0.12.1, load avg ~4-5) [logs/030952-164-host-suites.log]: `suites failed 0`; browser
+  `passed 227 failed 0 skipped 0`, js_seam `passed 58 failed 0 skipped 0`, js_frames `passed 52 failed 0 skipped 0`, error_log
+  `passed 20 failed 0 skipped 0`, web_globals `passed 502 failed 0 skipped 0` (resource_timing_buffer_controls PASS); wpt_fast
+  `passed 273 failed 265 skipped 0 (regressions 0, improved 16)` on the first run, so it was not rerun; html5lib_tokenizer
+  `passed 6976 failed 0 skipped 60` (the standing skips).
+- Speedometer, PORT 8164 [logs/034217-164-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep under
+  pipefail, as before. Server stopped by PID (0 listening on 8164).
+- ASan+UBSan: deferred (owner 2026-11-03).
