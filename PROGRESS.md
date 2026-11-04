@@ -7899,3 +7899,17 @@
 - Speedometer, PORT 8168 [logs/135405-168-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep under
   pipefail, as before. Server stopped by PID (0 listening on 8168).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B redone: #167's console A/B stands (no code conflict in the merge).
+
+## #170 merge mal2 bf45e5d (#161; worker w-fa48f4, 2026-11-04)
+- Merged mal2 bf45e5d (#161: one `js-heap` error-log entry on the first JS out-of-memory per page load) into main c611860
+  as 062f509 (`git merge --no-ff`, worktree ~/projects/browser-wt/merge170, since removed). No conflicts; mal2 already
+  contained c611860. No duplicate NOTES/PROGRESS headings. main fast-forwarded c611860 -> 062f509.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg ~1.2-2.0) [logs/141351-170-host-suites.log]:
+  `suites failed 0`, exit 0; 47 suites, the same set as #161's branch run; error_log `passed 37 failed 0 skipped 0`,
+  browser `passed 228 failed 0 skipped 0`, js_frames `passed 52 failed 0 skipped 0`, web_globals `passed 502 failed 0 skipped 0`;
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)` (known failures), first run, not rerun;
+  html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips, the only skips). An earlier attempt died at once
+  with `clang: command not found` (env.sh not sourced; no suite ran, no log).
+- Speedometer, PORT 8170 [logs/144306-170-speedometer.log]: 20 "done true", 20 "no error"; exit 1 is the trailing grep
+  under pipefail, as before. Server stopped by PID 1141361 (0 listening on 8170).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: #161 changes no hot path.
