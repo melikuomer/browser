@@ -1,0 +1,13 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/errlog/out/browser-base-linux
+-rwxrwxr-x 1 meliksah meliksah 3198072 Nov  4 12:17 /home/meliksah/projects/browser-wt/errlog/out/browser-base-linux
+fccdbd21058299e7a468c10599842ad1a754dc98855cee5a6fd6f98de2d71977  /home/meliksah/projects/browser-wt/errlog/out/browser-base-linux
+
+real	1m47.243s
+user	1m38.281s
+sys	0m4.868s

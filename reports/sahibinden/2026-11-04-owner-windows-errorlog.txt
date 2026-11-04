@@ -1,0 +1,19 @@
+Owner, 2026-11-04, Windows build 1a1266cbb219, error log as pasted (newest first). Owner's words: "it does not take 10 minutes for me"
+09:11:35 tab 1 http-status HTTP 403 · https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com
+09:10:26 tab 1 js-console-error [unread object] · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c8kll/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:10:26 tab 1 js-console-error [unread error] · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c8kll/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:10:26 tab 1 js-console-error [unread object] · about:blank
+09:10:26 tab 1 js-console-error [unread error] · about:blank
+09:10:21 tab 1 http-status HTTP 403 · https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com
+09:09:08 tab 1 http-status HTTP 403 · https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com
+09:08:02 tab 1 http-status HTTP 403 · https://www.sahibinden.com/
+09:07:06 tab 1 js-console-error [unread object] · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/n1qww/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:07:06 tab 1 js-console-error [unread error] · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/n1qww/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:07:06 tab 1 js-console-error [unread object] · about:blank
+09:07:06 tab 1 js-console-error [unread error] · about:blank
+09:07:00 tab 1 http-status HTTP 403 · https://www.sahibinden.com/
+09:06:59 tab 1 js-console-error {} · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/tv9tb/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:06:59 tab 1 js-console-error <unprintable> · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/tv9tb/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:06:59 tab 1 js-console-error [unread object] · about:blank
+09:06:59 tab 1 js-console-error [unread error] · about:blank
+09:06:52 tab 1 http-status HTTP 403 · https://www.sahibinden.com/
