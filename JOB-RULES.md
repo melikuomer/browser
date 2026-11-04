@@ -32,6 +32,13 @@ device at the same time.
   nobody holding the lock, using ~290 MB of this 4 GB VM.
 - **Timeouts on every step** (`timeout 600` for builds, `timeout 120` for
   device steps). Nothing long runs in the foreground without one.
+- **Stop processes by PID, never by pattern (owner, 2026-11-04).** No
+  `pkill -f`, `pgrep -f | xargs kill` or `killall`: the pattern is also in
+  the running shell's own command line, and workers here killed their own
+  shells that way several times. Keep the PID when you start something
+  (`$!`), or find a server's with `ss -ltnp 'sport = :<port>'` (`fuser` is
+  not installed), then `kill <pid>` and check it is gone. Stop only what you
+  started.
 - **Read `INBOX.md`** at the start and at every checkpoint below. Its
   entries are the owner's latest word and override the brief and these
   rules.
