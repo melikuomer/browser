@@ -478,6 +478,8 @@
     });
     define(global, 'top', global);
     define(global, 'parent', global);
+    // A top-level page has no container; a frame's is set by the core (js_seam.c install_frame).
+    define(global, 'frameElement', null);
     define(global, 'frames', global);
     // window.open, HTML's window open steps (#111: YouTube's player opens channel pages with it).
     // Each tab is its own context here, with no WindowProxy reaching across, so a new tab opens
@@ -2313,6 +2315,9 @@
         // The tab on screen is the focused window: there is one window per tab and scripts
         // only run in the visible one.
         define(documentPrototype, 'hasFocus', function () { return true; });
+        // Same reason: the document scripts run in is the one on screen (#177: api.js reports it).
+        getter(documentPrototype, 'visibilityState', function () { return 'visible'; });
+        getter(documentPrototype, 'hidden', function () { return false; });
         // Editing commands are not done here (no contenteditable editing): each answers as a browser
         // does for a command it does not support. wpDiscuz's Quill calls execCommand at load (#125).
         // Except 'copy' (#133, selection.js copyCommand, read in on first use: the per-page prelude

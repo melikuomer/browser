@@ -123,6 +123,43 @@ ImageDecodeStatus image_decode(const uint8_t *bytes, size_t length, uint32_t max
     memset(output, 0, sizeof *output);
     if (!bytes || length == 0 || length > INT_MAX)
         return IMAGE_DECODE_BROKEN;
+    // ICO (favicon.ico, #177: Cloudflare's challenge page loads /favicon.ico with new Image and
+    // Chrome fires load): a directory of PNG or BMP entries. The largest entry stands for the
+    // file. A PNG entry is decoded as the PNG it is; a BMP entry is a headerless DIB with an AND
+    // mask after it, which stb does not read, so it gives its size only (load fires, nothing
+    // is painted).
+    if (length >= 6 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 1 && bytes[3] == 0) {
+        uint32_t entry_count = (uint32_t)bytes[4] | (uint32_t)bytes[5] << 8;
+        if (entry_count == 0 || length < 6 + (size_t)entry_count * 16)
+            return IMAGE_DECODE_BROKEN;
+        uint32_t best_width = 0;
+        uint32_t best_height = 0;
+        size_t best_offset = 0;
+        size_t best_size = 0;
+        for (uint32_t index = 0; index < entry_count; index++) {
+            const uint8_t *entry = bytes + 6 + (size_t)index * 16;
+            uint32_t entry_width = entry[0] ? entry[0] : 256;  // 0 means 256
+            uint32_t entry_height = entry[1] ? entry[1] : 256;
+            size_t entry_size = (size_t)entry[8] | (size_t)entry[9] << 8 | (size_t)entry[10] << 16 | (size_t)entry[11] << 24;
+            size_t entry_offset = (size_t)entry[12] | (size_t)entry[13] << 8 | (size_t)entry[14] << 16 | (size_t)entry[15] << 24;
+            if (entry_offset >= length || entry_size > length - entry_offset || entry_size < 8)
+                continue;
+            if (entry_width * entry_height <= best_width * best_height)
+                continue;
+            best_width = entry_width;
+            best_height = entry_height;
+            best_offset = entry_offset;
+            best_size = entry_size;
+        }
+        if (best_width == 0)
+            return IMAGE_DECODE_BROKEN;
+        static const uint8_t png_signature[8] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+        if (memcmp(bytes + best_offset, png_signature, 8) == 0)
+            return image_decode(bytes + best_offset, best_size, max_width, max_height, output);
+        output->natural_width = best_width;
+        output->natural_height = best_height;
+        return IMAGE_DECODE_SIZE_ONLY;
+    }
     if (image_needs_platform_decoder(bytes, length))
         return IMAGE_DECODE_UNSUPPORTED;
     int width;

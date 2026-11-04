@@ -504,6 +504,31 @@ static void test_frame_console_settled_unread(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #177: frameElement is the iframe only for a same-origin parent and null across origins (HTML
+// "frameElement": null unless the container document is same origin-domain); null in a top-level
+// page. Turnstile's widget frame (challenges.cloudflare.com inside the site) runs cross-origin.
+// document.visibilityState/hidden: api.js reports visibilityState in its widget diagnostics, and
+// it was undefined here.
+static void test_frame_element_and_visibility(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>parent</p>", "https://site.example/page");
+    EXPECT(tab, "[String(frameElement), document.visibilityState, document.hidden].join()", "null,visible,false", "top_frame_element_null_and_visible");
+    EXPECT(tab, "var cross = document.createElement('iframe'); cross.id = 'cross'; document.body.appendChild(cross);"
+                " cross.src = 'https://widget.example/w.html'; 'ok'", "ok", "cross_frame_inserted");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    load_frame(tab, frame, "<p>widget</p>", url, "window.seen = [String(frameElement), document.visibilityState, document.hidden].join()");
+    EXPECT(tab, "cross.contentWindow.seen", "null,visible,false", "cross_origin_frame_element_null");
+    EXPECT(tab, "var same = document.createElement('iframe'); same.id = 'same'; document.body.appendChild(same);"
+                " same.src = '/inner.html'; 'ok'", "ok", "same_frame_inserted");
+    frame = take_frame_load(tab, url, sizeof url);
+    load_frame(tab, frame, "<p>inner</p>", url, "window.seen = frameElement && frameElement.id");
+    EXPECT(tab, "same.contentWindow.seen", "same", "same_origin_frame_element_is_iframe");
+    EXPECT(tab, "var blank = document.createElement('iframe'); blank.id = 'blank'; document.body.appendChild(blank);"
+                " blank.contentWindow.frameElement === blank", "true", "about_blank_frame_element_is_iframe");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -521,6 +546,7 @@ int main(int argc, char **argv)
     test_cross_realm_post_message(process);
     test_history_methods_follow_this(process);
     test_frame_console_settled_unread(process);
+    test_frame_element_and_visibility(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }
