@@ -1,0 +1,6 @@
+base-load1: fo 4.24 s, quiet from 12.49 s: wall 8.25 s, core CPU 7.28 s
+new-load1: fo 4.12 s, quiet from 17.37 s: wall 13.25 s, core CPU 10.72 s
+base-load2: fo 4.39 s, quiet from 23.89 s: wall 19.50 s, core CPU 17.38 s
+new-load2: fo 4.28 s, quiet from 18.78 s: wall 14.50 s, core CPU 12.91 s
+base-load3: fo 3.89 s, quiet from 16.14 s: wall 12.25 s, core CPU 10.69 s
+new-load3: fo 4.24 s, quiet from 12.74 s: wall 8.50 s, core CPU 7.47 s

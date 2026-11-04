@@ -4137,3 +4137,55 @@ cdn.taboola.com/libtrc/myanimelist/loader.js:52:404655, one `<anonymous>` frame 
   to get it: about:memory's "JS heap (tab N)" rows when it happens, plus how long the tab was open and what was done
   in it; or a one-time error-log line with js_tab_heap's breakdown the first time a page hits the cap, so log.export
   carries it. The second is not built; it waits for the owner's call.
+
+## #162: the console reads logged objects only when someone looks (owner: "lazy", 2026-11-04)
+
+Evidence: reports/2026-11-04-owner-windows-claude-console.png (Turnstile's `{} (x18)`, `NaN (x2)`, hex names). #117
+left how eagerly the console reads logged objects to the owner; the owner chose lazy.
+
+- **What changed.** console.log/info/warn/error/debug (and the prelude's aliases) are C's js_seam.c console_log. A
+  call with an object among its arguments is recorded, not read: JsConsoleEntry (js_page.h) holds the realm page,
+  one reference per argument, the text offset where its line goes, and console.error's wall/monotonic time. No
+  getter, toString, valueOf, property walk or %o expansion runs inside the call. A call with only primitives is
+  formatted at once: nothing of the page runs to format a string or a number.
+- **When it is read.** Once, by js_tab_console_format, when someone looks: browser.c send_console while the console
+  text is wanted (the panel open, or the Linux skin's --console-file); browser_commands.c run_log_export (Android's
+  export runs after it); sources.c source_log (about:log, the log panel); the `errors` console command. Under the
+  script budget; only the entries waiting at the start (a getter that logs is formatted next time, not in a loop).
+  With the console open the read happens after the task, in send_console, not inside the page's call either.
+- **Where the line goes.** At the call's place in the stream: entries are in call order with their offsets, the
+  text before the oldest entry is what the tab may take (js_tab_console), and a settled entry is spliced in at its
+  offset. The console reads in call order whatever was formatted when.
+- **Bounds and the unread form.** 1000 waiting entries per tab (CONSOLE_PENDING_LIMIT; Chrome's message storage
+  keeps 1000 too, recalled and not checked against its source), 64 arguments per call (the rest counted:
+  "[N more arguments not kept]"), and a waiting entry holds back at most 256 KB of later console text. Memory: the
+  ring is 1000 x 56 B = 56 KB, allocated on the first logged object; arguments 16 B each, at most ~1 MB in all; plus
+  whatever the held objects keep alive in the page's heap (bounded by the page's 320 MB JS heap cap, not by this).
+  Past a bound, on console.clear()/the clear command, and when the frame or page that logged it ends
+  (frame_destroy, page_destroy), an entry is written without reading any object: primitives as usual, objects as
+  `[unread object]` / `[unread array]` / `[unread function]` / `[unread error]` (engine class checks only, no
+  property read, no Proxy trap). clear drops the waiting entries with no text at all.
+- **The Formatter moved into C** (console_format; #113's rules): %s String(), %d/%i/%f the numeric prefix of
+  String(current) turned into a number by the engine's own string-to-number (no page parseInt, no strtod locale),
+  %o/%O the console's display form, %c consumed, a specifier with nothing left stays as written. One difference
+  from #113: %o of an Error shows the error (name: message and stack) where JSON.stringify printed `{}` — the
+  owner's `{} (x18)` was that.
+- **The error log.** console.error's entry is written when its line is formatted, with the call's time
+  (error_log_add_at): its line can sit after newer ones in the ring while its timestamp says when the page logged
+  it.
+- **Measured.** Microbench (tests/measure/console_ab.sh, clang -O2, cc49d4f vs 37526ae, 15 rounds A/B/A2, console
+  closed, 10 000 calls per run) [logs/020301-162-console-ab-verdict.log]: `console.log({a,b,c})` faster by 41.2 %
+  (60.1 -> 35.3 ms, A/A floor [-1.3 %, +2.8 %]); the widget's `console.log('%c%o', css, error)` faster by 74.2 %
+  (118.9 -> 30.7 ms, floor [-0.6 %, +4.6 %]). The new side includes settling 9 000 entries unread past the bound.
+  Live claude.ai, 3 loads per side alternating, console closed, host load 3.8-5.6 from another lane
+  (reports/c162/widget-runs.txt): the widget's first run took core CPU 7.3/17.4/10.7 s before and 10.7/12.9/7.5 s
+  after; no difference visible at n=3 with a different challenge per load (#154's profile already put the run in
+  the widget's own interpretation, not the console). Sign-in page reached: before 0 of 3, after 2 of 3 — not
+  attributable to this change at that n (#154's build reached it 2 of 3 too). Phone: not measured.
+  Page-load A/B (load_bench.sh, 15 rounds x 12 sites, gcc -O2, host loaded) [logs/022010-162-load-ab.verdict.txt]:
+  first paint B/A 0.999 [0.926, 1.037] vs floor 0.959 [0.867, 1.027]: within noise. Kept.
+- **Left.** Workers' console (js_worker.c worker_console) still formats at the call on the worker thread: a lazy
+  one needs the core to ask the worker thread to format (a cross-thread design). The call's source location is not
+  recorded: nothing shows one today and QuickJS has no cheap line lookup. Promise jobs a getter queues while being
+  formatted run with the next task. hcaptcha's `Uncaught TypeError: not a function at domError (net.js:25:53)` seen on
+  claude.ai's sign-in page: not looked at.

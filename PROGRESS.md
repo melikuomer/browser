@@ -7778,3 +7778,60 @@
 - Speedometer, PORT 8163 [logs/030752-163-speedometer.log]: 20 "done true", 20 "no error". The script exits 1 because its last
   pipeline is a grep that matches no error lines under pipefail, as in #158/#161. Server stopped by PID (0 listening on 8163).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B: no hot path changed.
+
+## #162: lazy console (worker w-e5c336, 2026-11-04, worktree ~/projects/browser-wt/console, branch console from main cc49d4f)
+
+- Start: usage 44 % weekly all-models; INBOX read (nothing after 2026-10-28 #131); disk / 4.7 GB free; load 0.5.
+  Read JOB-RULES, NOTES #113/#117/#154, the owner's screenshot reports/2026-11-04-owner-windows-claude-console.png.
+- Where formatting happens today: src/js/prelude.js:1201-1224 (the Formatter wraps log/info/warn/error/debug; %o is
+  JSON.stringify, which is why the widget's `'%c%o', css, error` prints "{}"), then src/c/js_seam.c console_log
+  (js_display_string: JSON.stringify / toString / .stack for every argument, error_log_add for console.error), all
+  inside the call. JS runs on the core thread; browser_tab.c take_console drains JsTab.console into the tab after
+  each script task; browser->console_open is "console text wanted" (EVENT_CONSOLE_OPEN).
+- Red first [logs/011900-162-red-browser.log]: tests/test_browser.c lazy_console_cases on main's code: `suite browser:
+  passed 220 failed 7 skipped 0`; red: console_closed_reads_no_logged_object (reads 5), console_closed_formats_nothing_yet,
+  console_percent_c_and_error_object ("{}"), console_error_closed_reads_nothing (1), console_bound_closed_reads_nothing
+  (1500), console_bound_reads_only_kept_entries (1500), console_bound_drops_oldest_unread. Not committed (red tree).
+- Implemented (uncommitted until suites pass): src/c/js_seam.c console_log records a call that has an object among its
+  arguments (JsConsoleEntry, src/c/js_page.h: realm page, held argument values, text offset, console.error's time) and
+  reads nothing; the Formatter moved from src/js/prelude.js into C (console_format; %d/%i/%f parse the numeric prefix
+  and use the engine's string-to-number, %o of an Error shows the error, not JSON "{}"). Formatting: js_tab_console_format
+  (browser.c send_console while the console is wanted; browser_commands.c run_log_export; sources.c source_log =
+  about:log; the `errors` console command). Bound: CONSOLE_PENDING_LIMIT 1000 per tab, 64 arguments per call, a waiting
+  entry holds back at most 256 KB of later text; past them, and at frame/page end, entries are written "[unread object]"
+  without running page code. error_log_add_at keeps console.error's call time.
+- Targeted runs [logs/012425-162-browser-after.log] browser 227/0/0; [logs/012629-162-seam-frames.log] js_seam 58/0/0,
+  js_frames 52/0/0, error_log 20/0/0 (new: 15 lazy_* in js_seam, 3 frame_console_* in js_frames).
+- Host suites [logs/012929-162-host-suites.log]: `suites failed 0`, exit 0; clang 22.1.8 (zig cc); browser 227/0/0,
+  js_seam 58/0/0, js_frames 52/0/0, error_log 20/0/0, web_globals 501/0/0, js_events 51/0/0, about 113/0/0, panels
+  137/0/0, linux_smoke 30/0/0; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 16)`;
+  html5lib_tokenizer 6976/0/60 (the 60 standing skips, the only skips), html5lib_tree 1792/0/0. No Node in these
+  suites (C + Java). ASan+UBSan: deferred (owner 2026-11-03).
+- Microbench A/B (tests/measure/console_ab.sh, -O2 clang 22.1.8, base cc49d4f vs 37526ae, 15 rounds A/B/A2, 7 runs per
+  process, 10 000 calls per run, console closed; host load from this worker only) [logs/020301-162-console-ab.log,
+  verdict logs/020301-162-console-ab-verdict.log]: `console.log({a,b,c})` 60.1 ms -> 35.3 ms, faster by 41.2 % (A/A
+  floor [-1.3 %, +2.8 %]); the widget's `console.log('%c%o', css, error)` 118.9 ms -> 30.7 ms, faster by 74.2 % (floor
+  [-0.6 %, +4.6 %]). The new side's figure includes settling 9 000 of the 10 000 entries unread (bound 1000).
+- Live claude.ai loads (6: base = main cc49d4f -O2 dev build out/c162/base-tree, new = 37526ae out/browser-dev-linux,
+  alternating, 120 s each, console closed until 105 s then console.toggle; out/c162/live.sh = #154's live.sh without
+  --console-file; per-thread CPU from /proc every 50 ms; logged in ~/projects/browser-wt/turnstile/out/c148/live-loads.txt
+  02:07-02:18) [logs/020753-162-live-loads.log; out/c162/*/analysis.txt]. Host load 3.8-5.6 (another lane).
+  Widget's first run, fo answer -> first quiet second (out/c162/widget_run.py, reports/c162/widget-runs.txt): base
+  core CPU 7.28 / 17.38 / 10.69 s, new 10.72 / 12.91 / 7.47 s (medians 10.69 vs 10.72): no difference visible at n=3
+  on a loaded host with a different challenge each load. claude.ai sign-in (/login 200): base 0 of 3 (/login 403,
+  second challenge, reports/c162/base-load3-120s.png shows the owner's "{} (x2) / NaN (x2)" console), new 2 of 3
+  (new-load2 66.8 s, new-load3 63.9 s; reports/c162/new-load3-120s-signin-console.png). "taking longer" not seen in
+  the 30/40 s shots of loads 2-3 on either side; load 1 of each side has no screenshots (wrong linux_grab path, fixed
+  after). overrunBegin itself was not recorded (no console file in console-closed mode).
+- Page-load A/B [logs/022010-162-load-ab.log + logs/022010-162-load-ab.verdict.txt] (load_bench.sh A_KIND=core
+  BEFORE_REV=cc49d4f, gcc -O2, 15 rounds x 12 sites, A/B/A2; B = 37526ae+dirty (uncommitted were only the measure
+  script and notes, not src); load at start 5.95 from another lane): first paint B/A geomean 0.999 [0.926, 1.037] vs
+  floor A2/A 0.959 [0.867, 1.027]; complete 0.967 [0.915, 1.022] vs floor 0.944 [0.881, 1.019]: within noise.
+- Speedometer PORT 8162 [logs/030423-162-speedometer.log]: 20 "done true", 20 "no error" (script exit 1 is its last
+  grep pipeline under pipefail, as in #155/#158). Fixture served from main's tests/fixtures/speedometer through a
+  temporary symlink (removed). Server stopped (0 listeners after). A first attempt without the fixture was killed by
+  PID and its log deleted.
+- Cleanup: removed my out/load-bench, out/console-ab, out/c162/base-tree; kept out/browser-dev-linux (37526ae) and
+  out/c162 (live-load captures, HARs with cookies: diagnostic, never commit). Disk / 2.9 GB free.
+- Done. Not done / left: worker console still eager; no source location recorded; ASan+UBSan deferred (owner
+  2026-11-03); no release build (none asked). Branch console, commits 37526ae + 4276dbb + this line; for /browser-merge.

@@ -77,10 +77,12 @@ static inline int throws_with(JsTab *tab, const char *source, const char *needle
     return matched;
 }
 
-// The console since the last call, as a malloc'd string ("" when empty); then cleared.
+// The console since the last call, as a malloc'd string ("" when empty); then cleared. Reading
+// it is looking at it: calls still waiting to be formatted (#162) are formatted first.
 static inline char *take_console(JsTab *tab)
 {
     size_t length;
+    js_tab_console_format(tab);
     const char *console = js_tab_console(tab, &length);
     char *copy = malloc(length + 1);
     if (length)

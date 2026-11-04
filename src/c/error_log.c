@@ -66,11 +66,22 @@ static int64_t clock_ms(clockid_t clock)
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
+void error_log_now(int64_t *wall_ms, int64_t *monotonic_ms)
+{
+    *wall_ms = clock_ms(CLOCK_REALTIME);
+    *monotonic_ms = clock_ms(CLOCK_MONOTONIC);
+}
+
 void error_log_add(ErrorKind kind, uint32_t tab, const char *url, size_t url_length, const char *message, size_t message_length,
                    const char *source, size_t source_length)
 {
-    int64_t wall = clock_ms(CLOCK_REALTIME);
-    int64_t monotonic = clock_ms(CLOCK_MONOTONIC);
+    error_log_add_at(kind, clock_ms(CLOCK_REALTIME), clock_ms(CLOCK_MONOTONIC), tab, url, url_length, message, message_length, source,
+                     source_length);
+}
+
+void error_log_add_at(ErrorKind kind, int64_t wall, int64_t monotonic, uint32_t tab, const char *url, size_t url_length,
+                      const char *message, size_t message_length, const char *source, size_t source_length)
+{
     url_length = clamp_utf8(url, url_length, ERROR_LOG_URL_BYTES);
     // A source ("<script url>:line:column") keeps its end: the position is what a long
     // script URL would otherwise push out. The cut start is marked with "...".

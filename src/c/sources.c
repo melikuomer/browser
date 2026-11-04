@@ -1208,6 +1208,9 @@ static size_t log_text(Arena *scratch, char **text)
 
 static void source_log(RowSink *sink, const SourceContext *context)
 {
+    // Someone is reading the log: console.error calls still waiting (#162) are formatted first.
+    if (context->browser)
+        browser_console_format_all(context->browser);
     char *text = NULL;
     size_t length = log_text(context->scratch, &text);
     row_leaf(sink, ROW_NUMBER, 0, "held", "%u of %llu since the process started (the ring keeps the last %u)", error_log_count(),

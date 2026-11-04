@@ -40,6 +40,7 @@ static int result_is(JsTab *tab, const char *source, const char *expected, int e
 // the seam itself hands out its buffer in place.
 static char *take_copy(JsTab *tab, size_t *length)
 {
+    js_tab_console_format(tab);
     const char *console = js_tab_console(tab, length);
     if (!console)
         return NULL;
@@ -146,6 +147,57 @@ static void test_console(JsProcess *process)
     js_tab_destroy(second);
 }
 
+// #162: what the console does with a logged object while nobody looks, and when someone does.
+static void test_lazy_console(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse("", 0), "https://first.test/");
+    size_t length = 0;
+    check(result_is(tab, "var reads = 0; console.log({get a() { reads++; return 1; }}); console.log('after'); reads", "0", 0),
+          "lazy_log_reads_nothing", NULL);
+    check(js_tab_console_waiting(tab) == 1 && js_tab_console(tab, &length) == NULL && length == 0, "lazy_waiting_holds_back_later_lines", NULL);
+    check(js_tab_console_format(tab) == 1 && result_is(tab, "reads", "1", 0), "lazy_format_reads_once", NULL);
+    check(console_is(tab, "{\"a\":1}\nafter\n"), "lazy_format_keeps_call_order", NULL);
+    // Cleared before anyone looked: let go without being read.
+    check(result_is(tab, "reads = 0; console.log({get a() { reads++; return 1; }}); reads", "0", 0), "lazy_logged_again", NULL);
+    js_tab_clear_console(tab);
+    check(js_tab_console_waiting(tab) == 0 && js_tab_console_format(tab) == 0 && result_is(tab, "reads", "0", 0) && console_is(tab, NULL),
+          "lazy_clear_drops_unread", NULL);
+    // The Formatter, now in C: String(symbol), the intrinsics' parseInt/parseFloat on odd text,
+    // a valueOf that is never consulted (%d is parseInt of String(current)), leftovers.
+    check(result_is(tab, "console.log('%s|%d|%i|%f|%f|%d|%s|%%|%s', Symbol('k'), ' \\u00a0-42.9px', 'x1', '  .5e1x', '-Infinityx', "
+                         "{toString() { return '12' }, valueOf() { return 99 }}, 'only'); 0", "0", 0)
+              && console_is(tab, "Symbol(k)|-42|NaN|5|-Infinity|12|only|%%|%s\n"),
+          "lazy_formatter_conversions", NULL);
+    check(result_is(tab, "parseInt = function () { return 7; }; console.log('%d', '3'); 0", "0", 0) && console_is(tab, "3\n"),
+          "lazy_formatter_uses_intrinsic_parse", NULL);
+    // A getter that logs while being formatted: its entry waits for the next look, no loop.
+    check(result_is(tab, "console.log({get a() { console.log({b: 2}); return 1; }}); 0", "0", 0) && js_tab_console_format(tab) == 1
+              && js_tab_console_waiting(tab) == 1 && js_tab_console_format(tab) == 1 && console_is(tab, "{\"a\":1}\n{\"b\":2}\n"),
+          "lazy_getter_that_logs", NULL);
+    // Arguments past the per-call bound are counted, not held.
+    check(result_is(tab, "console.log.apply(console, [{}].concat(new Array(69).fill(0))); 0", "0", 0), "lazy_many_arguments", NULL);
+    char *logged = take_copy(tab, &length);
+    check(logged && strstr(logged, "{} 0 0") && strstr(logged, " [6 more arguments not kept]\n"), "lazy_arguments_bound", logged);
+    free(logged);
+    // A waiting entry holds back at most CONSOLE_HELD_TEXT_LIMIT of later text, then is settled unread.
+    check(result_is(tab, "reads = 0; console.log({get a() { reads++; return 1; }}); for (var i = 0; i < 4000; i++) console.log('y'.repeat(100)); reads",
+                    "0", 0),
+          "lazy_held_text_logged", NULL);
+    const char *ready = js_tab_console(tab, &length);
+    check(ready && strncmp(ready, "[unread object]\nyyyy", 20) == 0 && js_tab_console_waiting(tab) == 0 && result_is(tab, "reads", "0", 0),
+          "lazy_held_text_bound", NULL);
+    js_tab_clear_console(tab);
+    // The page ends with entries waiting: written unread, before the navigation's line.
+    check(result_is(tab, "console.error('%s', {toString() { throw 1; }}); 0", "0", 0) && js_tab_console_waiting(tab) == 1, "lazy_before_navigation",
+          NULL);
+    js_tab_navigate(tab, html_parse("", 0), "https://next.test/");
+    logged = take_copy(tab, &length);
+    check(logged && strncmp(logged, "[unread object]\n---- navigated to https://next.test/", strlen("[unread object]\n---- navigated to https://next.test/")) == 0, "lazy_page_end_settles_unread", logged);
+    free(logged);
+    js_tab_destroy(tab);
+}
+
 static void test_time_budget(JsProcess *process)
 {
     js_process_set_time_budget_ms(process, 200);
@@ -213,6 +265,7 @@ int main(void)
     test_exceptions(process);
     test_isolation(process);
     test_console(process);
+    test_lazy_console(process);
     test_time_budget(process);
     test_destroy_with_pending_job(process);
     test_unhandled_rejections(process);

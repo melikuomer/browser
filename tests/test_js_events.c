@@ -404,6 +404,7 @@ static void test_fragment_link_tap(const char *fixtures)
 static int console_mentions(JsTab *tab, const char *needle)
 {
     size_t length = 0;
+    js_tab_console_format(tab);
     const char *text = js_tab_console(tab, &length);
     return text && strstr(text, needle) != NULL;
 }

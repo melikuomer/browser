@@ -1009,6 +1009,61 @@ static void console_cases(void)
     stop(&host);
 }
 
+// #162: the console reads what a page logs only when someone looks. A logged object's getters
+// and toString are page code; running them inside console.log costs the page's own time and
+// is what a "are developer tools open?" probe watches for. Browsers with devtools closed do
+// not read them; here they run once, when the console is shown or the error log exported.
+static int skin_commands_arrived(HostPlatform *host, void *opaque);
+
+static void lazy_console_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    browser_post_console_open(browser, 0);
+    host_run_for(&host, 30);
+    evaluate(browser, "window.reads = 0; var probe = {get x() { reads++; return 1; }, toString() { reads++; return 'probe'; }};"
+                      "console.log(probe); console.log('%s|%o', probe, probe); console.log('%cstyled %o', 'font-size:0;color:transparent', probe);"
+                      "console.error('%s', probe); console.log('%c%o', 'font-size:0;color:transparent', new Error('boom')); 0");
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "reads"), "0") == 0, "console_closed_reads_no_logged_object", evaluate(browser, "reads"));
+    check(!console_has(browser, "probe|"), "console_closed_formats_nothing_yet", NULL);
+    browser_post_console_open(browser, 1);
+    host_run_for(&host, 30);
+    // JSON for the plain argument and %o (the getter, once each), toString for each %s.
+    check(strcmp(evaluate(browser, "reads"), "5") == 0, "console_shown_reads_each_entry_once", evaluate(browser, "reads"));
+    check(console_has(browser, "{\"x\":1}\nprobe|{\"x\":1}\nstyled {\"x\":1}\nprobe\n"), "console_shown_formats_in_call_order", NULL);
+    // %c's CSS is consumed; %o of an Error shows the error (it printed "{}", JSON of an Error).
+    check(console_has(browser, "\nError: boom") && !console_has(browser, "font-size") && !console_has(browser, "{}"), "console_percent_c_and_error_object",
+          NULL);
+    browser_post_console_open(browser, 0);
+    browser_post_console_open(browser, 1);
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "reads"), "5") == 0, "console_entry_formatted_once", evaluate(browser, "reads"));
+
+    // The error log export formats what is still waiting, so it holds the text and not a hole.
+    browser_post_console_open(browser, 0);
+    host_run_for(&host, 30);
+    evaluate(browser, "reads = 0; console.error('%s=%o', 'exported', {get a() { reads++; return 2; }}); 0");
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "reads"), "0") == 0, "console_error_closed_reads_nothing", evaluate(browser, "reads"));
+    uint64_t wanted = host.counters.commands + 1;
+    post_command(browser, "log.export", NULL);
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    const char *report = host.command_argument ? host.command_argument : "";
+    check(strstr(report, "js-console-error ") && strstr(report, "| exported={\"a\":2}\n"), "console_error_export_has_formatted_text", report);
+    check(strcmp(evaluate(browser, "reads"), "1") == 0, "console_error_export_reads_once", evaluate(browser, "reads"));
+
+    // The waiting entries are bounded: past the bound the oldest is settled without being read.
+    evaluate(browser, "reads = 0; for (var i = 0; i < 1500; i++) console.log({get n() { reads++; return 1; }}); 0");
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "reads"), "0") == 0, "console_bound_closed_reads_nothing", evaluate(browser, "reads"));
+    browser_post_console_open(browser, 1);
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "reads"), "1000") == 0, "console_bound_reads_only_kept_entries", evaluate(browser, "reads"));
+    check(console_has(browser, "[unread object] (x500)\n{\"n\":1} (x1000)\n"), "console_bound_drops_oldest_unread", NULL);
+    stop(&host);
+}
+
 // ---- #81: cancelled requests end ---------------------------------------------------------------------------
 //
 // The core frees a fetch slot (FetchSlot + its 4 KB arena) only when the platform answers the
@@ -2499,6 +2554,7 @@ int main(int argument_count, char **arguments)
     background_title_cases();
     core_thread_scratch_cases();
     console_cases();
+    lazy_console_cases();
     if (server_start() == 0) {
         network_cases();
         request_and_input_cases();

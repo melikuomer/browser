@@ -798,6 +798,10 @@ void tab_destroy(Browser *browser, BrowserTab *tab);
 void tab_after_script(Browser *browser, BrowserTab *tab);
 void tab_console_append(BrowserTab *tab, const char *text, size_t length);
 void tab_console_clear(BrowserTab *tab);
+// #162: formats a tab's waiting console calls (runs page code), or every tab's: the console
+// shown, the error log exported, about:log or the errors command read.
+void tab_console_format(Browser *browser, BrowserTab *tab);
+void browser_console_format_all(Browser *browser);
 void tab_set_text(BrowserTab *tab, char **field, const char *text, size_t length);
 HistoryEntry *tab_current(BrowserTab *tab);
 void tab_history_push(BrowserTab *tab, const char *url, size_t length, const char *title, size_t title_length);

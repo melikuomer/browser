@@ -436,10 +436,19 @@ int js_tab_take_dirty(JsTab *tab);
 // what scripts log. A newline is added.
 void js_tab_note(JsTab *tab, const char *text, size_t length);
 
-// console.log/info/warn/error output since the last clear, one line per call, '\n'
-// terminated. Read in place (no copy, no malloc): valid until the next call into the tab.
-// NULL with *length = 0 when nothing was logged.
+// Console output ready to show, one line per call, '\n' terminated: everything before the
+// oldest call still waiting to be formatted (#162: a call that logged an object waits until
+// js_tab_console_format, and so does what was logged after it). Read in place (no copy, no
+// malloc): valid until the next call into the tab. NULL with *length = 0 when nothing is ready.
 const char *js_tab_console(JsTab *tab, size_t *length);
+// Drops the first length bytes of the ready text (what the caller took).
+void js_tab_console_consume(JsTab *tab, size_t length);
+// Formats every waiting call now: the console is shown, the error log exported or about:log
+// opened. Runs the page's code (getters, toString) under the script budget, once per call.
+// Returns how many were waiting.
+uint32_t js_tab_console_format(JsTab *tab);
+uint32_t js_tab_console_waiting(JsTab *tab);
+// Empties the console, waiting calls included (let go unread).
 void js_tab_clear_console(JsTab *tab);
 
 #endif
