@@ -619,7 +619,7 @@ void js_dom_reset(JsPage *page, uint32_t form);
 void js_dom_element_click(JsPage *page, uint32_t node);
 // js_seam.c, frames. An <iframe> was inserted into page's document (attach: an about:blank
 // frame now, a load request if it has src) or its src changed (a load request).
-void js_dom_frame_attach(JsPage *page, uint32_t element);
+int js_dom_frame_attach(JsPage *page, uint32_t element);
 void js_dom_frame_src_changed(JsPage *page, uint32_t element);
 // The live frame of element, NULL for none (or when element left the document; the frame
 // itself is torn down later, outside script).

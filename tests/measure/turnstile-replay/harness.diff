@@ -1,0 +1,569 @@
+diff --git a/src/c/js_web.c b/src/c/js_web.c
+index a4ded78..7961a6b 100644
+--- a/src/c/js_web.c
++++ b/src/c/js_web.c
+@@ -247,8 +247,13 @@ void js_web_tab_destroy(JsTab *tab)
+ 
+ // ---- cookies -------------------------------------------------------------------------------
+ 
++__attribute__((weak)) int64_t replay_wall_ms(void) { return 0; }
++__attribute__((weak)) void replay_random_bytes(void *bytes, size_t length) { arc4random_buf(bytes, length); }
++extern int64_t js_replay_epoch_us;
+ int64_t js_wall_clock_ms(void)
+ {
++    if (js_replay_epoch_us)
++        return replay_wall_ms();
+     struct timespec now;
+     clock_gettime(CLOCK_REALTIME, &now);
+     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+diff --git a/src/c/os.h b/src/c/os.h
+index 746a5be..b802158 100644
+--- a/src/c/os.h
++++ b/src/c/os.h
+@@ -67,9 +67,10 @@ static inline void os_local_time(time_t seconds, struct tm *local)
+     localtime_r(&seconds, local);
+ }
+ 
++void replay_random_bytes(void *bytes, size_t length);
+ static inline void os_random_bytes(void *bytes, size_t length)
+ {
+-    arc4random_buf(bytes, length);
++    replay_random_bytes(bytes, length);
+ }
+ 
+ static inline int os_set_modified(const char *path, int64_t milliseconds)
+diff --git a/src/linux/linux_http.c b/src/linux/linux_http.c
+index 032e4b7..6c4ff97 100644
+--- a/src/linux/linux_http.c
++++ b/src/linux/linux_http.c
+@@ -54,6 +54,9 @@
+ 
+ #include "linux_skin.h"
+ 
++extern int64_t js_replay_epoch_us;
++extern int64_t js_replay_monotonic_start_us;
++
+ #define CANCELLED "IOException: Canceled"
+ #define PER_HOST_LIMIT 6
+ #define HEAD_LIMIT (256u * 1024)
+@@ -1160,6 +1163,303 @@ static char *build_request(HttpJob *job, const char *target, size_t target_lengt
+     return request;
+ }
+ 
++
++// ---- #165 record / replay harness (prototype only, never in the tree) -------------------------------
++// BROWSER_NET_RECORD=dir writes every finished exchange as dir/NNNN.{meta,headers,body,request};
++// BROWSER_NET_REPLAY=dir answers from those files and never touches the network. Both pin the wall
++// clock origin (dir/epoch) and, on replay, every random source, so the page sees the session's time.
++// Matching: the first unused record with the same method and URL; else the same method and the URL
++// without its last path segment and query (challenge URLs carry per-load tokens there); else an error.
++
++typedef struct ReplayRecord {
++    char *method;
++    char *url;
++    int status;
++    char *headers;
++    size_t headers_length;
++    uint8_t *body;
++    size_t body_length;
++    int used;
++} ReplayRecord;
++
++static const char *record_directory;
++static const char *replay_directory;
++static ReplayRecord *replay_records;
++static uint32_t replay_count;
++static uint32_t record_sequence;
++static pthread_mutex_t replay_lock = PTHREAD_MUTEX_INITIALIZER;
++static uint64_t replay_random_state = 0x2545F4914F6CDD1Dull;
++extern int64_t replay_process_start_ms;
++
++static int64_t monotonic_us(void)
++{
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
++}
++
++int64_t replay_wall_ms(void)
++{
++    return (js_replay_epoch_us + monotonic_us() - js_replay_monotonic_start_us) / 1000;
++}
++
++static uint8_t *read_whole(const char *path, size_t *length);
++static uint8_t *replay_random_stream;
++static size_t replay_random_length;
++static size_t replay_random_used;
++static uint64_t *replay_seeds;
++static size_t replay_seed_count;
++static size_t replay_seed_used;
++
++static void append_file(const char *name, const void *bytes, size_t length)
++{
++    char path[4096];
++    snprintf(path, sizeof path, "%s/%s", record_directory, name);
++    FILE *file = fopen(path, "ab");
++    if (!file)
++        return;
++    fwrite(bytes, 1, length, file);
++    fclose(file);
++}
++
++// Each JSContext's Math.random seed: recorded as made, replayed in creation order.
++uint64_t replay_context_seed(uint64_t seed)
++{
++    pthread_mutex_lock(&replay_lock);
++    if (record_directory)
++        append_file("seeds", &seed, sizeof seed);
++    else if (replay_directory)
++        seed = replay_seed_used < replay_seed_count ? replay_seeds[replay_seed_used++] : 0x9E3779B97F4A7C15ull ^ ++replay_seed_used;
++    pthread_mutex_unlock(&replay_lock);
++    return seed;
++}
++
++// getRandomValues and every other os_random_bytes: the CSPRNG, recorded as drawn; on replay the
++// recorded stream in draw order, then a fixed xorshift once it runs out.
++void replay_random_bytes(void *bytes, size_t length)
++{
++    if (!replay_directory) {
++        arc4random_buf(bytes, length);
++        if (record_directory) {
++            pthread_mutex_lock(&replay_lock);
++            append_file("random", bytes, length);
++            pthread_mutex_unlock(&replay_lock);
++        }
++        return;
++    }
++    pthread_mutex_lock(&replay_lock);
++    uint8_t *out = bytes;
++    size_t take = replay_random_length - replay_random_used;
++    if (take > length)
++        take = length;
++    memcpy(out, replay_random_stream + replay_random_used, take);
++    replay_random_used += take;
++    out += take;
++    length -= take;
++    for (size_t index = 0; index < length; index++) {
++        replay_random_state ^= replay_random_state >> 12;
++        replay_random_state ^= replay_random_state << 25;
++        replay_random_state ^= replay_random_state >> 27;
++        out[index] = (uint8_t)((replay_random_state * 0x2545F4914F6CDD1Dull) >> 56);
++    }
++    pthread_mutex_unlock(&replay_lock);
++}
++
++static uint8_t *read_whole(const char *path, size_t *length)
++{
++    FILE *file = fopen(path, "rb");
++    if (!file)
++        return NULL;
++    fseek(file, 0, SEEK_END);
++    long size = ftell(file);
++    fseek(file, 0, SEEK_SET);
++    uint8_t *bytes = malloc((size_t)size + 1);
++    if (fread(bytes, 1, (size_t)size, file) != (size_t)size) {
++        fclose(file);
++        free(bytes);
++        return NULL;
++    }
++    bytes[size] = 0;
++    fclose(file);
++    *length = (size_t)size;
++    return bytes;
++}
++
++static void write_whole(const char *path, const void *bytes, size_t length)
++{
++    FILE *file = fopen(path, "wb");
++    if (!file)
++        return;
++    if (length)
++        fwrite(bytes, 1, length, file);
++    fclose(file);
++}
++
++void replay_setup(void)
++{
++    replay_process_start_ms = monotonic_us() / 1000;
++    record_directory = getenv("BROWSER_NET_RECORD");
++    replay_directory = getenv("BROWSER_NET_REPLAY");
++    char path[4096];
++    if (record_directory) {
++        char text[64];
++        struct timespec now;
++        clock_gettime(CLOCK_REALTIME, &now);
++        int64_t epoch = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
++        snprintf(path, sizeof path, "%s/epoch", record_directory);
++        int length = snprintf(text, sizeof text, "%lld\n", (long long)epoch);
++        write_whole(path, text, (size_t)length);
++        js_replay_monotonic_start_us = monotonic_us();
++        return;
++    }
++    if (!replay_directory)
++        return;
++    size_t length;
++    snprintf(path, sizeof path, "%s/epoch", replay_directory);
++    uint8_t *epoch = read_whole(path, &length);
++    if (!epoch) {
++        fprintf(stderr, "replay: no %s\n", path);
++        exit(2);
++    }
++    js_replay_monotonic_start_us = monotonic_us();
++    js_replay_epoch_us = atoll((char *)epoch);
++    free(epoch);
++    for (uint32_t index = 0;; index++) {
++        snprintf(path, sizeof path, "%s/%04u.meta", replay_directory, index);
++        uint8_t *meta = read_whole(path, &length);
++        if (!meta)
++            break;
++        replay_records = realloc(replay_records, (replay_count + 1) * sizeof *replay_records);
++        ReplayRecord *record = &replay_records[replay_count++];
++        memset(record, 0, sizeof *record);
++        char *line_end = strchr((char *)meta, '\n');
++        *line_end = 0;
++        record->method = strdup((char *)meta);
++        char *url = line_end + 1;
++        line_end = strchr(url, '\n');
++        *line_end = 0;
++        record->url = strdup(url);
++        record->status = atoi(line_end + 1);
++        free(meta);
++        snprintf(path, sizeof path, "%s/%04u.headers", replay_directory, index);
++        record->headers = (char *)read_whole(path, &record->headers_length);
++        snprintf(path, sizeof path, "%s/%04u.body", replay_directory, index);
++        record->body = read_whole(path, &record->body_length);
++        if (!record->headers)
++            record->headers = strdup(""), record->headers_length = 0;
++        if (!record->body)
++            record->body = (uint8_t *)strdup(""), record->body_length = 0;
++    }
++    snprintf(path, sizeof path, "%s/random", replay_directory);
++    replay_random_stream = read_whole(path, &replay_random_length);
++    if (!replay_random_stream)
++        replay_random_length = 0;
++    snprintf(path, sizeof path, "%s/seeds", replay_directory);
++    size_t seed_bytes = 0;
++    replay_seeds = (uint64_t *)read_whole(path, &seed_bytes);
++    replay_seed_count = replay_seeds ? seed_bytes / sizeof(uint64_t) : 0;
++    fprintf(stderr, "replay: %u records, %zu seeds, %zu random bytes from %s\n", replay_count, replay_seed_count, replay_random_length,
++            replay_directory);
++}
++
++// How many '/'-separated parts of the two URLs (query and fragment ignored) differ; 1000 when the
++// part counts or the scheme://host parts differ. Challenge URLs carry per-load tokens in a few parts.
++static int url_segments_differ(const char *a, const char *b)
++{
++    size_t a_end = strcspn(a, "?#");
++    size_t b_end = strcspn(b, "?#");
++    int differ = 0;
++    int part = 0;
++    size_t a_at = 0;
++    size_t b_at = 0;
++    for (;;) {
++        size_t a_length = 0;
++        while (a_at + a_length < a_end && a[a_at + a_length] != '/')
++            a_length++;
++        size_t b_length = 0;
++        while (b_at + b_length < b_end && b[b_at + b_length] != '/')
++            b_length++;
++        int same = a_length == b_length && memcmp(a + a_at, b + b_at, a_length) == 0;
++        if (!same && part < 3)
++            return 1000;
++        differ += !same;
++        a_at += a_length;
++        b_at += b_length;
++        int a_done = a_at >= a_end;
++        int b_done = b_at >= b_end;
++        if (a_done != b_done)
++            return 1000;
++        if (a_done)
++            return differ;
++        a_at++;
++        b_at++;
++        part++;
++    }
++}
++
++static void record_exchange(HttpJob *job, int status, const char *headers, size_t headers_length, const uint8_t *body,
++                            size_t body_length, const char *error)
++{
++    if (!record_directory || error)
++        return;
++    pthread_mutex_lock(&replay_lock);
++    uint32_t sequence = record_sequence++;
++    pthread_mutex_unlock(&replay_lock);
++    char path[4096];
++    char meta[16384];
++    int length = snprintf(meta, sizeof meta, "%s\n%s\n%d\n", job->method, job->url, status);
++    snprintf(path, sizeof path, "%s/%04u.meta", record_directory, sequence);
++    write_whole(path, meta, (size_t)length);
++    snprintf(path, sizeof path, "%s/%04u.headers", record_directory, sequence);
++    write_whole(path, headers, headers_length);
++    snprintf(path, sizeof path, "%s/%04u.body", record_directory, sequence);
++    write_whole(path, body, body_length);
++    snprintf(path, sizeof path, "%s/%04u.request", record_directory, sequence);
++    write_whole(path, job->body, job->body_length);
++}
++
++// 1 when replay answered (or refused) the request.
++static int replay_answer(App *app, const PlatformRequest *request)
++{
++    if (!replay_directory)
++        return 0;
++    const char *method = request->method ? request->method : "GET";
++    ReplayRecord *found = NULL;
++    for (uint32_t index = 0; index < replay_count && !found; index++) {
++        ReplayRecord *record = &replay_records[index];
++        if (!record->used && strcmp(record->method, method) == 0 && strcmp(record->url, request->url) == 0)
++            found = record;
++    }
++    for (uint32_t index = 0; index < replay_count && !found; index++) {
++        ReplayRecord *record = &replay_records[index];
++        if (!record->used && strcmp(record->method, method) == 0 && url_segments_differ(record->url, request->url) <= 2)
++            found = record;
++    }
++    if (app->trace)
++        fprintf(stderr, "replay %s %s -> %s\n", method, request->url, found ? found->url : "(none)");
++    if (!found) {
++        if (request->stream)
++            browser_post_fetch_end(app->browser, request->id, "ConnectException: replay has no answer");
++        else
++            browser_post_fetch_complete(app->browser, request->id, 0, NULL, 0, NULL, 0, "ConnectException: replay has no answer");
++        return 1;
++    }
++    found->used = 1;
++    size_t body_length = found->body_length;
++    if (request->maximum_body_bytes && body_length > request->maximum_body_bytes)
++        body_length = request->maximum_body_bytes;
++    if (request->stream) {
++        browser_post_fetch_head(app->browser, request->id, found->status, found->headers, found->headers_length);
++        if (body_length)
++            browser_post_fetch_body(app->browser, request->id, found->body, body_length);
++        browser_post_fetch_end(app->browser, request->id, NULL);
++    } else {
++        browser_post_fetch_complete(app->browser, request->id, found->status, found->headers, found->headers_length, found->body,
++                                    body_length, NULL);
++    }
++    return 1;
++}
++
+ // ---- one exchange ------------------------------------------------------------------------------------------
+ 
+ static void free_job(HttpJob *job)
+@@ -1345,6 +1645,8 @@ static void *exchange_main(void *argument)
+             break;
+         }
+         if (job->stream) {
++            if (record_directory)
++                body_append(&body, inflated.bytes, inflated.length);
+             post_piece(app, job->id, inflated.bytes, inflated.length);
+             inflated.length = 0;
+             continue;
+@@ -1370,6 +1672,7 @@ done:
+         host_leave(app, key);
+     // Every request ends with exactly one complete or end, cancelled ones too: the core keeps a
+     // cancelled request's slot until its platform says it is over.
++    record_exchange(job, answer.status, answer.lines ? answer.lines : "", answer.lines_length, body.bytes, body.length, error[0] ? error : NULL);
+     if (job->stream && head_posted)
+         post_end(app, job->id, error[0] ? error : NULL);
+     else if (job->stream)
+@@ -1405,6 +1708,8 @@ void http_fetch_start(void *context, const PlatformRequest *request)
+ {
+     App *app = context;
+     Http *http = &app->http;
++    if (replay_answer(app, request))
++        return;
+     HttpJob *job = calloc(1, sizeof *job);
+     if (job) {
+         job->app = app;
+diff --git a/src/linux/linux_main.c b/src/linux/linux_main.c
+index 9161443..b26f096 100644
+--- a/src/linux/linux_main.c
++++ b/src/linux/linux_main.c
+@@ -1679,6 +1679,8 @@ static void read_control(App *app)
+ 
+ int main(int argc, char **argv)
+ {
++    void replay_setup(void);
++    replay_setup();
+     App *app = &app_storage;
+     int32_t width = 0;
+     int32_t height = 0;
+diff --git a/src/linux/linux_platform.c b/src/linux/linux_platform.c
+index 28001ac..796e5da 100644
+--- a/src/linux/linux_platform.c
++++ b/src/linux/linux_platform.c
+@@ -8,6 +8,7 @@
+ #include "error_log.h"
+ #include "linux_bindings.h"
+ 
++#include <dlfcn.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <iconv.h>
+@@ -64,9 +65,13 @@ static int64_t platform_monotonic(void *context)
+     return platform_now_ms();
+ }
+ 
++int64_t replay_wall_ms(void);
++extern int64_t js_replay_epoch_us;
+ static int64_t platform_wall(void *context)
+ {
+     (void)context;
++    if (js_replay_epoch_us)
++        return replay_wall_ms();
+     struct timespec now;
+     clock_gettime(CLOCK_REALTIME, &now);
+     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+@@ -740,6 +745,7 @@ static void core_wait(App *app, int64_t wait_ms)
+     pthread_mutex_unlock(&app->core_lock);
+ }
+ 
++int64_t replay_process_start_ms;
+ static void *core_main(void *argument)
+ {
+     App *app = argument;
+@@ -812,7 +818,30 @@ static void *core_main(void *argument)
+             app->last_frame_ms = now;
+             browser_post_frame(browser, (double)now);
+         }
++        struct timespec cpu_before;
++        struct timespec cpu_after;
++        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_before);
++        int64_t wall_before = platform_now_ms();
+         deadline = browser_run(browser);
++        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_after);
++        double cpu_ms = (cpu_after.tv_sec - cpu_before.tv_sec) * 1e3 + (cpu_after.tv_nsec - cpu_before.tv_nsec) / 1e6;
++        if (cpu_ms >= 100) {
++            fprintf(stderr, "longrun cpu_ms=%.1f wall_ms=%lld at_ms=%lld\n", cpu_ms, (long long)(platform_now_ms() - wall_before),
++                    (long long)(wall_before - replay_process_start_ms));
++            static int long_runs;
++            const char *quit = getenv("BROWSER_QUIT_AFTER_COUNT");
++            if (cpu_ms >= 1000 && quit && ++long_runs >= atoi(quit)) {
++#ifdef REPLAY_OPCOUNT
++                void replay_opcount_dump(void);
++                replay_opcount_dump();
++#endif
++                void (*flush)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "sampler_flush");
++                if (flush)
++                    flush();
++                fflush(stderr);
++                _exit(0);
++            }
++        }
+     }
+     // Exchange threads post into the core: stop them and let them finish before it goes.
+     http_stop(app);
+diff --git a/vendor/quickjs-ng/cutils.h b/vendor/quickjs-ng/cutils.h
+index d441bba..2dd4814 100644
+--- a/vendor/quickjs-ng/cutils.h
++++ b/vendor/quickjs-ng/cutils.h
+@@ -1623,7 +1623,16 @@ static inline uint64_t js__hrtime_ns(void) {
+ }
+ #endif
+ 
++// #165 replay harness (prototype only): a fixed wall clock origin so a recorded session replays
++// with the clock it was recorded with. 0 = the real clock.
++extern int64_t js_replay_epoch_us;
++extern int64_t js_replay_monotonic_start_us;
+ static inline int64_t js__gettimeofday_us(void) {
++    if (js_replay_epoch_us) {
++        struct timespec now;
++        clock_gettime(CLOCK_MONOTONIC, &now);
++        return js_replay_epoch_us + ((int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000) - js_replay_monotonic_start_us;
++    }
+     struct timeval tv;
+ #ifdef _WIN32
+     gettimeofday_msvc(&tv);
+--- a/vendor/quickjs-ng/quickjs.c
++++ b/vendor/quickjs-ng/quickjs.c
+@@ -45,6 +45,12 @@
+ #include "cutils.h"
+ #include "list.h"
+ #include "quickjs.h"
++#ifdef REPLAY_OPCOUNT
++extern uint64_t replay_value_to_atom_string, replay_value_to_atom_other;
++#endif
++int64_t js_replay_epoch_us;
++int64_t js_replay_monotonic_start_us;
++__attribute__((weak)) uint64_t replay_context_seed(uint64_t seed) { return seed; }
+ #ifdef BROWSER_TIMING
+ /* browser patch (m12 timing build only, tests/measure/profile/): phase accounting hooks
+    defined in the profiling library (tests/measure/profile/onload.c). Compiled out of every
+@@ -2901,6 +2907,7 @@
+     init_list_head(&ctx->loaded_modules);
+     // TODO(bnoordhuis) use getrandom() etc.
+     ctx->random_state = js__gettimeofday_us();
++    ctx->random_state = replay_context_seed(ctx->random_state);
+     // the state must be non zero
+     if (ctx->random_state == 0)
+         ctx->random_state = 1;
+@@ -10018,6 +10025,12 @@
+         if (JS_VALUE_GET_TAG(str) == JS_TAG_SYMBOL) {
+             atom = js_symbol_to_atom(ctx, str);
+         } else {
++#ifdef REPLAY_OPCOUNT
++            if (JS_VALUE_GET_STRING(str)->atom_type)
++                replay_value_to_atom_other++;
++            else
++                replay_value_to_atom_string++;
++#endif
+             atom = JS_NewAtomStr(ctx, JS_VALUE_GET_STRING(str));
+         }
+     }
+@@ -18118,6 +18131,33 @@
+ }
+ 
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
++#ifdef REPLAY_OPCOUNT
++uint64_t replay_op_counts[256];
++uint64_t replay_pair_counts[256][256];
++uint64_t replay_call_count;
++uint64_t replay_value_to_atom_string;
++uint64_t replay_value_to_atom_other;
++static int replay_previous_op;
++void replay_opcount_dump(void)
++{
++    const char *path = getenv("REPLAY_OPCOUNT_OUT");
++    if (!path)
++        return;
++    FILE *f = fopen(path, "w");
++    if (!f)
++        return;
++    fprintf(f, "calls %llu\nvalue_to_atom_string %llu\nvalue_to_atom_other %llu\n", (unsigned long long)replay_call_count,
++            (unsigned long long)replay_value_to_atom_string, (unsigned long long)replay_value_to_atom_other);
++    for (int a = 0; a < 256; a++)
++        if (replay_op_counts[a])
++            fprintf(f, "op %d %llu\n", a, (unsigned long long)replay_op_counts[a]);
++    for (int a = 0; a < 256; a++)
++        for (int b = 0; b < 256; b++)
++            if (replay_pair_counts[a][b] > 1000)
++                fprintf(f, "pair %d %d %llu\n", a, b, (unsigned long long)replay_pair_counts[a][b]);
++    fclose(f);
++}
++#endif
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+                                int argc, JSValueConst *argv, int flags)
+@@ -18155,7 +18195,11 @@
+ #include "quickjs-opcode.h"
+         [ OP_COUNT ... 255 ] = &&case_default
+     };
++#ifdef REPLAY_OPCOUNT
++#define SWITCH(pc)      __extension__ ({ int op_ = *pc; replay_op_counts[op_]++; replay_pair_counts[replay_previous_op][op_]++; replay_previous_op = op_; goto *dispatch_table[opcode = *pc++]; });
++#else
+ #define SWITCH(pc)      DUMP_BYTECODE_OR_DONT(pc) __extension__ ({ goto *dispatch_table[opcode = *pc++]; });
++#endif
+ #define CASE(op)        case_ ## op
+ #define DEFAULT         case_default
+ #define BREAK           SWITCH(pc)
+@@ -18201,6 +18245,9 @@
+                          argv, flags);
+     }
+     b = p->u.func.function_bytecode;
++#ifdef REPLAY_OPCOUNT
++    replay_call_count++;
++#endif
+ 
+     if (unlikely(argc < b->arg_count || (flags & JS_CALL_FLAG_COPY_ARGV))) {
+         arg_allocated_size = b->arg_count;

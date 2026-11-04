@@ -1295,6 +1295,59 @@ static void frame_image_cases(void)
     stop(&host);
 }
 
+// #169: a frame's realm has its own DOMException (WebIDL exposes it in every Window). QuickJS-ng
+// adds that global only to the first context of a runtime, and frames share their page's runtime:
+// Turnstile's widget frame probes history.replaceState to another origin and got "TypeError: not a
+// function" (the prelude's domError reading an undefined DOMException) where a browser throws a
+// SecurityError DOMException.
+static void frame_dom_exception_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    open_path(&host, "/landing");
+    evaluate(browser, "var f = document.createElement('iframe'); document.body.appendChild(f); window.w = f.contentWindow; 0");
+    host_run_for(&host, 30);
+    char *type = evaluate(browser, "typeof w.DOMException");
+    check(strcmp(type, "function") == 0, "frame_has_dom_exception", type);
+    char *made = evaluate(browser, "try { var e = w.eval(\"new DOMException('m', 'NotFoundError')\");"
+                                   " [e.name, e.code, e instanceof w.DOMException, e instanceof w.Error].join() } catch (x) { 'threw ' + x }");
+    check(strcmp(made, "NotFoundError,8,true,true") == 0, "frame_dom_exception_constructs", made);
+    char *history = evaluate(browser, "try { w.history.replaceState({}, '', 'https://example.org/'); 'no throw' }"
+                                      " catch (e) { [e.name, e.code, e instanceof w.DOMException].join() }");
+    check(strcmp(history, "SecurityError,18,true") == 0, "frame_history_cross_origin_throws_security_error", history);
+    char *native = evaluate(browser, "try { w.document.createElement('1bad'); 'no throw' }"
+                                     " catch (e) { [e.name, e.code, e instanceof w.DOMException].join() }");
+    check(strcmp(native, "InvalidCharacterError,5,true") == 0, "frame_binding_throws_dom_exception", native);
+    stop(&host);
+}
+
+// HTML "process the iframe attributes": on its first insertion an iframe with no src, an
+// empty one or about:blank runs the iframe load event steps at once, inside appendChild.
+// Turnstile's widget (#169) sets onload on such an iframe, appends it, and waits for it.
+static void frame_blank_load_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    open_path(&host, "/landing");
+    char *no_source = evaluate(browser, "window.events = []; var f = document.createElement('iframe');"
+                                        " f.onload = function () { events.push('onload'); };"
+                                        " f.addEventListener('load', function (e) { events.push('listener ' + e.isTrusted + ' ' + (e.target === f)); });"
+                                        " document.body.appendChild(f); events.push('appended'); events.join()");
+    check(strcmp(no_source, "onload,listener true true,appended") == 0, "frame_without_src_loads_inside_append", no_source);
+    char *blank = evaluate(browser, "window.events = []; var g = document.createElement('iframe'); g.src = 'about:blank';"
+                                    " g.onload = function () { events.push('onload'); }; document.body.appendChild(g);"
+                                    " events.push('appended'); events.join()");
+    check(strcmp(blank, "onload,appended") == 0, "frame_about_blank_loads_inside_append", blank);
+    char *nested = evaluate(browser, "window.events = []; var d = document.createElement('div'); var h = document.createElement('iframe');"
+                                     " h.onload = function () { events.push('onload ' + h.isConnected); }; d.appendChild(h);"
+                                     " events.push('detached'); document.body.appendChild(d); events.push('appended'); events.join()");
+    check(strcmp(nested, "detached,onload true,appended") == 0, "frame_loads_when_its_subtree_connects", nested);
+    host_run_for(&host, 300);
+    char *later = evaluate(browser, "events.join()");
+    check(strcmp(later, "detached,onload true,appended") == 0, "frame_blank_load_fires_once", later);
+    stop(&host);
+}
+
 // What a page sees when the fetch table is full. FETCH_SLOT_LIMIT (65535) is out of a test's
 // reach, so the limit drops to 4 and four held streams fill it.
 static void slot_table_full_cases(void)
@@ -2580,6 +2633,8 @@ int main(int argument_count, char **arguments)
         cancel_cases();
         slot_table_full_cases();
         frame_image_cases();
+        frame_dom_exception_cases();
+        frame_blank_load_cases();
         script_mime_cases();
         download_cases();
         accept_follows_decoders();

@@ -996,6 +996,10 @@ static void connect_subtree(JsPage *page, uint32_t root)
     int scripts_run = !JS_IsUndefined(page->hooks) && document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, root);
     uint32_t found[64];
     uint32_t count = 0;
+    // Iframes whose first insertion owes a load event now (about:blank, see js_dom_frame_attach).
+    // Fired after the walk: a load listener may change the tree under it.
+    uint32_t blank_frames[64];
+    uint32_t blank_frame_count = 0;
     // Subtrees still to walk: the inserted one, then the shadow roots met on the way.
     uint32_t pending[32];
     uint32_t pending_count = 0;
@@ -1010,14 +1014,22 @@ static void connect_subtree(JsPage *page, uint32_t root)
                 (current->flags & NODE_FLAG_SCRIPT_PENDING))
                 found[count++] = node;
             // Attaching makes the frame's own document (another arena): this tree is untouched.
-            if (current->tag == TAG_IFRAME && !(current->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML)))
-                js_dom_frame_attach(page, node);
+            if (current->tag == TAG_IFRAME && !(current->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML))) {
+                int owes_load = js_dom_frame_attach(page, node);
+                if (owes_load && scripts_run && blank_frame_count < 64)
+                    blank_frames[blank_frame_count++] = node;
+            }
             if ((current->flags & NODE_FLAG_SHADOW_HOST) && pending_count < 32) {
                 uint32_t shadow = document_shadow_root(document, node);
                 if (shadow != NODE_NONE)
                     pending[pending_count++] = shadow;
             }
         }
+    }
+    for (uint32_t index = 0; index < blank_frame_count; index++) {
+        // An earlier listener may have removed this iframe: its load is then never owed.
+        if (js_dom_frame_of(page, blank_frames[index]))
+            js_dom_dispatch(page, blank_frames[index], "load", 0, 0);
     }
     for (uint32_t index = 0; index < count; index++) {
         // An earlier script may have removed a later one: only connected ones run.
