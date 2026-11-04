@@ -106,6 +106,7 @@ int main(int argc, char **argv)
         js_tab_run_timers(tab);
     }
     size_t console_length;
+    js_tab_console_format(tab);
     const char *console = js_tab_console(tab, &console_length);
     if (console_length)
         printf("# console:\n%.*s", (int)console_length, console);

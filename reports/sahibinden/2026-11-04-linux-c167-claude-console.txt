@@ -1,0 +1,76 @@
+[HTTP 403 for https://claude.ai/]
+
+Error (x2)
+    at construct (native)
+    at c (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14157)
+    at Tnb (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:373686)
+    at Dk (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:166597)
+    at g (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14594)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:138435)
+    at PA (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:159228)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:124179)
+    at call (native)
+    at <anonymous> (eventtarget.js:70:51)
+Error
+    at construct (native)
+    at c (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14157)
+    at Tnb (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:373686)
+    at Dk (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:166597)
+    at g (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14594)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:138435)
+    at PA (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:159228)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:124179)
+    at call (native)
+    at <anonymous> (eventtarget.js:70:51)
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+[object ]
+Error [getters: stack]
+{}
+[unread object]
+{}
+[unread object]
+_65b641b7d2548111c7ad838c
+[unread function]
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+ Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Turnstile Widget seem to have crashed:  v0yew
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-v0yew, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://claude.ai/login]
+---- navigated to https://claude.ai/login ----

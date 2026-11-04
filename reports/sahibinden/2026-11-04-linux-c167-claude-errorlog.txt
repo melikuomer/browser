@@ -1,0 +1,14 @@
+dev.meliksah.browser error log
+user agent: Mozilla/5.0 (X11; Linux x86_64) Browser/c167
+
+last navigations (oldest first, up to 20):
+2026-11-04 13:20:30 https://claude.ai/
+2026-11-04 13:21:34 https://claude.ai/
+
+errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):
+2026-11-04T10:20:31.032Z +150525379 tab 1 http-status https://claude.ai/ - | HTTP 403
+2026-11-04T10:20:39.654Z +150534001 tab 1 js-console-error about:blank - | Error [getters: name, message, stack]
+2026-11-04T10:20:39.655Z +150534001 tab 1 js-console-error about:blank - | [unread object]
+2026-11-04T10:20:39.654Z +150534001 tab 1 js-console-error https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto - | Error [getters: name, message, stack]
+2026-11-04T10:20:39.654Z +150534001 tab 1 js-console-error https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/v0yew/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto - | {}
+2026-11-04T10:21:34.719Z +150589066 tab 1 http-status https://claude.ai/login - | HTTP 403

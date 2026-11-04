@@ -508,7 +508,12 @@ static void send_chrome(Browser *browser)
 static void send_console(Browser *browser)
 {
     BrowserTab *tab = browser_active(browser);
-    if (!tab || !tab->console_dirty)
+    if (!tab)
+        return;
+    // Only the shown tab's console is formatted; a background tab's waits until it is shown.
+    if (browser->console_open)
+        tab_console_format(browser, tab);
+    if (!tab->console_dirty)
         return;
     tab->console_dirty = 0;
     if (!browser->console_open || !browser->platform.console)

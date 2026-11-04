@@ -4137,3 +4137,132 @@ cdn.taboola.com/libtrc/myanimelist/loader.js:52:404655, one `<anonymous>` frame 
   to get it: about:memory's "JS heap (tab N)" rows when it happens, plus how long the tab was open and what was done
   in it; or a one-time error-log line with js_tab_heap's breakdown the first time a page hits the cap, so log.export
   carries it. The second is not built; it waits for the owner's call.
+
+## #162: the console reads logged objects only when someone looks (owner: "lazy", 2026-11-04)
+
+Evidence: reports/2026-11-04-owner-windows-claude-console.png (Turnstile's `{} (x18)`, `NaN (x2)`, hex names). #117
+left how eagerly the console reads logged objects to the owner; the owner chose lazy.
+
+- **What changed.** console.log/info/warn/error/debug (and the prelude's aliases) are C's js_seam.c console_log. A
+  call with an object among its arguments is recorded, not read: JsConsoleEntry (js_page.h) holds the realm page,
+  one reference per argument, the text offset where its line goes, and console.error's wall/monotonic time. No
+  getter, toString, valueOf, property walk or %o expansion runs inside the call. A call with only primitives is
+  formatted at once: nothing of the page runs to format a string or a number.
+- **When it is read.** Once, by js_tab_console_format, when someone looks: browser.c send_console while the console
+  text is wanted (the panel open, or the Linux skin's --console-file); browser_commands.c run_log_export (Android's
+  export runs after it); sources.c source_log (about:log, the log panel); the `errors` console command. Under the
+  script budget; only the entries waiting at the start (a getter that logs is formatted next time, not in a loop).
+  With the console open the read happens after the task, in send_console, not inside the page's call either.
+- **Where the line goes.** At the call's place in the stream: entries are in call order with their offsets, the
+  text before the oldest entry is what the tab may take (js_tab_console), and a settled entry is spliced in at its
+  offset. The console reads in call order whatever was formatted when.
+- **Bounds and the unread form.** 1000 waiting entries per tab (CONSOLE_PENDING_LIMIT; Chrome's message storage
+  keeps 1000 too, recalled and not checked against its source), 64 arguments per call (the rest counted:
+  "[N more arguments not kept]"), and a waiting entry holds back at most 256 KB of later console text. Memory: the
+  ring is 1000 x 56 B = 56 KB, allocated on the first logged object; arguments 16 B each, at most ~1 MB in all; plus
+  whatever the held objects keep alive in the page's heap (bounded by the page's 320 MB JS heap cap, not by this).
+  Past a bound, on console.clear()/the clear command, and when the frame or page that logged it ends
+  (frame_destroy, page_destroy), an entry is written without reading any object: primitives as usual, objects as
+  `[unread object]` / `[unread array]` / `[unread function]` / `[unread error]` (engine class checks only, no
+  property read, no Proxy trap). clear drops the waiting entries with no text at all.
+- **The Formatter moved into C** (console_format; #113's rules): %s String(), %d/%i/%f the numeric prefix of
+  String(current) turned into a number by the engine's own string-to-number (no page parseInt, no strtod locale),
+  %o/%O the console's display form, %c consumed, a specifier with nothing left stays as written. One difference
+  from #113: %o of an Error shows the error (name: message and stack) where JSON.stringify printed `{}` — the
+  owner's `{} (x18)` was that.
+- **The error log.** console.error's entry is written when its line is formatted, with the call's time
+  (error_log_add_at): its line can sit after newer ones in the ring while its timestamp says when the page logged
+  it.
+- **Measured.** Microbench (tests/measure/console_ab.sh, clang -O2, cc49d4f vs 37526ae, 15 rounds A/B/A2, console
+  closed, 10 000 calls per run) [logs/020301-162-console-ab-verdict.log]: `console.log({a,b,c})` faster by 41.2 %
+  (60.1 -> 35.3 ms, A/A floor [-1.3 %, +2.8 %]); the widget's `console.log('%c%o', css, error)` faster by 74.2 %
+  (118.9 -> 30.7 ms, floor [-0.6 %, +4.6 %]). The new side includes settling 9 000 entries unread past the bound.
+  Live claude.ai, 3 loads per side alternating, console closed, host load 3.8-5.6 from another lane
+  (reports/c162/widget-runs.txt): the widget's first run took core CPU 7.3/17.4/10.7 s before and 10.7/12.9/7.5 s
+  after; no difference visible at n=3 with a different challenge per load (#154's profile already put the run in
+  the widget's own interpretation, not the console). Sign-in page reached: before 0 of 3, after 2 of 3 — not
+  attributable to this change at that n (#154's build reached it 2 of 3 too). Phone: not measured.
+  Page-load A/B (load_bench.sh, 15 rounds x 12 sites, gcc -O2, host loaded) [logs/022010-162-load-ab.verdict.txt]:
+  first paint B/A 0.999 [0.926, 1.037] vs floor 0.959 [0.867, 1.027]: within noise. Kept.
+- **Left.** Workers' console (js_worker.c worker_console) still formats at the call on the worker thread: a lazy
+  one needs the core to ask the worker thread to format (a cross-thread design). The call's source location is not
+  recorded: nothing shows one today and QuickJS has no cheap line lookup. Promise jobs a getter queues while being
+  formatted run with the next task. hcaptcha's `Uncaught TypeError: not a function at domError (net.js:25:53)` seen on
+  claude.ai's sign-in page: not looked at.
+
+## #167: sahibinden.com / claude.ai Turnstile errors on Windows 1a1266cbb219 (2026-11-04)
+
+Evidence: reports/sahibinden/2026-11-04-owner-windows-errorlog.txt (sahibinden, 5 loads, 403 challenge each, widget
+console.error 5-7 s after load) and reports/sahibinden/2026-11-04-owner-windows-claude-network.txt (claude.ai, same
+sitekey 0x4AAAAAAADnPIDROrmt1Wwj, error at +6 s after: ci image 4154 ms, brunhild failed (IPv6 probe), pat 401 1 B,
+eb POST chl_api_m 200 2 B). Both logs show the lost text: `[unread error]` / `[unread object]` (about:blank and the
+challenge frame, settled unread at frame/page teardown, js_seam.c console_settle_page -> console_put_unread) and
+`<unprintable>` / `{}` (read path, js_seam.c console_put_value / js_display_string). Coordinator's guess (not
+established): the early error is Windows-only (Win32 skin or Wine); on Linux #148/#151/#154 saw an 8-15 s run.
+
+**What the widget logs (observed, Linux, base build e5f901d, 2 live sahibinden.com loads, 12:18 and 12:21).** A
+diagnostic build (never committed: a stderr dump of each console argument's class, own property kinds and prototype
+chain, no page code run) recorded every console call [reports/sahibinden/2026-11-04-linux-diag-console-calls.txt].
+Per widget load there are exactly 4 console.error calls, 2 in the widget frame and 2 in an about:blank frame it makes,
+the same count and URLs as the owner's Windows log:
+- `console.error('%c%d', 'font-size:0;color:transparent', e)`: e an Error whose own name, message and stack are
+  getters (class Error, `names(3): name:a message:a stack:a`).
+- `console.error('%c%o', 'font-size:0;color:transparent', o)`: o a plain object with no own properties whose
+  prototype is a Proxy.
+Around them ~50 console.log calls of the same family: a RegExp and a function with own toString, an element with an
+own `id` getter, an Error with an own stack getter, `''` strings. Every one is shaped so that formatting it runs a
+getter, a toString or a Proxy trap: a devtools-open probe. None is an error the widget hit. The owner's `{}` is %o
+of the Proxy-prototype object (it has no own properties: `{}` is its honest JSON); `<unprintable>` is %d of the probe
+Error when someone looked (String() runs its getters and threw); `[unread error]`/`[unread object]` are the same two
+calls settled at frame teardown. So the coordinator's reading "a JS failure at 5-7 s, not slowness" is not supported:
+the 5-7 s is when the widget runs its probe battery (on claude.ai right after the eb chl_api_m POST), on Linux too.
+
+**(A) the fix: an error keeps its text without page code** (js_seam.c console_put_error_without_page_code,
+error_field_without_page_code). name and message come from data properties (own or inherited along non-Proxy
+prototypes), the stack from the engine's slot through Error.prototype.stack's getter, recognised by identity with
+the one taken at context creation before any script (JsPage.error_stack_getter, js_page.h; released in
+frame_destroy). A field that is the page's getter is named, not run: the probe reads `Error [getters: name, message,
+stack]`. Used when (1) a frame or page ends with entries waiting (console_settle_page, every entry), (2) a
+console.error is settled unread (bound, held text: console_entry_text upgrades CONSOLE_UNREAD to
+CONSOLE_UNREAD_SAFE for is_error), (3) someone looks and String() of an error throws (js_display_string,
+console_put_converted). (3) also replaces JS_ToCStringLen with JS_ToString for errors: QuickJS's
+js_force_tostring quietly answers `.message` alone when String() throws ("kept" for TypeError('kept')). Non-error
+objects unread stay `[unread object]` etc.; a console.log (not error) entry pushed out of the bound stays unread
+(the #162 bench path). Sharp edge: an error logged through another realm's console (top.console.error(frameError))
+compares against the wrong realm's getter and reads `[getters: stack]`.
+Tests (red before, green after): tests/test_error_log.c test_console_error_keeps_text (9 checks red
+[logs/122603-167-red-error_log.log], 30/0 green [logs/123012-167-green-error_log.log]); tests/test_browser.c
+console_error_export_after_frame_gone_keeps_text (red: `| [unread error]` [logs/123208-167-red-browser.log]).
+- **Measured (A)'s cost.** tests/measure/console_ab.sh, clang -O2, 15 rounds A/B/A2, 10 000 calls, console closed;
+  console_bench.c gained an `errorlog` workload (console.error('%c%o', css, error): 9 000 of them settle past the
+  bound and now read the error's data). vs main e5f901d [logs/130900-167-console-ab-vs-main-verdict.log]: objects
+  within noise (1.0013, floor [-0.5 %, +1.3 %]), widget within noise (1.0026, floor [-0.3 %, +1.7 %]), errorlog
+  slower by 16.0 % (30.6 -> 35.5 ms, about 0.5 us per settled console.error, floor [+0.1 %, +1.7 %]). Accepted: it is
+  the price of a log entry that says what was logged, and only console.error pays it. vs pre-#162 cc49d4f
+  [logs/133300-167-console-ab-vs-cc49d4f-verdict.log]: objects faster by 41.3 % (59.5 -> 34.9 ms, floor [-1.3 %,
+  +3.4 %]), widget faster by 73.7 % (115.0 -> 30.2 ms, floor [-1.4 %, +0.6 %]), errorlog faster by 69.9 % (117.5 ->
+  35.4 ms, floor [-1.1 %, +0.4 %]): #162's speedup is kept. (A run against 37526ae, #162's own first commit and not
+  its base, is in logs/131900-167-console-ab-vs-37526ae*.log; console_ab.sh now applies its pre-#162 shim only to a
+  base that lacks js_tab_console_format.)
+
+**(B) on Linux with (A) in place (fixed build, one live load each, 2026-11-04 10:17 and 10:20 UTC).**
+sahibinden.com [reports/sahibinden/2026-11-04-linux-c167-errorlog.txt, -console.txt]: 403 at +0.6 s; the first
+widget (2uidj) logged nothing at all and api.js printed "Turnstile Widget seem to have crashed" at +60 s, reload; the
+second (c9sls) ran the probe battery 9.9 s after its 403 and crashed the same way; the third started. claude.ai
+[reports/sahibinden/2026-11-04-linux-c167-claude-errorlog.txt]: 403 at 10:20:31, the 4 probe console.errors at
+10:20:39.65 (+8.6 s; the owner's Windows: +6 s), crashed at +62 s, reload into /login 403. The error log now reads
+`Error [getters: name, message, stack]` / `{}` / `[unread object]`: the probe objects as they are.
+The owner's Windows log has the same shape: probes 5-7 s after some loads (09:06:52, 09:07:00, 09:10:21), none after
+others (09:08:02, 09:09:08), and the next 403 65-75 s later (the crash-and-reload loop). So:
+- The Windows behaviour reproduces on Linux; it is not Windows-only (the coordinator's guess). Wine not run: nothing
+  differs to explain.
+- No call fails. The console.errors are the widget's devtools probes, and no uncaught error, missing API or
+  console.error other than the probes appears in the two exported error logs (kinds: http-status 2,
+  js-console-error 4, each) or in the console text of the four Linux loads (0 "Uncaught" lines). "Which call it fails on" has no answer
+  in the console: the widget gives up silently, as #148 found (overrunBegin, then heartbeats until api.js declares it
+  crashed at ~60 s; #148 measured ~80 s).
+- "It does not take 10 minutes": consistent: each widget is abandoned after ~60-75 s and the page reloads into a new
+  challenge, forever.
+- What is left is #148's open question, what the widget waits for after its fingerprint stage. The next step that
+  would decide it is still #148's: instrument the widget's VM where it stops scheduling work (last functions run
+  before the idle period, out/c148/diagtree's diagnostic QuickJS). Not done here.

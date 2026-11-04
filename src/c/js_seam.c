@@ -1,6 +1,7 @@
 // See js_seam.h and js_page.h for the lifetimes. Everything here runs on the one JS thread.
 #include "js_seam.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -348,28 +349,36 @@ static const JSMallocFunctions page_malloc_functions = {
 #define PAGE_JS_MEMORY_LIMIT ((size_t)320 * 1024 * 1024)
 
 
+// Room for needed bytes (NUL included) in the tab's console buffer; 0 when there is none.
+static int console_reserve(JsTab *tab, size_t needed)
+{
+    if (needed <= tab->console_capacity)
+        return 1;
+    size_t capacity = tab->console_capacity ? tab->console_capacity : 256;
+    while (capacity < needed)
+        capacity *= 2;
+    char *grown = realloc(tab->console, capacity);
+    if (!grown)
+        return 0;
+    tab->console = grown;
+    tab->console_capacity = capacity;
+    return 1;
+}
+
+static const char console_dropped_marker[] = "[console output dropped: over 1 MB since last read]\n";
+
 void js_console_append(JsTab *tab, const char *bytes, size_t length)
 {
-    static const char marker[] = "[console output dropped: over 1 MB since last read]\n";
     if (tab->console_overflowed)
         return;
     // Room for the marker is held back so the buffer, marker included, stays under the cap.
-    if (tab->console_length + length + sizeof marker > CONSOLE_CAPACITY_LIMIT) {
-        length = sizeof marker - 1;
-        bytes = marker;
+    if (tab->console_length + length + sizeof console_dropped_marker > CONSOLE_CAPACITY_LIMIT) {
+        length = sizeof console_dropped_marker - 1;
+        bytes = console_dropped_marker;
         tab->console_overflowed = 1;
     }
-    size_t needed = tab->console_length + length + 1;
-    if (needed > tab->console_capacity) {
-        size_t capacity = tab->console_capacity ? tab->console_capacity : 256;
-        while (capacity < needed)
-            capacity *= 2;
-        char *grown = realloc(tab->console, capacity);
-        if (!grown)
-            return;
-        tab->console = grown;
-        tab->console_capacity = capacity;
-    }
+    if (!console_reserve(tab, tab->console_length + length + 1))
+        return;
     memcpy(tab->console + tab->console_length, bytes, length);
     tab->console_length += length;
     tab->console[tab->console_length] = 0;
@@ -387,6 +396,206 @@ static char *copy_and_release(JSContext *context, Arena *arena, const char *text
     }
     JS_FreeCString(context, text);
     return copy;
+}
+
+// One entry's line while it is being made (malloc'd).
+typedef struct ConsoleText {
+    char *bytes;
+    size_t length;
+    size_t capacity;
+    int failed;
+} ConsoleText;
+
+static void console_text_put(ConsoleText *text, const char *bytes, size_t length)
+{
+    if (text->failed)
+        return;
+    size_t needed = text->length + length + 1;
+    if (needed > text->capacity) {
+        size_t capacity = text->capacity ? text->capacity : 128;
+        while (capacity < needed)
+            capacity *= 2;
+        char *grown = realloc(text->bytes, capacity);
+        if (!grown) {
+            text->failed = 1;
+            return;
+        }
+        text->bytes = grown;
+        text->capacity = capacity;
+    }
+    memcpy(text->bytes + text->length, bytes, length);
+    text->length += length;
+    text->bytes[text->length] = 0;
+}
+
+static void console_text_put_string(ConsoleText *text, const char *string)
+{
+    console_text_put(text, string, strlen(string));
+}
+
+static void console_drop_exception(JSContext *context)
+{
+    JSValue discarded = JS_GetException(context);
+    JS_FreeValue(context, discarded);
+}
+
+// ---- an error's text without running the page's code (#167) ----------------------------
+//
+// The console may not run page code when nobody looks (#162), and what a frame logged must
+// be written before its context goes. An error still has text then: its name and message
+// are data properties (own, or Error.prototype's), and its stack sits in the engine's slot
+// behind Error.prototype.stack's getter, which is C and reads nothing else. What a getter of
+// the page's would say is not known without running it, so such a field is named instead:
+// the Turnstile widget's devtools probe is exactly that, an Error whose own name, message
+// and stack are getters (logged as '%c%d' and '%c%o'), written "Error [getters: name,
+// message, stack]". Proxies are never asked (their traps are page code). The engine's getter
+// is recognised by identity with the one the realm had before its first script
+// (JsPage.error_stack_getter), so an error from another realm's console reads as a getter.
+
+// 1 found a string (*out, the caller frees it), 0 absent or not a string, -1 a getter (or a
+// Proxy) is in the way. trusted_getter, when it is the getter found, is called: it is the
+// engine's own.
+static int error_field_without_page_code(JSContext *context, JSValueConst error, const char *name, JSValueConst trusted_getter, JSValue *out)
+{
+    *out = JS_UNDEFINED;
+    JSAtom atom = JS_NewAtom(context, name);
+    JSValue current = JS_DupValue(context, error);
+    int found = 0;
+    // Bounded: a prototype chain is finite, but this must not be the thing that spins.
+    for (int depth = 0; depth < 64 && JS_IsObject(current); depth++) {
+        if (JS_IsProxy(current)) {
+            found = -1;
+            break;
+        }
+        JSPropertyDescriptor descriptor;
+        int has = JS_GetOwnProperty(context, &descriptor, current, atom);
+        if (has < 0) {
+            console_drop_exception(context);
+            found = -1;
+            break;
+        }
+        if (has > 0) {
+            if (!(descriptor.flags & JS_PROP_GETSET)) {
+                if (JS_IsString(descriptor.value)) {
+                    *out = JS_DupValue(context, descriptor.value);
+                    found = 1;
+                }
+            } else if (JS_IsObject(trusted_getter) && JS_IsObject(descriptor.getter)
+                       && JS_VALUE_GET_PTR(descriptor.getter) == JS_VALUE_GET_PTR(trusted_getter)) {
+                JSValue value = JS_Call(context, trusted_getter, error, 0, NULL);
+                if (JS_IsString(value)) {
+                    *out = value;
+                    found = 1;
+                } else {
+                    if (JS_IsException(value))
+                        console_drop_exception(context);
+                    JS_FreeValue(context, value);
+                }
+            } else {
+                found = -1;
+            }
+            JS_FreeValue(context, descriptor.value);
+            JS_FreeValue(context, descriptor.getter);
+            JS_FreeValue(context, descriptor.setter);
+            break;
+        }
+        JSValue prototype = JS_GetPrototype(context, current);
+        JS_FreeValue(context, current);
+        current = prototype;
+    }
+    JS_FreeValue(context, current);
+    JS_FreeAtom(context, atom);
+    return found;
+}
+
+// Error.prototype.toString's text from data only, then "[getters: ...]" for the fields that
+// are the page's getters, then (with_stack) a newline and the stack. stack_reads_page: the
+// stack is read with an ordinary Get (someone is looking, page code may run); otherwise only
+// through trusted_getter.
+static void console_put_error_without_page_code(ConsoleText *text, JSContext *context, JSValueConst error, int with_stack, int stack_reads_page,
+                                                JSValueConst trusted_getter)
+{
+    JSValue name;
+    JSValue message;
+    JSValue stack;
+    int name_found = error_field_without_page_code(context, error, "name", JS_UNDEFINED, &name);
+    int message_found = error_field_without_page_code(context, error, "message", JS_UNDEFINED, &message);
+    int stack_found = error_field_without_page_code(context, error, "stack", trusted_getter, &stack);
+    // Without the engine's getter to compare with (a worker's display), an inherited stack
+    // accessor is the engine's as far as this can tell: only an own one is named.
+    if (stack_found < 0 && !JS_IsObject(trusted_getter)) {
+        JSAtom atom = JS_NewAtom(context, "stack");
+        int own = JS_IsProxy(error) ? 1 : JS_GetOwnProperty(context, NULL, error, atom);
+        JS_FreeAtom(context, atom);
+        if (own < 0)
+            console_drop_exception(context);
+        if (own == 0)
+            stack_found = 0;
+    }
+    size_t name_length = 0;
+    size_t message_length = 0;
+    const char *name_bytes = name_found > 0 ? JS_ToCStringLen(context, &name_length, name) : NULL;
+    const char *message_bytes = message_found > 0 ? JS_ToCStringLen(context, &message_length, message) : NULL;
+    if (!name_bytes) {
+        name_bytes = "Error";
+        name_length = 5;
+    }
+    if (name_length == 0 && message_bytes)
+        console_text_put(text, message_bytes, message_length);
+    else
+        console_text_put(text, name_bytes, name_length);
+    if (name_length > 0 && message_bytes && message_length > 0) {
+        console_text_put(text, ": ", 2);
+        console_text_put(text, message_bytes, message_length);
+    }
+    if (name_found > 0)
+        JS_FreeCString(context, name_bytes);
+    if (message_bytes)
+        JS_FreeCString(context, message_bytes);
+    if (name_found < 0 || message_found < 0 || stack_found < 0) {
+        const char *names[3] = { name_found < 0 ? "name" : NULL, message_found < 0 ? "message" : NULL, stack_found < 0 ? "stack" : NULL };
+        const char *separator = " [getters: ";
+        for (int index = 0; index < 3; index++) {
+            if (!names[index])
+                continue;
+            console_text_put_string(text, separator);
+            console_text_put_string(text, names[index]);
+            separator = ", ";
+        }
+        console_text_put_string(text, "]");
+    }
+    if (with_stack && stack_reads_page) {
+        JS_FreeValue(context, stack);
+        stack = JS_GetPropertyStr(context, error, "stack");
+        if (JS_IsException(stack))
+            console_drop_exception(context);
+    }
+    if (with_stack && JS_IsString(stack)) {
+        size_t stack_length = 0;
+        const char *stack_bytes = JS_ToCStringLen(context, &stack_length, stack);
+        if (stack_bytes) {
+            // Trailing newline in the stack would leave a blank line in the console.
+            while (stack_length > 0 && stack_bytes[stack_length - 1] == '\n')
+                stack_length--;
+            if (stack_length > 0) {
+                console_text_put(text, "\n", 1);
+                console_text_put(text, stack_bytes, stack_length);
+            }
+            JS_FreeCString(context, stack_bytes);
+        } else {
+            console_drop_exception(context);
+        }
+    }
+    JS_FreeValue(context, name);
+    JS_FreeValue(context, message);
+    JS_FreeValue(context, stack);
+}
+
+// The engine's stack getter of the realm that owns context (NULL opaque: none, the page is gone).
+static JSValueConst realm_error_stack_getter(JSContext *context)
+{
+    JsPage *page = JS_GetContextOpaque(context);
+    return page ? page->error_stack_getter : JS_UNDEFINED;
 }
 
 // Display form of a value, shared by console.log and the console line's result. Strings
@@ -444,40 +653,445 @@ char *js_display_string(JSContext *context, Arena *arena, JSValueConst value, si
             JS_FreeValue(context, discarded);
         }
     }
-    size_t head_length = 0;
-    const char *head = JS_ToCStringLen(context, &head_length, value);
-    if (!head) {
-        JSValue discarded = JS_GetException(context);
-        JS_FreeValue(context, discarded);
+    if (!error_like) {
+        size_t head_length = 0;
+        const char *head = JS_ToCStringLen(context, &head_length, value);
+        if (!head) {
+            console_drop_exception(context);
+            return NULL;
+        }
+        return copy_and_release(context, arena, head, head_length, length);
+    }
+    // String(error), then the stack (QuickJS's stack property is only the "    at ..." lines).
+    // JS_ToString and not JS_ToCStringLen: when String() throws, the latter quietly answers
+    // .message alone ("kept" for a TypeError('kept') whose toString throws); here the throw is
+    // seen and the error is written from its data instead, never "<unprintable>" (#167).
+    ConsoleText text = {0};
+    JSValue head = JS_ToString(context, value);
+    if (JS_IsException(head)) {
+        console_drop_exception(context);
+        console_put_error_without_page_code(&text, context, value, 1, 1, JS_UNDEFINED);
+    } else {
+        size_t head_length = 0;
+        const char *head_bytes = JS_ToCStringLen(context, &head_length, head);
+        if (head_bytes) {
+            console_text_put(&text, head_bytes, head_length);
+            JS_FreeCString(context, head_bytes);
+        }
+        JSValue stack = JS_GetPropertyStr(context, value, "stack");
+        if (JS_IsException(stack))
+            console_drop_exception(context);
+        size_t stack_length = 0;
+        const char *stack_bytes = JS_IsString(stack) ? JS_ToCStringLen(context, &stack_length, stack) : NULL;
+        if (stack_bytes) {
+            // Trailing newline in the stack would leave a blank line in the console.
+            while (stack_length > 0 && stack_bytes[stack_length - 1] == '\n')
+                stack_length--;
+            if (stack_length > 0) {
+                console_text_put(&text, "\n", 1);
+                console_text_put(&text, stack_bytes, stack_length);
+            }
+            JS_FreeCString(context, stack_bytes);
+        }
+        JS_FreeValue(context, stack);
+    }
+    JS_FreeValue(context, head);
+    char *copy = text.failed ? NULL : arena_alloc(arena, text.length + 1);
+    if (copy) {
+        memcpy(copy, text.bytes ? text.bytes : "", text.length);
+        copy[text.length] = 0;
+        *length = text.length;
+    }
+    free(text.bytes);
+    return copy;
+}
+
+// ---- console.* (#162): recorded at the call, formatted when someone looks ----------------
+//
+// The call keeps its arguments (JsConsoleEntry, js_page.h) and reads none of them; the text is
+// made when the console is shown, the error log exported or about:log opened, by the realm that
+// logged it, once. The text goes where the call was in the stream of console output, so the
+// console reads in call order whatever was formatted when. Uncaught errors, the browser's own
+// lines and calls without an object are written at once: nothing of the page runs to make them.
+
+// How much of a logged object the console may read. CONSOLE_UNREAD: the engine's class checks
+// only. CONSOLE_UNREAD_SAFE: also an error's text from its data and the engine's stack slot
+// (#167), for a console.error (the error log keeps it) and for a realm about to end (its
+// last chance). CONSOLE_READ: someone is looking; getters and toString run.
+enum { CONSOLE_UNREAD, CONSOLE_UNREAD_SAFE, CONSOLE_READ };
+
+// What can be said of an object without running any of the page's code: the engine's own
+// class checks, no property read (a Proxy's traps do not run either); under
+// CONSOLE_UNREAD_SAFE an error's data-only text, its stack too when with_stack.
+static void console_put_unread(ConsoleText *text, JSContext *context, JSValueConst value, int reading, int with_stack)
+{
+    if (reading == CONSOLE_UNREAD_SAFE && JS_IsError(value))
+        console_put_error_without_page_code(text, context, value, with_stack, 0, realm_error_stack_getter(context));
+    else if (JS_IsFunction(context, value))
+        console_text_put_string(text, "[unread function]");
+    else if (JS_IsError(value))
+        console_text_put_string(text, "[unread error]");
+    else if (JS_IsArray(value))
+        console_text_put_string(text, "[unread array]");
+    else
+        console_text_put_string(text, "[unread object]");
+}
+
+static void console_put_value(ConsoleText *text, JSContext *context, Arena *arena, JSValueConst value, int reading)
+{
+    if (JS_IsObject(value) && reading != CONSOLE_READ) {
+        console_put_unread(text, context, value, reading, 1);
+        return;
+    }
+    size_t length = 0;
+    char *display = js_display_string(context, arena, value, &length);
+    if (!display) {
+        console_text_put_string(text, "<unprintable>");
+        return;
+    }
+    console_text_put(text, display, length);
+    arena_release(arena, display);
+}
+
+// String(symbol): "Symbol(description)". From the symbol's atom, so no prototype method runs.
+static void console_put_symbol(ConsoleText *text, JSContext *context, JSValueConst symbol)
+{
+    JSAtom atom = JS_ValueToAtom(context, symbol);
+    JSValue description = JS_AtomToString(context, atom);
+    JS_FreeAtom(context, atom);
+    size_t length = 0;
+    const char *bytes = JS_IsString(description) ? JS_ToCStringLen(context, &length, description) : NULL;
+    console_text_put_string(text, "Symbol(");
+    if (bytes) {
+        console_text_put(text, bytes, length);
+        JS_FreeCString(context, bytes);
+    }
+    console_text_put_string(text, ")");
+    JS_FreeValue(context, description);
+}
+
+// Bytes of one StrWhiteSpaceChar or LineTerminator (ECMA-262) at text, 0 when there is none.
+static size_t console_space_length(const unsigned char *text, size_t length)
+{
+    if (length == 0)
+        return 0;
+    if (text[0] == ' ' || (text[0] >= '\t' && text[0] <= '\r'))
+        return 1;
+    if (length >= 2 && text[0] == 0xC2 && text[1] == 0xA0)
+        return 2;
+    if (length < 3)
+        return 0;
+    if (text[0] == 0xEF && text[1] == 0xBB && text[2] == 0xBF)
+        return 3;
+    if (text[0] == 0xE1 && text[1] == 0x9A && text[2] == 0x80)
+        return 3;
+    if (text[0] == 0xE2 && text[1] == 0x80 && (text[2] <= 0x8A || text[2] == 0xA8 || text[2] == 0xA9 || text[2] == 0xAF))
+        return 3;
+    if (text[0] == 0xE2 && text[1] == 0x81 && text[2] == 0x9F)
+        return 3;
+    if (text[0] == 0xE3 && text[1] == 0x80 && text[2] == 0x80)
+        return 3;
+    return 0;
+}
+
+// %d %i %f: the Formatter's %parseInt%(current, 10) and %parseFloat%(current), the intrinsics
+// and not whatever the page put on its global. The string's numeric prefix is cut here and
+// turned into a number by the engine's own string-to-number, which runs no page code and,
+// unlike strtod, does not care what locale the process is in.
+static double console_parse_number(JSContext *context, const char *text, size_t length, int integer)
+{
+    size_t at = 0;
+    for (size_t space = console_space_length((const unsigned char *)text, length); space > 0;
+         space = console_space_length((const unsigned char *)text + at, length - at))
+        at += space;
+    size_t start = at;
+    int negative = 0;
+    if (at < length && (text[at] == '+' || text[at] == '-')) {
+        negative = text[at] == '-';
+        at++;
+    }
+    if (!integer && length - at >= 8 && memcmp(text + at, "Infinity", 8) == 0)
+        return negative ? -INFINITY : INFINITY;
+    size_t digits = 0;
+    while (at < length && text[at] >= '0' && text[at] <= '9') {
+        at++;
+        digits++;
+    }
+    if (!integer && at < length && text[at] == '.') {
+        at++;
+        while (at < length && text[at] >= '0' && text[at] <= '9') {
+            at++;
+            digits++;
+        }
+    }
+    if (digits == 0)
+        return NAN;
+    if (!integer && at < length && (text[at] == 'e' || text[at] == 'E')) {
+        size_t exponent = at + 1;
+        if (exponent < length && (text[exponent] == '+' || text[exponent] == '-'))
+            exponent++;
+        size_t exponent_digits = exponent;
+        while (exponent_digits < length && text[exponent_digits] >= '0' && text[exponent_digits] <= '9')
+            exponent_digits++;
+        if (exponent_digits > exponent)
+            at = exponent_digits;
+    }
+    JSValue literal = JS_NewStringLen(context, text + start, at - start);
+    double number = NAN;
+    if (JS_ToFloat64(context, &number, literal) < 0) {
+        console_drop_exception(context);
+        number = NAN;
+    }
+    JS_FreeValue(context, literal);
+    return number;
+}
+
+static void console_put_number(ConsoleText *text, JSContext *context, double number)
+{
+    JSValue value = JS_NewFloat64(context, number);
+    size_t length = 0;
+    const char *bytes = JS_ToCStringLen(context, &length, value);
+    if (bytes) {
+        console_text_put(text, bytes, length);
+        JS_FreeCString(context, bytes);
+    } else {
+        console_drop_exception(context);
+        console_text_put_string(text, "NaN");
+    }
+    JS_FreeValue(context, value);
+}
+
+// One %s %d %i %f argument: String(current), with %d %i %f parsing that text.
+static void console_put_converted(ConsoleText *text, JSContext *context, JSValueConst current, char specifier, int reading)
+{
+    if (JS_IsSymbol(current)) {
+        if (specifier == 's')
+            console_put_symbol(text, context, current);
+        else
+            console_text_put_string(text, "NaN");
+        return;
+    }
+    // An error by %s %d %i %f is its String(), the head without the stack; unread, or when
+    // String() throws, its data-only head (for %d too: the error log keeps what it was, where
+    // the Formatter would print NaN).
+    if (JS_IsObject(current) && reading != CONSOLE_READ) {
+        console_put_unread(text, context, current, reading, 0);
+        return;
+    }
+    // JS_ToString first: JS_ToCStringLen answers .message alone when String() of an error throws.
+    JSValue converted = JS_ToString(context, current);
+    if (JS_IsException(converted)) {
+        console_drop_exception(context);
+        if (JS_IsError(current))
+            console_put_error_without_page_code(text, context, current, 0, 1, JS_UNDEFINED);
+        else
+            console_text_put_string(text, "<unprintable>");
+        return;
+    }
+    size_t length = 0;
+    const char *bytes = JS_ToCStringLen(context, &length, converted);
+    JS_FreeValue(context, converted);
+    if (!bytes) {
+        console_drop_exception(context);
+        console_text_put_string(text, "<unprintable>");
+        return;
+    }
+    if (specifier == 's')
+        console_text_put(text, bytes, length);
+    else
+        console_put_number(text, context, console_parse_number(context, bytes, length, specifier != 'f'));
+    JS_FreeCString(context, bytes);
+}
+
+// The Console Standard's Formatter and Printer (#113): a first argument that is a string with a
+// % in it and more arguments after takes them for %s %d %i %f %o %O %c (%c's CSS is consumed and
+// not drawn; a specifier with nothing left to take stays as written); the rest follow, one space
+// apart. *first_length is the first element's length (the formatted string, or the first
+// argument): the error log keeps that. reading: how much of an object may be read (above).
+static void console_format(ConsoleText *text, JSContext *context, Arena *arena, int argument_count, JSValueConst *arguments, int reading,
+                           size_t *first_length)
+{
+    int used = 0;
+    *first_length = 0;
+    if (argument_count >= 2 && JS_IsString(arguments[0])) {
+        size_t format_length = 0;
+        const char *format = JS_ToCStringLen(context, &format_length, arguments[0]);
+        if (format && memchr(format, '%', format_length)) {
+            used = 1;
+            size_t at = 0;
+            while (at < format_length) {
+                char specifier = format[at] == '%' && at + 1 < format_length ? format[at + 1] : 0;
+                if (specifier == 0 || !strchr("sdifoOc", specifier)) {
+                    console_text_put(text, format + at, 1);
+                    at++;
+                    continue;
+                }
+                if (used >= argument_count) {
+                    console_text_put(text, format + at, 2);
+                    at += 2;
+                    continue;
+                }
+                JSValueConst current = arguments[used++];
+                at += 2;
+                if (specifier == 'c')
+                    continue;
+                if (specifier == 'o' || specifier == 'O')
+                    console_put_value(text, context, arena, current, reading);
+                else
+                    console_put_converted(text, context, current, specifier, reading);
+            }
+            *first_length = text->length;
+        }
+        if (format)
+            JS_FreeCString(context, format);
+        else
+            console_drop_exception(context);
+    }
+    for (int index = used; index < argument_count; index++) {
+        if (index > 0)
+            console_text_put(text, " ", 1);
+        console_put_value(text, context, arena, arguments[index], reading);
+        if (index == 0)
+            *first_length = text->length;
+    }
+}
+
+static JsConsoleEntry *console_entry_at(JsTab *tab, uint32_t index)
+{
+    return &tab->console_entries[(tab->console_entry_first + index) % CONSOLE_PENDING_LIMIT];
+}
+
+// The entry's line, '\n'-terminated, malloc'd (NULL when memory ran out); console.error's also
+// goes to the error log here, with the call's time. A console.error written unread still
+// reads its errors' data (CONSOLE_UNREAD_SAFE): the log entry is all that will be left of it.
+static char *console_entry_text(JsTab *tab, const JsConsoleEntry *entry, int reading, size_t *length)
+{
+    JsPage *page = entry->page;
+    ConsoleText text = {0};
+    size_t first_length = 0;
+    if (reading == CONSOLE_UNREAD && entry->is_error)
+        reading = CONSOLE_UNREAD_SAFE;
+    console_format(&text, page->context, page->document->arena, (int)entry->argument_count, entry->arguments, reading, &first_length);
+    if (entry->arguments_not_kept) {
+        char note[64];
+        int written = snprintf(note, sizeof note, " [%u more arguments not kept]", entry->arguments_not_kept);
+        if (written > 0)
+            console_text_put(&text, note, (size_t)written);
+    }
+    if (entry->is_error && !text.failed)
+        error_log_add_at(ERROR_JS_CONSOLE_ERROR, entry->wall_ms, entry->monotonic_ms, tab->id, page->url, page->url_length, text.bytes, first_length,
+                         NULL, 0);
+    console_text_put(&text, "\n", 1);
+    if (text.failed) {
+        free(text.bytes);
         return NULL;
     }
-    if (!error_like)
-        return copy_and_release(context, arena, head, head_length, length);
+    *length = text.length;
+    return text.bytes;
+}
 
-    // QuickJS's stack property is only the "    at ..." lines, without the message.
-    JSValue stack = JS_GetPropertyStr(context, value, "stack");
-    size_t stack_length = 0;
-    const char *stack_text = JS_IsString(stack) ? JS_ToCStringLen(context, &stack_length, stack) : NULL;
-    JS_FreeValue(context, stack);
-    if (!stack_text || stack_length == 0) {
-        if (stack_text)
-            JS_FreeCString(context, stack_text);
-        return copy_and_release(context, arena, head, head_length, length);
+static void console_entry_release(JsConsoleEntry *entry)
+{
+    for (uint32_t index = 0; index < entry->argument_count; index++)
+        JS_FreeValue(entry->page->context, entry->arguments[index]);
+    free(entry->arguments);
+    entry->arguments = NULL;
+    entry->argument_count = 0;
+}
+
+// Puts a settled entry's line at offset; the waiting entries from ring position shift_from on
+// sit at or after it in the text and move with it. Over the cap the line becomes the dropped
+// marker, as an append would.
+static void console_splice(JsTab *tab, size_t offset, const char *bytes, size_t length, uint32_t shift_from)
+{
+    if (tab->console_overflowed)
+        return;
+    if (tab->console_length + length + sizeof console_dropped_marker > CONSOLE_CAPACITY_LIMIT) {
+        length = sizeof console_dropped_marker - 1;
+        bytes = console_dropped_marker;
+        tab->console_overflowed = 1;
     }
-    // Trailing newline in the stack would leave a blank line in the console.
-    while (stack_length > 0 && stack_text[stack_length - 1] == '\n')
-        stack_length--;
-    char *joined = arena_alloc(arena, head_length + 1 + stack_length + 1);
-    if (joined) {
-        memcpy(joined, head, head_length);
-        joined[head_length] = '\n';
-        memcpy(joined + head_length + 1, stack_text, stack_length);
-        joined[head_length + 1 + stack_length] = 0;
-        *length = head_length + 1 + stack_length;
+    if (!console_reserve(tab, tab->console_length + length + 1))
+        return;
+    memmove(tab->console + offset + length, tab->console + offset, tab->console_length - offset + 1);
+    memcpy(tab->console + offset, bytes, length);
+    tab->console_length += length;
+    for (uint32_t index = shift_from; index < tab->console_entry_count; index++)
+        console_entry_at(tab, index)->offset += length;
+}
+
+// The oldest waiting entry, formatted into its place, its values let go. CONSOLE_READ runs
+// the page's code (getters, toString), which may log more (appended after: their offsets are
+// past this one) or clear the console (the generation moves: the place is gone, the line too).
+static void console_settle_oldest(JsTab *tab, int reading)
+{
+    JsConsoleEntry entry = *console_entry_at(tab, 0);
+    tab->console_entry_first = (tab->console_entry_first + 1) % CONSOLE_PENDING_LIMIT;
+    tab->console_entry_count--;
+    uint32_t generation = tab->console_generation;
+    size_t length = 0;
+    char *line = console_entry_text(tab, &entry, reading, &length);
+    if (line && generation == tab->console_generation)
+        console_splice(tab, entry.offset, line, length, 0);
+    free(line);
+    console_entry_release(&entry);
+}
+
+// Every waiting entry logged by page or a frame inside it, settled without running page code:
+// its realm is ending and no one looked. Errors keep their data-only text (CONSOLE_UNREAD_SAFE,
+// #167), other objects are named. No page code runs, so the ring cannot change under the walk;
+// the entries kept are packed down in order.
+static void console_settle_page(JsTab *tab, JsPage *page)
+{
+    uint32_t count = tab->console_entry_count;
+    uint32_t kept = 0;
+    for (uint32_t index = 0; index < count; index++) {
+        JsConsoleEntry entry = *console_entry_at(tab, index);
+        JsPage *realm = entry.page;
+        while (realm && realm != page)
+            realm = realm->parent;
+        if (!realm) {
+            *console_entry_at(tab, kept++) = entry;
+            continue;
+        }
+        size_t length = 0;
+        char *line = console_entry_text(tab, &entry, CONSOLE_UNREAD_SAFE, &length);
+        if (line)
+            console_splice(tab, entry.offset, line, length, index + 1);
+        free(line);
+        console_entry_release(&entry);
     }
-    JS_FreeCString(context, head);
-    JS_FreeCString(context, stack_text);
-    return joined;
+    tab->console_entry_count = kept;
+}
+
+// Keeps the call; 0, or -1 when there is no memory for it (the caller formats it unread now).
+static int console_record(JsTab *tab, JsPage *page, int argument_count, JSValueConst *arguments, int is_error)
+{
+    if (!tab->console_entries) {
+        tab->console_entries = malloc(CONSOLE_PENDING_LIMIT * sizeof *tab->console_entries);
+        if (!tab->console_entries)
+            return -1;
+    }
+    uint32_t kept = argument_count < CONSOLE_ARGUMENT_LIMIT ? (uint32_t)argument_count : CONSOLE_ARGUMENT_LIMIT;
+    JSValue *held = malloc(kept * sizeof *held);
+    if (!held)
+        return -1;
+    if (tab->console_entry_count == CONSOLE_PENDING_LIMIT)
+        console_settle_oldest(tab, CONSOLE_UNREAD);
+    JsConsoleEntry *entry = console_entry_at(tab, tab->console_entry_count);
+    memset(entry, 0, sizeof *entry);
+    entry->page = page;
+    entry->arguments = held;
+    for (uint32_t index = 0; index < kept; index++)
+        held[index] = JS_DupValue(page->context, arguments[index]);
+    entry->argument_count = kept;
+    entry->arguments_not_kept = (uint32_t)argument_count - kept;
+    entry->offset = tab->console_length;
+    entry->is_error = (uint8_t)(is_error != 0);
+    if (is_error)
+        error_log_now(&entry->wall_ms, &entry->monotonic_ms);
+    tab->console_entry_count++;
+    return 0;
 }
 
 // magic 1: console.error, which also goes to the error log.
@@ -490,22 +1104,31 @@ static JSValue console_log(JSContext *context, JSValueConst this_value, int argu
     if (!page)
         return JS_UNDEFINED;
     JsTab *tab = page->tab;
-    for (int index = 0; index < argument_count; index++) {
-        if (index > 0)
-            js_console_append(tab, " ", 1);
-        size_t length = 0;
-        char *text = js_display_string(context, page->document->arena, arguments[index], &length);
-        if (text) {
-            js_console_append(tab, text, length);
-            // The error log keeps the first argument: usually the message itself.
-            if (magic == 1 && index == 0)
-                error_log_add(ERROR_JS_CONSOLE_ERROR, tab->id, page->url, page->url_length, text, length, NULL, 0);
-            arena_release(page->document->arena, text);
-        } else {
-            js_console_append(tab, "<unprintable>", 13);
-        }
-    }
-    js_console_append(tab, "\n", 1);
+    // Past the console's cap the line would be dropped anyway; console.error still reaches
+    // the error log (unread, below).
+    if (tab->console_overflowed && magic != 1)
+        return JS_UNDEFINED;
+    int has_object = 0;
+    for (int index = 0; index < argument_count && !has_object; index++)
+        has_object = JS_IsObject(arguments[index]);
+    if (has_object && !tab->console_overflowed && console_record(tab, page, argument_count, arguments, magic == 1) == 0)
+        return JS_UNDEFINED;
+    // Strings, numbers and the other primitives format without running page code: at once.
+    JsConsoleEntry entry;
+    memset(&entry, 0, sizeof entry);
+    entry.page = page;
+    entry.arguments = (JSValue *)arguments;
+    entry.argument_count = (uint32_t)argument_count;
+    entry.is_error = (uint8_t)(magic == 1);
+    if (entry.is_error)
+        error_log_now(&entry.wall_ms, &entry.monotonic_ms);
+    size_t length = 0;
+    char *line = console_entry_text(tab, &entry, CONSOLE_UNREAD, &length);
+    if (line)
+        js_console_append(tab, line, length);
+    else
+        js_console_append(tab, "<unprintable>\n", 14);
+    free(line);
     return JS_UNDEFINED;
 }
 
@@ -702,6 +1325,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         page->tag_prototypes[tag] = JS_UNDEFINED;
     page->hooks = JS_UNDEFINED;
     page->realm_shared = JS_UNDEFINED;
+    page->error_stack_getter = JS_UNDEFINED;
     if (!parent && !tab->page_javascript) {
         // JavaScript off (#86): the document, its URL and nothing else. No runtime, no context,
         // no prelude, no handler attributes compiled, no frames (they need the prelude).
@@ -738,6 +1362,19 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         return NULL;
     }
     JS_SetContextOpaque(page->context, page);
+    // No page script has run yet: Error.prototype's stack accessor is still the engine's.
+    JSValue fresh_error = JS_NewError(page->context);
+    JSValue error_prototype = JS_GetPrototype(page->context, fresh_error);
+    JSAtom stack_atom = JS_NewAtom(page->context, "stack");
+    JSPropertyDescriptor stack_descriptor;
+    if (JS_GetOwnProperty(page->context, &stack_descriptor, error_prototype, stack_atom) > 0) {
+        page->error_stack_getter = stack_descriptor.getter;
+        JS_FreeValue(page->context, stack_descriptor.value);
+        JS_FreeValue(page->context, stack_descriptor.setter);
+    }
+    JS_FreeAtom(page->context, stack_atom);
+    JS_FreeValue(page->context, error_prototype);
+    JS_FreeValue(page->context, fresh_error);
 
     JSValue global = JS_GetGlobalObject(page->context);
     JSValue console = JS_NewObject(page->context);
@@ -820,6 +1457,9 @@ static void page_destroy(JsPage *page)
 {
     if (!page)
         return;
+    // Its context still works here: what it logged and nobody looked at is written unread.
+    if (page->context)
+        console_settle_page(page->tab, page);
     workers_gone(page);
     media_gone(page);
     drop_frame_arenas(page);
@@ -861,6 +1501,8 @@ static void frame_destroy(JsPage *frame)
 {
     JSContext *context = frame->context;
     JSRuntime *runtime = frame->runtime;
+    if (context)
+        console_settle_page(frame->tab, frame);
     js_workers_page_gone(frame);
     media_page_gone(frame);
     for (uint32_t index = 0; index < frame->document_count; index++) {
@@ -894,7 +1536,8 @@ static void frame_destroy(JsPage *frame)
         JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype,
                                   &frame->processing_instruction_prototype, &frame->cdata_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
                                   &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
-                                  &frame->style_prototype, &frame->event_prototype, &frame->hooks, &frame->realm_shared };
+                                  &frame->style_prototype, &frame->event_prototype, &frame->hooks, &frame->realm_shared,
+                                  &frame->error_stack_getter };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
             release_value(context, prototypes[index]);
         js_clone_realm_release(&frame->clone, context);
@@ -960,6 +1603,7 @@ JsPage *js_document_page_create(JsPage *page, Document *document)
     made->open_select = NODE_NONE;
     made->hooks = JS_UNDEFINED;
     made->realm_shared = JS_UNDEFINED;
+    made->error_stack_getter = JS_UNDEFINED;
     made->node_prototype = JS_UNDEFINED;
     made->element_prototype = JS_UNDEFINED;
     made->text_prototype = JS_UNDEFINED;
@@ -1181,6 +1825,7 @@ void js_tab_destroy(JsTab *tab)
         return;
     page_destroy(tab->page);
     js_web_tab_destroy(tab);
+    free(tab->console_entries);
     free(tab->console);
     free(tab->page_environment);
     free(tab);
@@ -2227,16 +2872,69 @@ void js_result_free(JsResult *result)
     result->length = 0;
 }
 
+// Waiting entries may hold back at most this much console text written after them (browser
+// lines, primitive logs): past it the oldest are settled unread, so a closed console never sits
+// on a page's whole output waiting for one logged object.
+#define CONSOLE_HELD_TEXT_LIMIT (256 * 1024)
+
 const char *js_tab_console(JsTab *tab, size_t *length)
 {
-    *length = tab->console_length;
-    return tab->console_length ? tab->console : NULL;
+    while (tab->console_entry_count > 0 && tab->console_length - console_entry_at(tab, 0)->offset > CONSOLE_HELD_TEXT_LIMIT)
+        console_settle_oldest(tab, CONSOLE_UNREAD);
+    size_t ready = tab->console_entry_count ? console_entry_at(tab, 0)->offset : tab->console_length;
+    *length = ready;
+    return ready ? tab->console : NULL;
 }
 
-// The buffer stays allocated (tab lifetime): after the first few drains a tab's console
-// costs no allocation at all.
+void js_tab_console_consume(JsTab *tab, size_t length)
+{
+    size_t ready = tab->console_entry_count ? console_entry_at(tab, 0)->offset : tab->console_length;
+    if (length > ready)
+        length = ready;
+    if (length == 0)
+        return;
+    memmove(tab->console, tab->console + length, tab->console_length - length + 1);
+    tab->console_length -= length;
+    for (uint32_t index = 0; index < tab->console_entry_count; index++)
+        console_entry_at(tab, index)->offset -= length;
+    // "since last read": what was over the cap has now been read.
+    tab->console_overflowed = 0;
+}
+
+uint32_t js_tab_console_waiting(JsTab *tab)
+{
+    return tab->console_entry_count;
+}
+
+uint32_t js_tab_console_format(JsTab *tab)
+{
+    uint32_t count = tab->console_entry_count;
+    if (count == 0 || !tab->page)
+        return 0;
+    // The page's code runs (getters, toString): under the script budget like any of it, unless
+    // a budget is already running (a caller inside script).
+    JsProcess *process = tab->process;
+    int budgeted = process->deadline_ms == 0 && tab->page->runtime != NULL;
+    if (budgeted)
+        js_budget_begin(tab->page, process->time_budget_ms);
+    // Only those waiting now: a getter that logs gets its entry formatted next time, not in a loop.
+    for (uint32_t index = 0; index < count && tab->console_entry_count > 0; index++)
+        console_settle_oldest(tab, CONSOLE_READ);
+    if (budgeted)
+        js_budget_end(tab->page);
+    return count;
+}
+
+// Everything, the waiting entries too: they are let go unread.
 void js_tab_clear_console(JsTab *tab)
 {
+    while (tab->console_entry_count > 0) {
+        JsConsoleEntry entry = *console_entry_at(tab, 0);
+        tab->console_entry_first = (tab->console_entry_first + 1) % CONSOLE_PENDING_LIMIT;
+        tab->console_entry_count--;
+        console_entry_release(&entry);
+    }
+    tab->console_generation++;
     tab->console_length = 0;
     tab->console_overflowed = 0;
     if (tab->console)

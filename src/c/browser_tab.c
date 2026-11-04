@@ -230,8 +230,30 @@ static void take_console(BrowserTab *tab)
     const char *text = js_tab_console(tab->js, &length);
     if (text && length) {
         tab_console_append(tab, text, length);
-        js_tab_clear_console(tab->js);
+        js_tab_console_consume(tab->js, length);
     }
+}
+
+// #162: someone is looking (the console shown, the log exported, about:log): what the page
+// logged and nobody has read yet is formatted now, running its getters once.
+void tab_console_format(Browser *browser, BrowserTab *tab)
+{
+    if (!tab->js || js_tab_console_waiting(tab->js) == 0)
+        return;
+    js_tab_console_format(tab->js);
+    take_console(tab);
+    // The getters are the page's code and may have changed its document.
+    if (js_tab_take_dirty(tab->js)) {
+        tab->relayout_pending = 1;
+        tab->title_stale = 1;
+        browser_request_frame(browser);
+    }
+}
+
+void browser_console_format_all(Browser *browser)
+{
+    for (uint32_t index = 0; index < browser->tab_count; index++)
+        tab_console_format(browser, browser->tabs[index]);
 }
 
 // ---- navigations script asked for ---------------------------------------------------------------------
@@ -879,6 +901,7 @@ void tab_console_command(Browser *browser, BrowserTab *tab, const char *text, si
                 if (tab_current(tab))
                     queue_navigation(browser, tab, tab_current(tab)->url, NAVIGATE_REPLACE, NULL, 0);
             } else if (command == 3) {
+                browser_console_format_all(browser);
                 size_t capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES + 1;
                 char *all = malloc(capacity);
                 const char *url = tab_current(tab) && tab_current(tab)->url ? tab_current(tab)->url : "";

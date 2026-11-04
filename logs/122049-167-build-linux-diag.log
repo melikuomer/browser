@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/errlog/out/browser-diag-linux
+-rwxrwxr-x 1 meliksah meliksah 3199944 Nov  4 12:21 /home/meliksah/projects/browser-wt/errlog/out/browser-diag-linux
+bf3efa28e57996fbee6e9635dd2bec549b5be302c81152b4839fce5abfbf800f  /home/meliksah/projects/browser-wt/errlog/out/browser-diag-linux

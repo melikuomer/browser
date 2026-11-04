@@ -45,6 +45,13 @@ typedef enum ErrorKind {
 // Adds one entry. Strings need not be NUL-terminated; NULL means empty. Never allocates.
 void error_log_add(ErrorKind kind, uint32_t tab, const char *url, size_t url_length, const char *message, size_t message_length,
                    const char *source, size_t source_length);
+// The same with the time it happened (wall and CLOCK_MONOTONIC ms), for an entry written later
+// than its event: a console.error is formatted only when someone looks (#162), so its line can
+// sit after newer ones in the ring while its time says when the page logged it.
+void error_log_add_at(ErrorKind kind, int64_t wall_ms, int64_t monotonic_ms, uint32_t tab, const char *url, size_t url_length,
+                      const char *message, size_t message_length, const char *source, size_t source_length);
+// The clocks error_log_add reads, for error_log_add_at's callers.
+void error_log_now(int64_t *wall_ms, int64_t *monotonic_ms);
 // The ring as text, oldest first, one entry per line:
 //   <wall ISO-8601 UTC> +<monotonic ms> tab <n> <kind> <url> <source> | <message>
 // (tabs and newlines inside fields become spaces). Writes at most capacity - 1 bytes and a
@@ -78,6 +85,25 @@ static inline void error_log_add(ErrorKind kind, uint32_t tab, const char *url, 
     (void)message_length;
     (void)source;
     (void)source_length;
+}
+static inline void error_log_add_at(ErrorKind kind, int64_t wall_ms, int64_t monotonic_ms, uint32_t tab, const char *url, size_t url_length,
+                                    const char *message, size_t message_length, const char *source, size_t source_length)
+{
+    (void)kind;
+    (void)wall_ms;
+    (void)monotonic_ms;
+    (void)tab;
+    (void)url;
+    (void)url_length;
+    (void)message;
+    (void)message_length;
+    (void)source;
+    (void)source_length;
+}
+static inline void error_log_now(int64_t *wall_ms, int64_t *monotonic_ms)
+{
+    *wall_ms = 0;
+    *monotonic_ms = 0;
 }
 static inline size_t error_log_format(char *output, size_t capacity)
 {

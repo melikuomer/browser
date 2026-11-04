@@ -1,0 +1,81 @@
+[HTTP 403 for https://www.sahibinden.com/]
+
+Error (x2)
+    at construct (native)
+    at LD (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:258820)
+    at Cqb (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:612815)
+    at hB (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:249177)
+    at m (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:612359)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:167726)
+    at O7 (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:414488)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/93lo4/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:157163)
+    at call (native)
+    at <anonymous> (eventtarget.js:70:51)
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[object ]
+[unread error]
+{}
+[unread object]
+{}
+[unread object]
+_8430de82a66d4475cef0e8c7
+[unread function]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+ <unprintable>
+ [unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+Turnstile Widget seem to have crashed:  93lo4
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-93lo4, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com]
+---- navigated to https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com ----
+> errors
+2026-11-04T09:22:59.174Z +147073521 tab 1 http-status https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com - | HTTP 403
+Turnstile Widget seem to have crashed:  koeyt
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-koeyt, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com]
+---- navigated to https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com ----

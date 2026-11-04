@@ -1,0 +1,58 @@
+<p>This is the Windows build after 2125084d66a8. It was built and checked on Linux and has not been run on Windows yet. Wine ran an earlier build of the same skin (see below), but Wine is not Windows.</p>
+<h2>What changed since 2125084d66a8</h2>
+<ul>
+  <li><b>myanimelist.net, anime pages</b> (your "out of memory" errors):
+    <ul>
+      <li>Taboola's recommendation widget now loads. Its script calls <code>performance.setResourceTimingBufferSize</code>, which we did not have, so it stopped before asking for any content. That call and <code>performance.clearResourceTimings</code> now exist.</li>
+      <li>The "out of memory" and "Uncaught null" errors did not happen here: about 21 minutes on Linux and 8 minutes under Wine stayed between 63 and 78 MB, well under the 320 MB limit. "Uncaught null" is what the script engine throws when it is already out of memory, so both lines are one problem. If they come back, please export the error log right away and send it; it is the only way to see what filled the memory on your machine.</li>
+    </ul>
+  </li>
+  <li><b>The console is lazy.</b> Objects a page logs are read only when the console is shown, the log is exported or about:log is opened. Before, every <code>console.log</code> formatted its objects on the spot, even with the console closed.
+    <ul>
+      <li>Pages that log a lot spend less time on it. Measured on Linux with the console closed: logging an object is 41 % faster, and the <code>'%c%o'</code> pattern that Cloudflare's widget uses is 74 % faster. Whole page loads measured the same as before (within noise on 12 sites).</li>
+      <li><code>%o</code> of an error now shows the error and its stack instead of <code>{}</code>. That was the "{} (x2)" in your claude.ai console screenshot.</li>
+      <li>A tab keeps at most 1000 unread entries. Past that, the oldest are written as "[unread object]" without running page code.</li>
+    </ul>
+  </li>
+</ul>
+<h2>claude.ai</h2>
+<p>Unchanged: on Linux, claude.ai gets past Cloudflare's check only some of the time, and slowly.</p>
+<ul>
+  <li>Cloudflare's check runs its own JavaScript for 8-15 s in our script engine and gives itself 10 s. When it runs over, it shows "Why is this verification taking longer?" and retries.</li>
+  <li>The lazy console takes the logging out of that run. On three loads of each build no difference in the check's time was visible; three loads on a busy machine are too few to show one.</li>
+  <li>The rest is the engine itself. Making it faster is being designed now (item #165); it is not in this build.</li>
+</ul>
+<p>Nothing in this build is aimed at Cloudflare's checks. Windows has not been tried.</p>
+<h2>Please check</h2>
+<ol>
+  <li>myanimelist.net, an anime page (accept the consent dialog, then reload):
+    <ul>
+      <li>Scroll to the bottom: the Taboola recommendations should show.</li>
+      <li>Leave it open for several minutes. If "out of memory" or "Uncaught null" appear, export the error log at once.</li>
+    </ul>
+  </li>
+  <li>claude.ai: wait up to two minutes and note what happens: the sign-in page, "Verifying", or "taking longer". Then open the console: errors should show as errors, not <code>{}</code>.</li>
+  <li>The console on a busy page: open it after the page has loaded. The earlier lines should be there, with their objects.</li>
+  <li>Ctrl+Alt+Right and Ctrl+Alt+Left: the keyboard should move between panels.
+    <ul>
+      <li>Some Intel graphics drivers use Ctrl+Alt+arrows to rotate the screen. If the screen turns, press Ctrl+Alt+Up to turn it back and tell me; the same commands are in the palette.</li>
+    </ul>
+  </li>
+  <li>The reload button's arrow and a Chinese or Japanese page (e.g. ja.wikipedia.org): the glyphs should draw. Under Wine they showed as empty boxes, because Wine lacks the Windows fonts we fall back to.</li>
+  <li>Open about: and check that the build shown is 1a1266cbb219.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Under Wine</b> (an earlier build, on Linux): it starts in about 0.4 s and uses 75 MB with 3 tabs. Pages over HTTP and HTTPS, JavaScript, forms, images, the console, the palette and two pages side by side all worked, and Alt+F4 restored the tabs on the next start. None of these numbers is from Windows.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>claude.ai, as above.</li>
+  <li>The out-of-memory errors on myanimelist did not reproduce here, so nothing aimed at them is in this build beyond the Taboola fix.</li>
+  <li>Logging from page workers is still read at once, not lazily.</li>
+  <li>No WebP or AVIF images on Windows yet.</li>
+  <li>SVG images (logos such as Hacker News' and Wikipedia's) are empty boxes. An image opened as the page shows its bytes as text.</li>
+  <li>CSS text-indent is not supported, so some hidden button labels such as "play" show as text.</li>
+  <li>Selection inside a text field is still whole-field only.</li>
+  <li>Downloads have no cancel or resume.</li>
+  <li>Icon fonts show their names.</li>
+  <li>YouTube can still stop after about a minute. Protected (DRM) video does not play.</li>
+</ul>

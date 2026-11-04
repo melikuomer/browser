@@ -1,0 +1,151 @@
+[HTTP 403 for https://www.sahibinden.com/]
+Turnstile Widget seem to have crashed:  2uidj
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-2uidj, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://www.sahibinden.com/]
+---- navigated to https://www.sahibinden.com/ ----
+
+Error (x2)
+    at construct (native)
+    at sv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:144092)
+    at N$ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:293522)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:131225)
+    at xJ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:202994)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:122628)
+    at call (native)
+    at <anonymous> (eventtarget.js:70:51)
+    at event (worker.js:139:34)
+    at worker (prelude.js:3701:75)
+Error
+    at construct (native)
+    at sv (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:144092)
+    at N$ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:293522)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:131225)
+    at xJ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:202994)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c9sls/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:122628)
+    at call (native)
+    at <anonymous> (eventtarget.js:70:51)
+    at event (worker.js:139:34)
+    at worker (prelude.js:3701:75)
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+[object ]
+Error [getters: stack]
+{}
+[unread object]
+{}
+[unread object]
+_4ea2520a18ff56070a2b67e5
+[unread function]
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+ Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Turnstile Widget seem to have crashed:  c9sls
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-c9sls, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com]
+---- navigated to https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com ----
+
+Error (x2)
+    at construct (native)
+    at B (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:13928)
+    at Ty (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:153255)
+    at _0x655d (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:120664)
+    at YJ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:229163)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:136125)
+    at Hu (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:281512)
+    at s (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14156)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:127079)
+    at call (native)
+Error
+    at construct (native)
+    at B (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:13928)
+    at Ty (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:153255)
+    at _0x655d (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:120664)
+    at YJ (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:229163)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:136125)
+    at Hu (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:281512)
+    at s (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:14156)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/z9gis/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:127079)
+    at call (native)
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+Error [getters: stack]
+Error
+[object ]
+Error [getters: stack]
+{}
+[unread object]
+{}
+[unread object]
+_363453c99d32d20e69b1bb6f
+[unread function]
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+ Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
+Error [getters: name, message, stack] (x2)
+{}
+[unread object]
