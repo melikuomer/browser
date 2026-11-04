@@ -4266,3 +4266,24 @@ others (09:08:02, 09:09:08), and the next 403 65-75 s later (the crash-and-reloa
 - What is left is #148's open question, what the widget waits for after its fingerprint stage. The next step that
   would decide it is still #148's: instrument the widget's VM where it stops scheduling work (last functions run
   before the idle period, out/c148/diagtree's diagnostic QuickJS). Not done here.
+
+## #169: where Turnstile's widget waits before api.js says "crashed" (2026-11-04, branch twait from errlog eb51d25)
+
+Checkpoints as they land. Diagnostics only under out/c169 and out/turnstile-replay (never in the tree): the #165
+replay harness (tests/measure/turnstile-replay, copied from qjs a422a3d) plus out/c169/diag_patch.py, a trace in a
+copy of quickjs.c (BROWSER_DIAG_TRACE=file): E = a task entering page code, R = async resume, W = page code calling a
+watched API (setTimeout, addEventListener, postMessage, fetch, then, ...), T/S = a pending promise getting a reaction
+and settling, P = a posted message's JSON. Recording: ~/projects/browser-wt/qjs/out/qjs-proto/rec2 (read in place).
+
+- Replay d1 (out/turnstile-replay/d1-trace.txt, runs/d1): the FIRST challenge (mipky, the one that passes) is the
+  wait, not only the /login one. Its VM work ends at ~6.7 s (eb POST, pat 401, brunhild probe); the live recording
+  rec2 shows the same gap (pat at +8.5 s, then nothing until the parent's fo POST at +60.4 s, 0008.meta/0009.meta
+  mtimes). The overrun is not needed for the stall.
+- Every promise page code awaited or then()ed in that challenge settled by 6.74 s: no T without S before 58 s. So it
+  does not wait on a promise (fetch, crypto.subtle, worker reply) that we never settle.
+- 10-58 s: only periodic work. The widget's setInterval ticks (inline script 1:1:150491 and 1:1:91286 in the widget
+  frame, 1:1:120807 and 2:2659 in the orchestrate page), the "food"/"meow" heartbeat (api.js 2:20546 -> frame 1:3716).
+- At 11.69 s the widget's 1:1:91286 tick calls ilb (1:1:464800), which does addEventListener("click", ...) on a
+  Node in the widget frame, and z8 (1:1:512839) posts a message to the parent. Nothing else is registered after it.
+  Reading: the widget switched to its interactive step and waits for a click. Checking next what was posted and
+  which node got the listener.
