@@ -8099,3 +8099,20 @@
   suite with "exit N"; script exit 1 is the trailing grep under pipefail, as before. Server stopped by PID 1252574
   (0 listening on 8181).
 - ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
+
+## #182 release 8c0b772391d5: Windows exe (worker w-cb6e59, 2026-11-04)
+- Waited on #179 (jsstack merged as c37e64c) and #181 (tci merged as c8766de): both done. Built from main 8c0b772
+  (= #181's gated merge c8766de plus its PROGRESS/logs commit; no code difference). Gates reused from #181 on that tree,
+  not rerun, because c8766de..8c0b772 touches only PROGRESS.md and logs/: host suites [logs/225406-181-host-suites.log]
+  `suites failed 0`, wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)`, html5lib_tokenizer
+  `passed 6976 failed 0 skipped 60` (standing skips, the only skips), clang 22.1.8, openjdk 21.0.12.1; Speedometer
+  [logs/232122-181-speedometer.log] 20 "done true", 20 "no error". ASan+UBSan: deferred (owner 2026-11-03).
+- exe [logs/232234-182-build-windows.log] (zig 0.17.0 -O2): out/browser-8c0b772391d5.exe, 3731456 B, sha256
+  9fee8b72d3049d90f518ba5525a9e3e9dd079293e02303c61896757d508c0e0a.
+- check-windows [logs/232814-182-check-windows.log]: `checks passed 8 failed 0`.
+- Page: previous kept as download-page/index-windows-2c2ef19efca5.html; notes download-page/notes-8c0b772391d5-exe.html
+  (#176 stack limit, GetCurrentThreadStackLimits not yet run on real Windows; #177 visibilityState/frameElement/ICO;
+  Turnstile still not expected to pass). Rendered and verify-download-page.py OK twice (logs/232833-182-download-page.log,
+  then logs/232841-182-download-page.log after adding #176's Wine depth numbers to the notes). index-windows*.html left
+  untracked like previous releases. Not published; the coordinator publishes.
+- Disk 14988 MB free before the build, 14942 MB after. Read inbox up to 2026-10-28 (#131 entry).

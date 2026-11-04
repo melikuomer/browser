@@ -1,0 +1,41 @@
+<p>This is the Windows build after 2c2ef19efca5. It was built and checked on Linux and has not been run on Windows yet. Wine ran an earlier build of the same skin (see below), but Wine is not Windows.</p>
+<h2>What changed since 2c2ef19efca5</h2>
+<ul>
+  <li><b>claude.ai's "Maximum call stack size exceeded".</b> Your log from 2c2ef19efca5 showed this error on claude.ai/login. It came from React drawing a deep page. Page JavaScript was limited to 1 MB of stack, while the thread it runs on has 16 MB. Now the limit is half of the stack the thread has left, at most 8 MB. Measured with the same engine: about 3600 levels of React's drawing step fit now on Linux, against about 450 before; the Windows engine code, run under Wine, fits about 2660, against 331 before. Chrome manages about 3700.
+    <ul>
+      <li>On Windows the build asks the system for the thread's stack with <code>GetCurrentThreadStackLimits</code>. That call has not been run on real Windows yet. If it fails, the limit falls back to the old 1 MB, and the error would come back.</li>
+    </ul>
+  </li>
+  <li><b><code>document.visibilityState</code> and <code>document.hidden</code></b> now say "visible" and false. They were missing. Cloudflare's widget reads them.</li>
+  <li><b><code>window.frameElement</code></b> is null on the top page and inside a frame from another site, as HTML requires. On the top page it used to be missing, so code that read it stopped with an error. Inside Cloudflare's widget it used to hand over the embedding page's frame element.</li>
+  <li><b>Favicons in .ico format</b> now fire <code>load</code>, as in Chrome. An ICO that holds a PNG is drawn; one that holds a bitmap gets its size only.</li>
+</ul>
+<h2>claude.ai and sahibinden.com</h2>
+<p>This build is not expected to get past the Cloudflare check on either site yet. The changes above fix standard behaviour on the check's path, but in our tests the check still stops at the same point.</p>
+<ul>
+  <li>In one live sahibinden load with these fixes, each widget still stopped after its first requests and never asked for the next image. Chrome continues within about half a second. The widget's own script runs for 6 to 9 seconds in our engine at that point; our guess, not shown, is that the slowness itself is what fails the check.</li>
+  <li>On claude.ai, our Linux test loads stayed on the Cloudflare check, so the sign-in page's React never ran there. Whether the stack fix is enough for the sign-in page is only known once you get past the check.</li>
+</ul>
+<p>Nothing in this build is aimed at Cloudflare's checks. Windows has not been tried.</p>
+<h2>Please check</h2>
+<ol>
+  <li>claude.ai/login: wait up to two minutes. If the sign-in page appears, the error log should have no "Maximum call stack size exceeded" line. Export the log either way.</li>
+  <li>sahibinden.com: wait up to two minutes and note what happens. Then export the error log.</li>
+  <li>A site with an .ico favicon: the tab should not log an image error for it.</li>
+  <li>Open about: and check that the build shown is 8c0b772391d5.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Under Wine</b> (an earlier build, on Linux): it starts in about 0.4 s and uses 75 MB with 3 tabs. Pages over HTTP and HTTPS, JavaScript, forms, images, the console, the palette and two pages side by side all worked. Alt+F4 restored the tabs on the next start. None of these numbers is from Windows.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>claude.ai and sahibinden.com, as above.</li>
+  <li>Canvas drawing produces no pixels, so pages that read a canvas back get an empty one.</li>
+  <li>Logging from page workers is still read at once, not lazily.</li>
+  <li>No WebP or AVIF images on Windows yet.</li>
+  <li>SVG images (logos such as Hacker News' and Wikipedia's) are empty boxes. An image opened as the page shows its bytes as text.</li>
+  <li>CSS text-indent is not supported, so some hidden button labels such as "play" show as text.</li>
+  <li>Selection inside a text field is still whole-field only.</li>
+  <li>Downloads have no cancel or resume.</li>
+  <li>Icon fonts show their names.</li>
+  <li>YouTube can still stop after about a minute. Protected (DRM) video does not play.</li>
+</ul>
