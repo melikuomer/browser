@@ -8028,3 +8028,20 @@
   further (brief: a few loads, never in a loop). The depth claude.ai's sign-in tree needs stays not measured.
 - Cleanup: deleted my out/host (246 MB), diag objects, the wine prefix; kept out/c176 tools, binary and load dirs.
 - ASan+UBSan: deferred (owner 2026-11-03). Not merged, no build/publish.
+
+## #179 merge jsstack 2dcfbd2 (#176; worker w-cb6e59, 2026-11-04)
+- Merged jsstack 2dcfbd2 (#176: page JS stack limit from the thread's real stack, half of what is left, cap 8 MB;
+  fixes claude.ai React "RangeError: Maximum call stack size exceeded") into main 655eed3 as c37e64c (`git merge --no-ff`,
+  worktree ~/projects/browser-wt/merge176, since removed). jsstack branched from main 655eed3, so no conflicts; no
+  duplicate NOTES/PROGRESS headings. The branch commits nothing under out/ (out/c176 stays uncommitted). main
+  fast-forwarded 655eed3 -> c37e64c.
+- Disk before starting: 869 MB free (under the 2000 MB precondition); waited for the zig cache clear, then 15397 MB free.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg 1.65 at start) [logs/222343-179-host-suites.log]:
+  `suites failed 0`, exit 0; 47 suites; js_seam `passed 63 failed 0 skipped 0` (the five recursion_* checks PASS);
+  wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)` (known failures), first run, not rerun;
+  html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips, the only skips); linux_smoke `passed 30
+  failed 0 skipped 0`.
+- Speedometer, PORT 8179 [logs/225216-179-speedometer.log] (load avg 0.54 at start): 20 "done true", 20 "no error", no
+  suite with "exit N"; script exit 1 is the trailing grep under pipefail, as before. Server stopped by PID 1240660
+  (0 listening on 8179).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
