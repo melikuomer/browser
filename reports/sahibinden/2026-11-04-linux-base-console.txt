@@ -1,0 +1,77 @@
+[HTTP 403 for https://www.sahibinden.com/]
+Turnstile Widget seem to have crashed:  l9ygh
+[Cloudflare Turnstile] Cannot find Widget cf-chl-widget-l9ygh, consider using turnstile.remove() to clean up a widget.
+[HTTP 403 for https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com]
+---- navigated to https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com ----
+
+Error (x2)
+    at construct (native)
+    at q (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:614593)
+    at yp (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:278915)
+    at nK (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:383783)
+    at Z (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:613792)
+    at run (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:166809)
+    at hC (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:255895)
+    at L (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:613636)
+    at <anonymous> (https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/h7ocs/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto inline script 1:1:157084)
+    at call (native)
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[unread error]
+Error
+[object ]
+[unread error]
+{}
+[unread object]
+{}
+[unread object]
+_28da3e210443a1535fef90ed
+[unread function]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+ <unprintable>
+ [unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+<unprintable>
+[unread error]
+{}
+[unread object]
+> errors
+2026-11-04T09:19:21.595Z +146855942 tab 1 http-status https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com - | HTTP 403

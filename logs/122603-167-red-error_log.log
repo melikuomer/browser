@@ -1,0 +1,57 @@
+PASS empty_ring
+PASS wraps_to_256
+PASS oldest_overwritten_order_kept
+PASS line_format
+PASS truncated_at_character_boundary
+PASS fields_capped
+PASS empty_fields_dash
+PASS concurrent_total_and_full_ring
+PASS concurrent_no_torn_entries_seen
+PASS crash_reraised_same_signal
+PASS crash_file_written
+PASS java_crash_file_written
+PASS js_uncaught_logged_with_source
+PASS console_error_logged_log_not
+PASS missing_api_logged
+PASS console_format_specifiers
+PASS uncaught_keeps_line_column_and_names_method
+PASS uncaught_names_dom_method
+PASS inserted_external_script_errors_name_its_url
+PASS inserted_inline_script_errors_name_the_document
+FAIL frame_gone_console_error_keeps_message_and_stack: 2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+
+FAIL frame_gone_probe_error_names_its_getters: 2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+
+FAIL frame_gone_no_unread_error: 2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+2026-11-04T09:26:46.017Z +147300364 tab 2 js-console-error about:blank - | [unread error]
+
+FAIL frame_gone_console_line_keeps_stack: [unread error]
+[unread error]
+[unread error]
+
+PASS frame_gone_probe_getters_never_ran
+FAIL page_gone_console_error_keeps_message: 2026-11-04T09:26:46.018Z +147300365 tab 2 js-console-error https://site.test/top - | [unread error]
+2026-11-04T09:26:46.018Z +147300365 tab 2 js-console-error https://site.test/top - | [unread error]
+
+FAIL page_gone_percent_s_error_keeps_message: 2026-11-04T09:26:46.018Z +147300365 tab 2 js-console-error https://site.test/top - | [unread error]
+2026-11-04T09:26:46.018Z +147300365 tab 2 js-console-error https://site.test/top - | [unread error]
+
+FAIL read_error_never_unprintable: kept
+    at <eval> (inline:1:13)
+kept
+<unprintable>
+
+FAIL read_error_whose_tostring_throws_keeps_message: 2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | kept     at <eval> (inline:1:13)
+2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | kept
+2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | <unprintable>
+
+FAIL read_error_whose_getter_throws_names_it: 2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | kept     at <eval> (inline:1:13)
+2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | kept
+2026-11-04T09:26:46.022Z +147300369 tab 2 js-console-error https://site.test/next - | <unprintable>
+
+suite error_log: passed 21 failed 9 skipped 0

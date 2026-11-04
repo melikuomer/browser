@@ -1,0 +1,18 @@
+Owner, 2026-11-04, Windows build 1a1266cbb219, claude.ai in tab 2: error log + network view, as pasted.
+09:14:26 tab 2 js-console-error {} · https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/7qel9/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto
+09:14:26 tab 2 js-console-error <unprintable> · (same frame)
+09:14:26 tab 2 js-console-error [unread object] · about:blank
+09:14:26 tab 2 js-console-error [unread error] · about:blank
+09:14:20 tab 2 http-status HTTP 403 · https://claude.ai
+
+GET  https://claude.ai/ 403 document 5.6 KB 67 ms
+GET  claude.ai/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1?ray=... 200 fetch 616.1 KB 154 ms
+GET  challenges.cloudflare.com/turnstile/v0/g/5c2e6b612edd/api.js?...&render=explicit 200 fetch 84.7 KB 83 ms
+POST claude.ai/cdn-cgi/challenge-platform/h/g/fo/... 200 xhr 224.6 KB 105 ms
+GET  challenges.cloudflare.com/.../turnstile/f/av0/rch/ok0k3/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto 200 frame 659.7 KB 139 ms
+POST challenges.cloudflare.com/.../fo/... 200 xhr 1.9 MB 467 ms
+GET  challenges.cloudflare.com/.../ci/... 200 image 1.7 KB 4154 ms
+GET  brunhild.challenges.cloudflare.com/.../i/... failed worker 0 B 202 ms
+GET  challenges.cloudflare.com/.../pat/... 401 worker 1 B 70 ms
+POST challenges.cloudflare.com/.../eb/.../chl_api_m 200 xhr 2 B 85 ms
+(end of list) footer: "Made in 0 ms, 77.6 KB of HTML."

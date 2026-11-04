@@ -1,9 +1,11 @@
 // What console.log of objects costs the page while the console is closed (#162). Cloudflare's
 // Turnstile widget logs objects inside its synchronous run, which overruns its own 10 s budget
-// (#154); a console that formats at the call does that work inside the run. Two workloads, one
+// (#154); a console that formats at the call does that work inside the run. Three workloads, one
 // script each of <count> calls, timed <runs> times (the first dropped: it compiles and warms):
 //   objects  console.log({a: i, b: 'text', c: [1, 2, 3]})
 //   widget   console.log('%c%o', 'font-size:0;color:transparent', error), the widget's own line
+//   errorlog console.error of the same (#167): past the bound each is written to the error log
+//            with the error's data-only text, the cost #167 added
 // The console is emptied between runs, outside the timing: what is timed is the page's run.
 //   console_bench <fixtures> <count> <runs>
 #include <stdio.h>
@@ -36,13 +38,15 @@ int main(int argc, char **argv)
     JsProcess *process = js_test_process_with_prelude(fixtures);
     JsTab *tab = js_tab_create(process);
     js_tab_navigate(tab, parse_fixture(fixtures, "example.com.html"), "https://example.com/");
-    static const char *const names[] = {"objects", "widget"};
-    char sources[2][256];
+    static const char *const names[] = {"objects", "widget", "errorlog"};
+    char sources[3][256];
     snprintf(sources[0], sizeof sources[0], "for (var i = 0; i < %d; i++) console.log({a: i, b: 'text', c: [1, 2, 3]}); 0", count);
     snprintf(sources[1], sizeof sources[1],
              "var error = new Error('widget'); for (var i = 0; i < %d; i++) console.log('%%c%%o', 'font-size:0;color:transparent', error); 0", count);
+    snprintf(sources[2], sizeof sources[2],
+             "var error = new Error('widget'); for (var i = 0; i < %d; i++) console.error('%%c%%o', 'font-size:0;color:transparent', error); 0", count);
     double *times = malloc(sizeof(double) * (size_t)runs);
-    for (int workload = 0; workload < 2; workload++) {
+    for (int workload = 0; workload < 3; workload++) {
         for (int run = 0; run < runs; run++) {
             int threw = 0;
             double start = now_us();

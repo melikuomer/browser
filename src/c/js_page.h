@@ -239,6 +239,11 @@ typedef struct JsPage {
     // one realm's functions must find out about another realm's objects (History's internals, #93).
     // JS_UNDEFINED until asked for and on every other page.
     JSValue realm_shared;
+    // The context's own Error.prototype.stack getter, taken before any page script ran (#167):
+    // the console calls it to read an error's stack from the engine's slot when it may not run
+    // page code. The page can replace Error.prototype.stack; this one stays the engine's.
+    // JS_UNDEFINED on a page that does not own its context (script-made documents).
+    JSValue error_stack_getter;
     CloneRealm clone;           // structuredClone and postMessage in this realm
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
     // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings
@@ -399,7 +404,9 @@ struct JsProcess {
 // arguments is read when the call is made: no getter, toString, valueOf or property walk runs
 // inside the page's code. They are read once, when someone looks (the console shown, the
 // error log exported, about:log), or never: an entry pushed out of the bound, cleared, or
-// left when its page ended is written without reading any object ("[unread object]").
+// left when its page ended is written without reading any object ("[unread object]"); an
+// error among them still keeps its text, from data properties and the engine's own stack
+// slot (#167).
 // A call with no object among its arguments runs no page code to format, so it is formatted
 // at once and never waits here.
 typedef struct JsConsoleEntry {

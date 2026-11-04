@@ -4190,7 +4190,7 @@ left how eagerly the console reads logged objects to the owner; the owner chose 
   formatted run with the next task. hcaptcha's `Uncaught TypeError: not a function at domError (net.js:25:53)` seen on
   claude.ai's sign-in page: not looked at.
 
-## #167: sahibinden.com / claude.ai Turnstile errors on Windows 1a1266cbb219 (2026-11-04, in progress)
+## #167: sahibinden.com / claude.ai Turnstile errors on Windows 1a1266cbb219 (2026-11-04)
 
 Evidence: reports/sahibinden/2026-11-04-owner-windows-errorlog.txt (sahibinden, 5 loads, 403 challenge each, widget
 console.error 5-7 s after load) and reports/sahibinden/2026-11-04-owner-windows-claude-network.txt (claude.ai, same
@@ -4199,3 +4199,37 @@ eb POST chl_api_m 200 2 B). Both logs show the lost text: `[unread error]` / `[u
 challenge frame, settled unread at frame/page teardown, js_seam.c console_settle_page -> console_put_unread) and
 `<unprintable>` / `{}` (read path, js_seam.c console_put_value / js_display_string). Coordinator's guess (not
 established): the early error is Windows-only (Win32 skin or Wine); on Linux #148/#151/#154 saw an 8-15 s run.
+
+**What the widget logs (observed, Linux, base build e5f901d, 2 live sahibinden.com loads, 12:18 and 12:21).** A
+diagnostic build (never committed: a stderr dump of each console argument's class, own property kinds and prototype
+chain, no page code run) recorded every console call [reports/sahibinden/2026-11-04-linux-diag-console-calls.txt].
+Per widget load there are exactly 4 console.error calls, 2 in the widget frame and 2 in an about:blank frame it makes,
+the same count and URLs as the owner's Windows log:
+- `console.error('%c%d', 'font-size:0;color:transparent', e)`: e an Error whose own name, message and stack are
+  getters (class Error, `names(3): name:a message:a stack:a`).
+- `console.error('%c%o', 'font-size:0;color:transparent', o)`: o a plain object with no own properties whose
+  prototype is a Proxy.
+Around them ~50 console.log calls of the same family: a RegExp and a function with own toString, an element with an
+own `id` getter, an Error with an own stack getter, `''` strings. Every one is shaped so that formatting it runs a
+getter, a toString or a Proxy trap: a devtools-open probe. None is an error the widget hit. The owner's `{}` is %o
+of the Proxy-prototype object (it has no own properties: `{}` is its honest JSON); `<unprintable>` is %d of the probe
+Error when someone looked (String() runs its getters and threw); `[unread error]`/`[unread object]` are the same two
+calls settled at frame teardown. So the coordinator's reading "a JS failure at 5-7 s, not slowness" is not supported:
+the 5-7 s is when the widget runs its probe battery (on claude.ai right after the eb chl_api_m POST), on Linux too.
+
+**(A) the fix: an error keeps its text without page code** (js_seam.c console_put_error_without_page_code,
+error_field_without_page_code). name and message come from data properties (own or inherited along non-Proxy
+prototypes), the stack from the engine's slot through Error.prototype.stack's getter, recognised by identity with
+the one taken at context creation before any script (JsPage.error_stack_getter, js_page.h; released in
+frame_destroy). A field that is the page's getter is named, not run: the probe reads `Error [getters: name, message,
+stack]`. Used when (1) a frame or page ends with entries waiting (console_settle_page, every entry), (2) a
+console.error is settled unread (bound, held text: console_entry_text upgrades CONSOLE_UNREAD to
+CONSOLE_UNREAD_SAFE for is_error), (3) someone looks and String() of an error throws (js_display_string,
+console_put_converted). (3) also replaces JS_ToCStringLen with JS_ToString for errors: QuickJS's
+js_force_tostring quietly answers `.message` alone when String() throws ("kept" for TypeError('kept')). Non-error
+objects unread stay `[unread object]` etc.; a console.log (not error) entry pushed out of the bound stays unread
+(the #162 bench path). Sharp edge: an error logged through another realm's console (top.console.error(frameError))
+compares against the wrong realm's getter and reads `[getters: stack]`.
+Tests (red before, green after): tests/test_error_log.c test_console_error_keeps_text (9 checks red
+[logs/122603-167-red-error_log.log], 30/0 green [logs/123012-167-green-error_log.log]); tests/test_browser.c
+console_error_export_after_frame_gone_keeps_text (red: `| [unread error]` [logs/123208-167-red-browser.log]).

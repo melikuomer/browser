@@ -1061,6 +1061,19 @@ static void lazy_console_cases(void)
     host_run_for(&host, 30);
     check(strcmp(evaluate(browser, "reads"), "1000") == 0, "console_bound_reads_only_kept_entries", evaluate(browser, "reads"));
     check(console_has(browser, "[unread object] (x500)\n{\"n\":1} (x1000)\n"), "console_bound_drops_oldest_unread", NULL);
+
+    // #167: the console closed, a frame logs an error and is removed before anyone looks (the
+    // Turnstile widget's about:blank probe frame); the export after it keeps the error's text.
+    browser_post_console_open(browser, 0);
+    host_run_for(&host, 30);
+    evaluate(browser, "var f = document.createElement('iframe'); document.body.appendChild(f); var w = f.contentWindow;"
+                      "w.console.error(new w.TypeError('closed frame boom')); f.remove(); 0");
+    host_run_for(&host, 30);
+    wanted = host.counters.commands + 1;
+    post_command(browser, "log.export", NULL);
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    report = host.command_argument ? host.command_argument : "";
+    check(strstr(report, "| TypeError: closed frame boom ") && strstr(report, " at "), "console_error_export_after_frame_gone_keeps_text", report);
     stop(&host);
 }
 

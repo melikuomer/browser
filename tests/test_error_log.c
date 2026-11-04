@@ -255,6 +255,78 @@ static void test_js_paths(const char *fixtures)
     js_process_destroy(process);
 }
 
+// #167: the owner's Windows error log read "[unread error]", "[unread object]", "{}" and
+// "<unprintable>" for the Turnstile widget's console.error calls. A console.error whose frame
+// or page ends before anyone looks is written without running page code (#162), and that
+// must still keep an error's text: name, message and stack, read from data properties and the
+// engine's own stack slot. Properties that are getters (the widget's devtools probe: an Error
+// with own name/message/stack getters, logged as '%c%d') are named and not run. And when
+// someone does look, an error whose String() throws is shown by the same safe text.
+static int count_of(const char *text, const char *needle)
+{
+    int count = 0;
+    for (const char *at = strstr(text, needle); at; at = strstr(at + 1, needle))
+        count++;
+    return count;
+}
+
+static void test_console_error_keeps_text(const char *fixtures)
+{
+    error_log_clear();
+    JsProcess *process = js_test_process_with_prelude(fixtures);
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse("", 0), "https://site.test/top");
+    const char *frame_script =
+        "window.reads = 0; var f = document.createElement('iframe'); document.body.appendChild(f);"
+        "var w = f.contentWindow;"
+        "w.console.error(new w.TypeError('frame boom'));"
+        "var probe = new w.Error('p'); ['name', 'message', 'stack'].forEach(function (k) {"
+        "  Object.defineProperty(probe, k, {get: function () { window.reads++; return 'x'; }}); });"
+        "w.console.error('%c%d', 'font-size:0;color:transparent', probe);"
+        "w.console.error('%c%o', 'font-size:0;color:transparent', probe);"
+        "f.remove();";
+    js_tab_run_script(tab, frame_script, strlen(frame_script), "inline");
+    js_tab_run_timers(tab);
+    // The frame is gone: nothing more of it can be read. What the log holds now is all it gets.
+    char *text = formatted();
+    check(strstr(text, "| TypeError: frame boom ") != NULL && strstr(text, " at ") != NULL, "frame_gone_console_error_keeps_message_and_stack", text);
+    check(count_of(text, "| Error [getters: name, message, stack]\n") == 2, "frame_gone_probe_error_names_its_getters", text);
+    check(strstr(text, "[unread error]") == NULL && strstr(text, "<unprintable>") == NULL, "frame_gone_no_unread_error", text);
+    char *console = take_console(tab);
+    check(strstr(console, "TypeError: frame boom\n    at ") != NULL, "frame_gone_console_line_keeps_stack", console);
+    free(console);
+    check(evaluates_to(tab, "reads", "0"), "frame_gone_probe_getters_never_ran", NULL);
+    free(text);
+
+    // The top page navigates away with console.error entries waiting: the same.
+    error_log_clear();
+    const char *top_script = "console.error(new RangeError('top boom'), {a: 1}); console.error('%s', new SyntaxError('second'));";
+    js_tab_run_script(tab, top_script, strlen(top_script), "inline");
+    js_tab_navigate(tab, html_parse("", 0), "https://site.test/next");
+    text = formatted();
+    check(strstr(text, "https://site.test/top - | RangeError: top boom ") != NULL, "page_gone_console_error_keeps_message", text);
+    check(strstr(text, "| SyntaxError: second") != NULL, "page_gone_percent_s_error_keeps_message", text);
+    free(text);
+    free(take_console(tab));
+
+    // Someone looks: an error whose String() throws, by %o, %s and %d, is not "<unprintable>".
+    error_log_clear();
+    const char *throwing =
+        "var e = new TypeError('kept'); e.toString = function () { throw new Error('no'); };"
+        "var g = new Error('g'); Object.defineProperty(g, 'message', {get: function () { throw 1; }});"
+        "console.error('%o', e); console.error('%s', e); console.error('%c%d', 'color:red', g);";
+    js_tab_run_script(tab, throwing, strlen(throwing), "inline");
+    console = take_console(tab);
+    text = formatted();
+    check(strstr(console, "<unprintable>") == NULL && strstr(text, "<unprintable>") == NULL, "read_error_never_unprintable", console);
+    check(count_of(text, "| TypeError: kept") == 2, "read_error_whose_tostring_throws_keeps_message", text);
+    check(strstr(text, "| Error [getters: message]") != NULL, "read_error_whose_getter_throws_names_it", text);
+    free(console);
+    free(text);
+    js_tab_destroy(tab);
+    js_process_destroy(process);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -263,5 +335,6 @@ int main(int argc, char **argv)
     test_concurrent_writers();
     test_crash_child();
     test_js_paths(fixtures);
+    test_console_error_keeps_text(fixtures);
     return check_summary("error_log");
 }
