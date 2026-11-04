@@ -8081,3 +8081,21 @@
   not shown: the widget decides from timing/data it collected in that run, so the next lever is engine speed on the
   widget's interpreter loop (#154 profile: 92 % inside quickjs.c), not a missing callback. ASan+UBSan: deferred
   (owner 2026-11-03). Not merged, no build/publish.
+
+## #181 merge tci a47f787 (#177; worker w-cb6e59, 2026-11-04)
+- Merged tci a47f787 (#177: document.visibilityState 'visible' / document.hidden false, window.frameElement null at top
+  level and across origins, favicon.ico decodes) into main 2b7c5bc (after #179's jsstack merge) as c8766de
+  (`git merge --no-ff`, worktree ~/projects/browser-wt/merge177, since removed). tci branched from 655eed3, so it met
+  #176 in two files: src/c/js_seam.c auto-merged (disjoint hunks: #176 set_stack_limit near line 267, #177 install_frame
+  near line 1780); PROGRESS.md conflicted on the appended sections only, resolved by keeping both, main's #176/#179
+  sections first, then #177's (0 markers left, no duplicate NOTES/PROGRESS headings). Nothing under out/ committed
+  (out/c177 and recordings stay uncommitted). main fast-forwarded 2b7c5bc -> c8766de.
+- Host suites on the merged tree (clang 22.1.8, openjdk 21.0.12.1, load avg 0.32 at start) [logs/225406-181-host-suites.log]:
+  `suites failed 0`, exit 0; 47 suites; js_frames `passed 58 failed 0 skipped 0`, images `passed 77 failed 0 skipped 0`,
+  js_seam `passed 63 failed 0 skipped 0` (#176's recursion checks and #177's tests together), web_globals `passed 505
+  failed 0 skipped 0`; wpt_fast `passed 273 failed 265 skipped 0 (regressions 0, improved 17)`, first run, not rerun;
+  html5lib_tokenizer `passed 6976 failed 0 skipped 60` (the standing skips, the only skips).
+- Speedometer, PORT 8181 [logs/232122-181-speedometer.log] (load avg 0.66 at start): 20 "done true", 20 "no error", no
+  suite with "exit N"; script exit 1 is the trailing grep under pipefail, as before. Server stopped by PID 1252574
+  (0 listening on 8181).
+- ASan+UBSan: deferred (owner 2026-11-03). No A/B: not asked for by the item. Read inbox up to 2026-10-28 (#131 entry).
