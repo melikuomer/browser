@@ -45,11 +45,13 @@ start)
     GRAB=$ROOT/out/linux/linux_grab
     if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
         source "$HOME/tools/env.sh"
+        source "$ROOT/scripts/zig-cache.sh"
         timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_grab.c" -lX11 -lz -o "$GRAB" || exit 1
     fi
     INPUT=$ROOT/out/linux/linux_input
     if [ ! -x "$INPUT" ] || [ "$ROOT/tests/linux_input.c" -nt "$INPUT" ]; then
         source "$HOME/tools/env.sh"
+        source "$ROOT/scripts/zig-cache.sh"
         timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_input.c" -lX11 -o "$INPUT" || exit 1
     fi
     if [ -z "$DISPLAY_NAME" ]; then

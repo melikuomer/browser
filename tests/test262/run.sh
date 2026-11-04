@@ -13,6 +13,7 @@ ENGINE=$2
 OUT=$(realpath -m "$3")
 SUBSET=${TEST262:-$HOME/tools/test262-subset}
 BUILD=$(mktemp -d)
+trap 'rm -rf "$BUILD"' EXIT  # set -e exits early on a failed compile; the copy of the engine must still go
 cp "$ENGINE"/*.c "$ENGINE"/*.h "$BUILD/"
 cp "$UPSTREAM/run-test262.c" "$UPSTREAM/quickjs-libc.c" "$UPSTREAM/quickjs-libc.h" "$BUILD/"
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -26,4 +27,3 @@ timeout 3600 ./run-test262 -c test262.conf -t "${THREADS:-2}" > "$OUT.out" 2>&1 
 grep -a "^$SUBSET/test/" "$OUT.out" | sed "s#^$SUBSET/##" | sort > "$OUT.errors" || true
 tail -3 "$OUT.out"
 echo "error lines: $(grep -c . "$OUT.errors" || true) ($OUT.errors)"
-rm -rf "$BUILD"

@@ -12,6 +12,7 @@
 #                                      Any other label is a working copy for tools.
 set -euo pipefail
 source "$HOME/tools/env.sh"
+source "$(dirname "$0")/zig-cache.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/release-name.sh"
 LABEL=${1:-dev}

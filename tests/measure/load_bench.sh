@@ -14,6 +14,7 @@
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+source "$ROOT/scripts/zig-cache.sh"
 ROUNDS=${1:-15}
 RUNS=${2:-5}
 shift 2 || shift $# || true
@@ -90,15 +91,23 @@ if [ ${#NAMES[@]} -eq 0 ]; then
         NAMES+=("${site%%=*}")
     done
 fi
+# Each bench JVM writes its session, cache or page store under RUN_DIR; the trap removes it on
+# every exit, a failed or timed-out side included. Under out/, not /tmp: /tmp is RAM on this VM.
+RUN_DIR=$(mktemp -d "$B/run.XXXXXX")
+trap 'rm -rf "$RUN_DIR"' EXIT
 echo "(gcc $(gcc -dumpversion) -O2 both sides; $(java -version 2>&1 | head -1); A = $BEFORE_REV ($A_KIND), B = $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo +dirty);"
 echo " $ROUNDS rounds x A,B,A2, $RUNS loads per site per process after 1 warm-up; load at start $(cut -d' ' -f1-3 /proc/loadavg))"
 side() {
+    local files
+    files=$(mktemp -d "$RUN_DIR/$1.XXXXXX")
     case $1 in
-        A|A2) timeout 1800 java -Xss16m -Djava.library.path="$B/a" -cp "$B/a/java" dev.meliksah.browser.$([ "$A_KIND" = core ] && echo LoadBenchCore || echo LoadBench) \
+        A|A2) timeout 1800 java -Xss16m -Dloadbench.files="$files" -Djava.library.path="$B/a" -cp "$B/a/java" dev.meliksah.browser.$([ "$A_KIND" = core ] && echo LoadBenchCore || echo LoadBench) \
                   bench "$B/m18/src/js" "$FIXTURES" "$FIXTURES/loads" "$RUNS" "${NAMES[@]}" ;;
-        B) timeout 1800 java -Xss16m -Djava.library.path="$B/b" -cp "$B/b/java" dev.meliksah.browser.LoadBenchCore bench "$ROOT/src/js" "$FIXTURES" \
+        B) timeout 1800 java -Xss16m -Dloadbench.files="$files" -Djava.library.path="$B/b" -cp "$B/b/java" dev.meliksah.browser.LoadBenchCore bench "$ROOT/src/js" "$FIXTURES" \
                 "$FIXTURES/loads" "$RUNS" "${NAMES[@]}" ;;
     esac
+    # A failing side never gets here (set -e); the EXIT trap removes RUN_DIR then.
+    rm -rf "$files"
 }
 for round in $(seq 1 "$ROUNDS"); do
     for which in A B A2; do
