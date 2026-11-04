@@ -7774,3 +7774,11 @@
   BEFORE_REV=cc49d4f, gcc -O2, 15 rounds x 12 sites, A/B/A2; B = 37526ae+dirty (uncommitted were only the measure
   script and notes, not src); load at start 5.95 from another lane): first paint B/A geomean 0.999 [0.926, 1.037] vs
   floor A2/A 0.959 [0.867, 1.027]; complete 0.967 [0.915, 1.022] vs floor 0.944 [0.881, 1.019]: within noise.
+- Speedometer PORT 8162 [logs/030423-162-speedometer.log]: 20 "done true", 20 "no error" (script exit 1 is its last
+  grep pipeline under pipefail, as in #155/#158). Fixture served from main's tests/fixtures/speedometer through a
+  temporary symlink (removed). Server stopped (0 listeners after). A first attempt without the fixture was killed by
+  PID and its log deleted.
+- Cleanup: removed my out/load-bench, out/console-ab, out/c162/base-tree; kept out/browser-dev-linux (37526ae) and
+  out/c162 (live-load captures, HARs with cookies: diagnostic, never commit). Disk / 2.9 GB free.
+- Done. Not done / left: worker console still eager; no source location recorded; ASan+UBSan deferred (owner
+  2026-11-03); no release build (none asked). Branch console, commits 37526ae + 4276dbb + this line; for /browser-merge.
