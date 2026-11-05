@@ -4722,3 +4722,31 @@ file_page_script_owner_cannot_read_file). Redirect to file: was already refused 
 Not fixed, not in scope: the prelude's URL getter turns file:///a/b into file://a/b for iframe.src, so an iframe of a file: URL
 from a file page does not load at all today. When that is fixed, a file: frame must get an opaque origin (Chrome does), else the
 parent reads contentDocument of any file. Also: the test server's distinct-path table (hits()) was 64 and full; now 128.
+
+## #192 learn.microsoft.com (fixture learn-irasr, IRandomAccessStreamReference page, 1920x1017)
+
+Fixture: tests/fixtures/sites/learn-irasr.* + tests/fixtures/loads/learn-irasr.map, recorded with curl on 2026-11-05 without cookies
+(the Java Screenshot recorder no longer links: libbrowser.so lacks net_rows). Picture: `tests/site_probe --size 1920x1017 --raster
+out.bgra` then `tests/bgra2png.py` (see the header of tests/site_probe.c). Text advances there come from the host platform's table, so
+line breaks are approximate; the structure is what it shows. Before/after: reports/screens/learn-irasr-{before,after}.png.
+
+- A (header, promo, cookie banner, footer squeezed into a 320 px left column) and C (right rail one letter per line, footer in the
+  right column): ONE cause. Learn's sheet writes `grid-template-areas:"menu.main.aside"`; style.c grid_area_row split names at
+  whitespace only, so the string was one name, no area matched, and every item auto-placed into column 1. Fixed (grid_area_row now
+  ends a name at a dot); test grid_areas_names_split_at_dots_without_spaces. Header, hero and footer span the 5 columns again, the
+  rail has its 320 px.
+- E (breadcrumb "Le" + empty square, "Manage cookies" overprinted on the banner): both were consequences of the same grid
+  misplacement; not present after A. The empty square left at the top of the left column is the TOC collapse button, whose
+  icon is D.
+- B ("This browser is no longer supported"): NOT fixed, needs an owner decision. index-docs.js (`Np=` near d$e) un-hides
+  #unsupported-browser unless a list of 23 feature tests pass; the 22 others pass here (checked by evaluating them on the fixture),
+  the one that fails is `typeof WebSocket=="function"`. WebSocket is deliberately absent (src/js/prelude.js header: so feature
+  checks fail cleanly instead of half-working), and a real client is the multi-day F1 of the #126 write-up (framing, masking, close
+  handshake, a Platform entry point and an implementation in the Android, Win32 and Linux shells). The cheap alternative is a
+  WebSocket class whose connections always fail with error + close(1006). That is standard-shaped, but it makes the feature check
+  say "supported" for something that cannot connect; I did not do it. Options: (1) real WebSocket item, (2) the failing
+  class, (3) leave the banner (it is a dismissless banner at the top of every Learn page).
+- D (icons are empty boxes): NOT fixed. Learn's icons are the `docons` icon font (@font-face with eot/woff2/woff/ttf, glyphs in the
+  private use area); css.c:1274 skips @font-face whole, so the PUA characters get the fallback font's tofu. Needs web font
+  loading in all three shells (fetch, decode woff2/woff/ttf, register a face by family, per-platform glyph lookup) plus raster.c
+  glyphs from it: more than a day. The same gap affects every icon-font site (libgen's button label, F7 of the #126 write-up).
