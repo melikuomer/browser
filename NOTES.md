@@ -4586,3 +4586,64 @@ the same fields, so they changed too.
   accept a TrustedScript). Not measured: what the widget does when the other objects are present and Trusted Types is not, live.
 - Logs: out/c185diag/{A..J,mine,ctl}.log and runs/*/console.txt (untracked, they hold recorded sessions); live-load ledger
   logs/185-live-loads.txt (2 of 2 used).
+
+## #189: the gate before the Turnstile widget's second `fo` POST (read-only analysis, 2026-11-05, branch gate from main 9f92712)
+
+Nothing under src/ changed. Diagnostics only under out/c189 (worktree ~/projects/browser-wt/gate; recordings carry cookies and
+tokens, never copied or committed): CHECKPOINT.md (step log), live1-rec (the one live load), diag_patch.py (JS and C diagnostics
+applied to a COPY of the tree), instrument.py (source rewrite of the recorded widget frame document, replay only), deobf.py,
+replay.sh, src/frame-inline.js (the widget frame's inline script as recorded, 619,774 chars on one line, so stack columns are
+its offsets) and src/frame-lines.js (string table decoded, one statement per line, for reading). Live loads: 1 of 1 on
+sahibinden (logs/189-live-loads.txt) PLUS one unintended live request: out/c189/run_probe.sh's first version passed a file://
+path as the browser's argument, the browser took it for a search query and loaded google.com (HTTP 429 page); no sahibinden
+or Cloudflare traffic, nothing sent but the query, script fixed (offline synthetic recording since).
+
+OBSERVED (live1 and 12 offline replays of it):
+- Live: widget frame fo (2.0 MB reply), pat 401 (body "J"), brunhild fails, no ci, no second fo, api.js "crashed" at 60 s.
+  Same in every replay of that recording.
+- The widget's own createScript policy never carries code: each ~550 ms tick it builds a 1,337,359-char string of spaces ending
+  `0, /.*honk.*/, <ms>` and eval()s it (eval of that string costs ~4 ms here, ev1 probe). The code is the frame's inline script
+  plus bytecode.
+- fo sender is `JN(H8,H6,H7,Ha)` (frame-lines.js:8812, inline col 521127..526375): `new XMLHttpRequest`, open("POST") through the
+  `gh` call-wrapper (col 39962), our stack for the first fo is gh <- JN. JN's only call site outside itself is
+  SW() case "2870" -> inner case "3710": `setTimeout(JN, ...)` (frame-lines.js:8500): that is the FIRST fo. Inside JN,
+  ontimeout / error paths re-enter JN (8842, 8853).
+- JN's onreadystatechange decodes the reply (`SY(responseText)`): text starting `window._` -> `new Function(..)(H6, JN)`; otherwise
+  `Hl = _4701050c...(reply)` which is `new uT(reply).run(0, ..)` and then `Hl(H6, JN)` (frame-lines.js:8880-8890). So stage 2
+  is BYTECODE run by a VM (uT.run, dispatch loop uI at inline col 352277, one handler function per opcode, Hbb/djb are the call
+  ops) and it receives JN as its sender. A second `fo` can only come from stage-2 bytecode calling that argument. The call
+  sites are bytecode data inside the 2 MB reply, not source text; there is no further call site in the JS.
+- Structural equivalents of the Chrome chain (by position and role, my mapping, not proven): w1 = JN; WG (203093) = Hl (201058..,
+  appears as Hl@203334 in our stacks); run/mT = uT.run / uI; cdb = a call-op handler (Hbb, djb). `my`/`Vz`/`e` (Promise.then
+  resume) = the `.then(function(ke){return Hl(kw,kW,ke)})` continuations the bytecode registers.
+- Stage-2 API sequence in the replay (every call through the VM's generic call helper `I`, logged; out/c189/runs/r7): worker
+  postMessage with `fetch(pat..)` .then .then .catch; worker postMessage `try{fetch(brunhild..)}` .then .catch; createElement
+  iframe, querySelector script[nonce], createElement iframe/div/script, eval("0"), contains/removeChild, history.replaceState
+  (throws SecurityError, as in Chrome); then NOTHING except the 550 ms tick. No `Image`, no `/ci/`, no call with target JN.
+  The strings "pat", "ci", "Image" are not in the frame source at all (they live in the bytecode).
+- Worker replies: environment {platform, languages, hardwareConcurrency 2, deviceMemory 2, userAgent}; pat {status 401, ok 0,
+  body "J"}; brunhild {error: "TypeError: Failed to fetch: <our detail>"}; a 5 s worker timer message. (out/c189/runs/r8)
+- Throws seen by the engine trace (X lines) in the widget: "ArrayBuffer object expected" at workerStart x4 = value_bytes trying
+  ArrayBuffer first then a typed array (4 workers do start: D189 WORKER lines), harmless; String.fromCodePoint(-1) RangeError
+  = a deliberate probe (x3 in the VM, args [native fromCodePoint, String, -1]); replaceState SecurityError. No uncaught error.
+- Reads of undefined by the widget (U lines, runs/r6/diag.txt) at ~6 s in the collector `feb` (inline col 214141):
+  window.clientInformation, window.frameElement (spec: null), window.Notification, PerformanceNavigationTiming.serverTiming,
+  navigator.storage, performance.memory (Chrome-only), RTCPeerConnection, navigator.userAgentData (Chrome-only). The 90 KB
+  second body in Chrome is most likely this collection; whether missing values stop it is NOT shown.
+- Timer tick: eval stub timestamps advance 552.7 ms per 560.3 ms real tick = 7.5 ms drift per tick, 489 ms after 40 s (light
+  build, out/c189/runs/r12). Date.now == performance.now in main and in a frame (clk2/clk3), timers accurate to ~0.5 ms idle
+  (tm1). My first dump of the 1.3 MB source each tick cost 35-40 ms and made the drift 42 ms/tick and fired the widget's
+  `overrunBegin` at ~12.7 s: that was my instrumentation. The earlier "overrun" in #169 may have the same cause (not checked).
+
+EXPERIMENTS (offline, diag-tree copies only, nothing sent anywhere):
+- fetch rejection text made exactly "TypeError: Failed to fetch" (Chrome's), everything else equal (diag3, r9): replay still ends
+  after pat + brunhild; no ci. So the brunhild error text alone is not the gate.
+
+NOT FOUND: the exact condition. It is a branch inside the stage-2 bytecode after the pat and brunhild replies; the replies are
+consumed (the continuation runs a few dozen ops, out/c189/r10_events.pkl) and then the flow ends with no further API call.
+What would find it: trace the uI dispatch with operand values for the compare/jump handlers across the continuation
+(handlers named in out/c189/opmap.pkl; the instrument.py "OP" line is the start) and diff against a Chrome run of the same
+h/b script (the owner's 2026-11-05 Chrome network log is not in reports/). Candidates to test one at a time, none shown:
+the undefined reads above; the worker environment values (deviceMemory 2, hardwareConcurrency 2, a UA without engine tokens);
+a time budget between steps (our VM needs ~5 s from fo reply to pat where Chrome needed 0.5 s).
+No standard-API fix is named because no value was shown to be read wrongly.
