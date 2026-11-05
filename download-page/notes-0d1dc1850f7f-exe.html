@@ -1,0 +1,22 @@
+<p>This is the Windows build after 8c0b772391d5. It was built and checked on Linux and has not been run on Windows yet. Nothing in it was run against live sites.</p>
+<h2>What changed since 8c0b772391d5</h2>
+<ul>
+  <li><b>Trusted Types</b> exist now (policies, the wrapper types, the factory and the checks on the page-writing sinks), and <code>eval()</code> of a TrustedScript evaluates its text. A live load showed that Trusted Types alone broke Cloudflare's widget; the eval hook is the fix for that.</li>
+  <li><b>Smaller web interfaces</b> that pages probe for: Permissions, MediaDevices, the WebGL interface objects, CanvasGradient and <code>getGamepads</code> now exist and answer honestly (nothing granted, no devices). <b>BroadcastChannel</b> works within one tab (the page and its same-origin frames).</li>
+  <li><b>Network view timing</b> is now stamped on the network thread when the last byte arrived. When the core saw the reply later than that, the view shows "(seen +N ms)" beside the time.</li>
+  <li><b>data: URLs</b> typed in the address bar open as pages instead of going to search.</li>
+  <li><b>Compressed answers on Windows:</b> if WinHTTP refuses its automatic decompression option, the browser now inflates gzip and deflate answers itself. That call path has not been run on real Windows.</li>
+  <li>Build and test scratch files go under the build tree's out/ and temp-directory leaks are closed (developer-facing).</li>
+</ul>
+<h2>claude.ai and sahibinden.com</h2>
+<p>Replay shows the sahibinden widget now POSTs to its own fo endpoint. Live, this has not been seen yet. Do not expect either site to get past the Cloudflare check on the strength of this note.</p>
+<h2>Please check</h2>
+<ol>
+  <li>sahibinden.com: wait up to two minutes and note what happens. Then export the error log.</li>
+  <li>claude.ai/login: same, wait up to two minutes and export the log.</li>
+  <li>Any page: open the network view and look for entries that carry "(seen +N ms)".</li>
+  <li>Type <code>data:text/html,&lt;b&gt;hi&lt;/b&gt;</code> in the address bar: it should show a page, not a search.</li>
+  <li>Open about: and check that the build shown is 0d1dc1850f7f.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b> the same list as the previous build (canvas drawing produces no pixels, no WebP or AVIF on Windows, SVG images are empty boxes, CSS text-indent is not supported, selection inside a text field is whole-field only, downloads have no cancel or resume, icon fonts show their names, YouTube can stop after about a minute, protected video does not play).</p>

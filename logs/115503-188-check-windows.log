@@ -1,0 +1,16 @@
+exe: out/browser-0d1dc1850f7f.exe (3760128 bytes, sha256 8488806ea82a5bc881aa722d708a3e1b2ea6cf2c1f8e5146d28c89d60dc02b43)
+  Machine: IMAGE_FILE_MACHINE_AMD64 (0x8664)
+  MajorOperatingSystemVersion: 6
+  MajorSubsystemVersion: 6
+  Subsystem: IMAGE_SUBSYSTEM_WINDOWS_GUI (0x2)
+CHECK ok   x86-64 (AMD64) image
+CHECK ok   GUI subsystem (no console window)
+imports: api-ms-win-crt-convert-l1-1-0.dll api-ms-win-crt-environment-l1-1-0.dll api-ms-win-crt-filesystem-l1-1-0.dll api-ms-win-crt-heap-l1-1-0.dll api-ms-win-crt-locale-l1-1-0.dll api-ms-win-crt-math-l1-1-0.dll api-ms-win-crt-private-l1-1-0.dll api-ms-win-crt-runtime-l1-1-0.dll api-ms-win-crt-stdio-l1-1-0.dll api-ms-win-crt-string-l1-1-0.dll api-ms-win-crt-time-l1-1-0.dll api-ms-win-crt-utility-l1-1-0.dll AVRT.dll bcrypt.dll GDI32.dll KERNEL32.dll ole32.dll SHELL32.dll USER32.dll WINHTTP.dll
+CHECK ok   imports only system DLLs and the UCRT
+CHECK ok   Media Foundation loaded at first use: not imported, mfplat.dll and its functions named
+CHECK ok   COM and MMCSS imported for WASAPI (ole32, avrt)
+CHECK ok   manifest resource embedded
+CHECK ok   manifest has bytes (1125)
+modules listed: 19; missing from the embedded JS: none
+CHECK ok   prelude and modules embedded
+checks passed 8 failed 0
