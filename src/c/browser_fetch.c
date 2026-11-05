@@ -7,6 +7,7 @@
 
 #include "browser_internal.h"
 #include "download.h"
+#include "file_io.h"
 #include "url.h"
 
 static FetchSlot *slot_of_id(Browser *browser, uint32_t id)
@@ -232,6 +233,53 @@ static void send_hop(Browser *browser, FetchSlot *slot)
     uint32_t index = slot_index(browser, slot);
     slot->serial = (slot->serial + 1) & 0xFFFF;
     slot->platform_id = (index + 1) | (slot->serial << 16);
+    if (url_is_file(slot->url, strlen(slot->url))) {
+        // A local file (#190), read here: the platforms only speak http. Allowed to a navigation
+        // (its URL came from the URL bar, the command line or url_resolve, which never makes a file:
+        // URL from a web page), and to a page that is itself a file (its sheets, scripts, images,
+        // frames). A web page's own fetch(), XHR or <iframe src> naming a file: is refused: those
+        // URLs come from the page's script, and nothing may let a site read the disk.
+        BrowserTab *tab = browser_find_tab(browser, slot->tab);
+        const char *page = tab && tab->load && tab->load->generation == slot->generation ? tab->load->final_url : NULL;
+        if (!page && tab)
+            page = tab->base_url;
+        int allowed = slot->owner == OWNER_DOCUMENT || (page && url_is_file(page, strlen(page)));
+        char *path = allowed ? url_file_path(slot->arena, slot->url, strlen(slot->url)) : NULL;
+        if (!path) {
+            post_failure(browser, slot->platform_id, allowed ? "not a readable file URL" : "a web page cannot read local files");
+            return;
+        }
+        // By extension, as a server would: the few types a local page is made of; anything else is
+        // shown as text rather than offered as a download.
+        static const struct {
+            const char *extension;
+            const char *type;
+        } types[] = {
+            {"html", "text/html"}, {"htm", "text/html"}, {"xhtml", "application/xhtml+xml"}, {"css", "text/css"},
+            {"js", "text/javascript"}, {"mjs", "text/javascript"}, {"json", "application/json"}, {"svg", "image/svg+xml"},
+            {"png", "image/png"}, {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"}, {"gif", "image/gif"}, {"webp", "image/webp"},
+            {"ico", "image/x-icon"}, {"woff2", "font/woff2"}, {"woff", "font/woff"}, {"ttf", "font/ttf"}, {"wasm", "application/wasm"},
+        };
+        const char *type = "text/plain; charset=utf-8";
+        const char *dot = strrchr(path, '.');
+        const char *slash = strrchr(path, '/');
+        for (size_t index = 0; dot && (!slash || dot > slash) && index < sizeof types / sizeof types[0]; index++) {
+            if (strcasecmp(dot + 1, types[index].extension) == 0)
+                type = types[index].type;
+        }
+        size_t file_length = 0;
+        int too_large = 0;
+        uint8_t *bytes = file_read_all(path, FETCH_MAXIMUM_BODY_BYTES, &file_length, &too_large);
+        if (!bytes) {
+            post_failure(browser, slot->platform_id, too_large ? "file too large" : "file not found or not readable");
+            return;
+        }
+        char headers[160];
+        int headers_length = snprintf(headers, sizeof headers, "content-type: %s\ncontent-length: %zu\n", type, file_length);
+        browser_post_fetch_complete(browser, slot->platform_id, 200, headers, (size_t)headers_length, bytes, file_length, NULL);
+        free(bytes);
+        return;
+    }
     if (!url_is_http(slot->url, strlen(slot->url))) {
         post_failure(browser, slot->platform_id, "not an http(s) URL");
         return;

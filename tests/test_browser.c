@@ -853,6 +853,62 @@ static void network_cases(void)
     check(strcmp(title_of(browser), "\xC5\x9E" "i\xC5\x9F" "li \xC4\x9F") == 0, "charset_from_header_windows_1254", title_of(browser));
     go(&host, "/turkish-meta");
     check(strcmp(title_of(browser), "\xC5\x9E" "i\xC5\x9F" "li \xC4\x9F") == 0, "charset_from_meta_iso_8859_9", title_of(browser));
+    // #190: a path or file: URL given to the skin (tab.new is what the command line posts) is read
+    // from disk, with its relative sheet; it is neither a search nor a fetch, and a web page cannot
+    // name a file.
+    {
+        char directory[] = "/tmp/browser-test-file-XXXXXX";
+        check(mkdtemp(directory) != NULL, "file_load_temp_directory", directory);
+        char page_path[300];
+        char sheet_path[300];
+        snprintf(page_path, sizeof page_path, "%s/my page.html", directory);
+        snprintf(sheet_path, sizeof sheet_path, "%s/s.css", directory);
+        FILE *page_file = fopen(page_path, "w");
+        FILE *sheet_file = fopen(sheet_path, "w");
+        check(page_file && sheet_file, "file_load_fixture_written", directory);
+        if (page_file && sheet_file) {
+            fputs("<title>from a file</title><link rel=stylesheet href=s.css><p id=p>x</p>", page_file);
+            fputs("#p { color: rgb(1, 2, 3) }", sheet_file);
+        }
+        if (page_file)
+            fclose(page_file);
+        if (sheet_file)
+            fclose(sheet_file);
+        uint64_t fetches_before = browser->counters.fetches;
+        browser_post_command(host.browser, "tab.new", page_path, strlen(page_path));
+        host_run_until_loaded(&host, 15000);
+        check(strcmp(title_of(browser), "from a file") == 0, "file_load_absolute_path_title", title_of(browser));
+        char expected_url[400];
+        snprintf(expected_url, sizeof expected_url, "file://%s/my%%20page.html", directory);
+        const char *loaded_url = browser_tab_url(browser, browser_active_tab(browser));
+        check(strcmp(loaded_url, expected_url) == 0, "file_load_url_is_file_url", loaded_url);
+        char *color = evaluate(browser, "getComputedStyle(document.getElementById('p')).color");
+        check(strcmp(color, "rgb(1, 2, 3)") == 0, "file_load_relative_sheet_applied", color);
+        check(browser->counters.fetches == fetches_before, "file_load_no_platform_fetch", NULL);
+        char missing[300];
+        snprintf(missing, sizeof missing, "file://%s/missing.html", directory);
+        browser_post_command(host.browser, "tab.new", missing, strlen(missing));
+        host_run_until_loaded(&host, 15000);
+        loaded_url = browser_tab_url(browser, browser_active_tab(browser));
+        check(strstr(loaded_url, "/missing.html") != NULL && strncmp(loaded_url, "file://", 7) == 0, "file_load_missing_stays_a_file_url", loaded_url);
+        char *directory_url = NULL;
+        check(asprintf(&directory_url, "file://%s", directory) > 0, "file_load_directory_url", NULL);
+        browser_post_command(host.browser, "tab.new", directory_url, strlen(directory_url));
+        host_run_until_loaded(&host, 15000);
+        loaded_url = browser_tab_url(browser, browser_active_tab(browser));
+        check(strncmp(loaded_url, "file://", 7) == 0, "file_load_directory_is_not_a_search", loaded_url);
+        free(directory_url);
+        // A web page's own request for a file is refused (fetch from an http page).
+        go(&host, "/server-timing");
+        char *refused = evaluate(browser, "var r = 'pending'; fetch('file:///etc/hostname').then(function () { r = 'read'; }, function () { r = 'refused'; }); r");
+        (void)refused;
+        host_run_for(&host, 500);
+        char *refused_state = evaluate(browser, "r");
+        check(strcmp(refused_state, "refused") == 0, "web_page_fetch_of_file_refused", refused_state);
+        unlink(page_path);
+        unlink(sheet_path);
+        rmdir(directory);
+    }
     // #190: the document's Server-Timing header lines reach performance.getEntriesByType('navigation'),
     // and a later page without one starts with none.
     go(&host, "/server-timing");
