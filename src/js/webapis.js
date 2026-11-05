@@ -99,9 +99,11 @@
     // a TrustedHTML goes into innerHTML as its value. Not done: enforcement. No CSP directive
     // (require-trusted-types-for, trusted-types) is read, so createPolicy accepts any name any
     // number of times (except a second "default"), sinks accept plain strings, the default
-    // policy is never consulted by a sink, and eval/Function see a TrustedScript as an
-    // object. A page that depends on enforcement gets none; one that only builds policies
-    // and passes the results along works.
+    // policy is never consulted by a sink. eval takes a TrustedScript for its text (the engine's
+    // eval hook, js_web_eval_object_hook; Cloudflare's widget evals policy.createScript(source) and
+    // needs what that source declares); Function, Worker and the DOM sinks stringify it. A page that
+    // depends on enforcement gets none; one that only builds policies and passes the results along
+    // works.
     var wrapperValues = new WeakMap();
     var wrapperNames = ['TrustedHTML', 'TrustedScript', 'TrustedScriptURL'];
     var wrapperTypes = {};
@@ -115,6 +117,7 @@
         });
         method(type, 'toJSON', type.prototype.toString);
     });
+    native.setTrustedScriptPrototype(wrapperTypes.TrustedScript.prototype);
     function wrap(name, value) {
         var wrapper = Object.create(wrapperTypes[name].prototype);
         wrapperValues.set(wrapper, { type: name, value: value });

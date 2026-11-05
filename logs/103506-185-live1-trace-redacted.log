@@ -1,0 +1,300 @@
+image 1100x800 shared memory
+ready files=/home/meliksah/projects/browser-wt/tmin/out/live185/profile/data/browser cache=/home/meliksah/projects/browser-wt/tmin/out/live185/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/ title=
+panels count=0 page=0,74,1100x726
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://www.sahibinden.com/ status=403 connection=new encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 3 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 4 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/?__cf_chl_rt_tk=… title=Just a moment...
+paint 5 1100x800 tab=1 scroll=0,0
+http 65538 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2a5d6b4b2b1b status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/ title=Just a moment...
+paint 6 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 7 1100x800 tab=1 scroll=0,0
+http 131074 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2a5d6b4b2b1b/… status=200 connection=reused encoding=gzip
+http 65539 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+http 131073 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_a74af773f8133fbe483566e4&render=explicit status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 8 1100x800 tab=1 scroll=0,0
+http 196610 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/o3nmu/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 9 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 10 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 11 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 12 1100x800 tab=1 scroll=0,0
+paint 13 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 14 1100x800 tab=1 scroll=0,0
+http 196609 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2a5d6b4b2b1b/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/ title=Just a moment...
+paint 15 1100x800 tab=1 scroll=0,0
+http 262145 GET https://www.sahibinden.com/ status=302 connection=reused encoding=-
+http 327681 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 16 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 17 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 18 1100x800 tab=1 scroll=0,0
+http 262146 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2a94dba4ae07 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 19 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 20 1100x800 tab=1 scroll=0,0
+http 393217 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_8230f88163346549b080b197&render=explicit status=200 connection=reused encoding=gzip
+http 327682 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2a94dba4ae07/… status=200 connection=reused encoding=gzip
+http 131075 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 21 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 22 1100x800 tab=1 scroll=0,0
+http 458753 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/7dufq/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 23 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 24 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 25 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 26 1100x800 tab=1 scroll=0,0
+paint 27 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 28 1100x800 tab=1 scroll=0,0
+http 524289 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2a94dba4ae07/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 29 1100x800 tab=1 scroll=0,0
+http 589825 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 30 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 31 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 32 1100x800 tab=1 scroll=0,0
+http 393218 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2ad3991c35c7 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+present tab=1 bytes=1304 items=33 height=726
+paint 33 1100x800 tab=1 scroll=0,0
+http 655361 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_63e2f8f485a196b6f4deca6e&render=explicit status=200 connection=reused encoding=gzip
+http 458754 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2ad3991c35c7/… status=200 connection=reused encoding=gzip
+http 196611 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 34 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 35 1100x800 tab=1 scroll=0,0
+http 720897 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/j8zau/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 36 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 37 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 38 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 39 1100x800 tab=1 scroll=0,0
+paint 40 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 41 1100x800 tab=1 scroll=0,0
+http 786433 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2ad3991c35c7/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 42 1100x800 tab=1 scroll=0,0
+http 851969 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 43 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 44 1100x800 tab=1 scroll=0,0
+paint 45 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 46 1100x800 tab=1 scroll=0,0
+http 524290 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2b2aeacca5bc status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+present tab=1 bytes=1304 items=33 height=726
+paint 47 1100x800 tab=1 scroll=0,0
+http 917505 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_6427470e127156fcdf98da08&render=explicit status=200 connection=reused encoding=gzip
+http 589826 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2b2aeacca5bc/… status=200 connection=reused encoding=gzip
+http 262147 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 48 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 49 1100x800 tab=1 scroll=0,0
+http 983041 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/gpv3z/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 50 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 51 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 52 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 53 1100x800 tab=1 scroll=0,0
+paint 54 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+http 1048577 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2b2aeacca5bc/… status=200 connection=reused encoding=gzip
+paint 55 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 56 1100x800 tab=1 scroll=0,0
+http 1114113 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 57 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 58 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 59 1100x800 tab=1 scroll=0,0
+http 655362 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2baf6d61dd0a status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 60 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 61 1100x800 tab=1 scroll=0,0
+http 1179649 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_cd37e3fdc882fad733692b84&render=explicit status=200 connection=reused encoding=gzip
+http 720898 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2baf6d61dd0a/… status=200 connection=reused encoding=gzip
+http 327683 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 62 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 63 1100x800 tab=1 scroll=0,0
+http 1245185 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/z3fh0/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 64 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 65 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 66 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 67 1100x800 tab=1 scroll=0,0
+paint 68 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 69 1100x800 tab=1 scroll=0,0
+http 1310721 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2baf6d61dd0a/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 70 1100x800 tab=1 scroll=0,0
+http 1376257 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 71 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 72 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 73 1100x800 tab=1 scroll=0,0
+paint 74 1100x800 tab=1 scroll=0,0
+http 786434 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2c326a710c48 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+present tab=1 bytes=1304 items=33 height=726
+paint 75 1100x800 tab=1 scroll=0,0
+http 1441793 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_4c0175d95333cb1763cb5a7e&render=explicit status=200 connection=reused encoding=gzip
+http 851970 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2c326a710c48/… status=200 connection=reused encoding=gzip
+http 393219 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 76 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 77 1100x800 tab=1 scroll=0,0
+http 1507329 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/k3jsy/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 78 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 79 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 80 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 81 1100x800 tab=1 scroll=0,0
+paint 82 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 83 1100x800 tab=1 scroll=0,0
+http 1572865 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2c326a710c48/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 84 1100x800 tab=1 scroll=0,0
+http 1638401 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 85 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 86 1100x800 tab=1 scroll=0,0
+paint 87 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 88 1100x800 tab=1 scroll=0,0
+http 917506 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2cb6ca91d612 status=200 connection=reused encoding=gzip
+http 1703937 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_91f2439eca74eb7c58d62461&render=explicit status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 89 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 90 1100x800 tab=1 scroll=0,0
+http 983042 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2cb6ca91d612/… status=200 connection=reused encoding=gzip
+http 1769473 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 91 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 92 1100x800 tab=1 scroll=0,0
+http 458755 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/99tf8/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 93 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 94 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 95 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 96 1100x800 tab=1 scroll=0,0
+paint 97 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 98 1100x800 tab=1 scroll=0,0
+http 1835009 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2cb6ca91d612/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 99 1100x800 tab=1 scroll=0,0
+http 1900545 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 100 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 101 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 102 1100x800 tab=1 scroll=0,0
+http 1048578 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2d3b3fe9b5df status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 103 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 104 1100x800 tab=1 scroll=0,0
+http 1966081 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_f73ad18bc0029ae1c25002cf&render=explicit status=200 connection=reused encoding=gzip
+http 1114114 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2d3b3fe9b5df/… status=200 connection=reused encoding=gzip
+http 524291 GET https://www.sahibinden.com/favicon.ico status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 105 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=856 items=17 height=726
+paint 106 1100x800 tab=1 scroll=0,0
+http 2031617 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/6qde5/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 107 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 108 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 109 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 110 1100x800 tab=1 scroll=0,0
+paint 111 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 112 1100x800 tab=1 scroll=0,0
+http 2097153 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2d3b3fe9b5df/… status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+paint 113 1100x800 tab=1 scroll=0,0
+http 2162689 GET https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com status=403 connection=reused encoding=gzip
+present tab=1 bytes=16 items=0 height=726
+paint 114 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=726
+paint 115 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com&__cf_chl_rt_tk=… title=Just a moment...
+paint 116 1100x800 tab=1 scroll=0,0
+http 1179650 GET https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a55a2dbe4ad9f70a status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Just a moment... url=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com title=Just a moment...
+present tab=1 bytes=1304 items=33 height=726
+paint 117 1100x800 tab=1 scroll=0,0
+http 2228225 GET https://challenges.cloudflare.com/turnstile/v0/b/8340802ab0bb/api.js?onload=_33b0a7be287f247084208f87&render=explicit status=200 connection=reused encoding=gzip
+http 589827 GET https://www.sahibinden.com/favicon.ico status=200 connection=reused encoding=gzip
+present tab=1 bytes=1304 items=33 height=726
+paint 118 1100x800 tab=1 scroll=0,0
+http 1245186 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2dbe4ad9f70a/… status=200 connection=new encoding=gzip
+present tab=1 bytes=856 items=17 height=726
+paint 119 1100x800 tab=1 scroll=0,0
+http 2293761 GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/x3irt/0x4AAAAAAADnPIDROrmt1Wwj/light/fbE/new/normal?lang=auto status=200 connection=reused encoding=gzip
+paint 120 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 121 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=5456 items=54 height=726
+paint 122 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 123 1100x800 tab=1 scroll=0,0
+paint 124 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1304 items=33 height=726
+paint 125 1100x800 tab=1 scroll=0,0
+http 2359297 POST https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/fo/…/a55a2dbe4ad9f70a/… status=200 connection=reused encoding=gzip

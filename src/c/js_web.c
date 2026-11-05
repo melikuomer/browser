@@ -3049,6 +3049,33 @@ static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value,
     return JS_UNDEFINED;
 }
 
+// native.setTrustedScriptPrototype(prototype): the objects inheriting it are TrustedScript, which eval
+// takes for the script's text (Trusted Types: eval accepts a TrustedScript where it takes a string).
+// Cloudflare's widget makes its decoder with policy.createScript(source) and eval()s the result;
+// without this eval handed the object back and the decoder never came to exist (#185).
+static JSValue native_set_trusted_script_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (page && argument_count >= 1 && JS_IsObject(arguments[0]))
+        page->trusted_script_prototype = JS_VALUE_GET_PTR(arguments[0]);
+    return JS_UNDEFINED;
+}
+
+JSValue js_web_eval_object_hook(JSContext *context, JSValueConst object)
+{
+    JsPage *page = page_of(context);
+    if (!page || !page->trusted_script_prototype)
+        return JS_UNDEFINED;
+    JSValue prototype = JS_GetPrototype(context, object);
+    int matches = JS_IsObject(prototype) && JS_VALUE_GET_PTR(prototype) == page->trusted_script_prototype;
+    JS_FreeValue(context, prototype);
+    if (!matches)
+        return JS_UNDEFINED;
+    // toString is the wrapper's own, on its prototype: a page that replaced it gets what it asked for.
+    return JS_ToString(context, object);
+}
+
 // native.markHTMLDDA(object): gives object the [[IsHTMLDDA]] slot (document.all only).
 static JSValue native_mark_htmldda(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
@@ -3419,7 +3446,7 @@ void js_web_install(JsPage *page)
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
-        {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
+        {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"setTrustedScriptPrototype", native_set_trusted_script_prototype, 1}, {"random", js_native_random, 1},
         {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"atob", js_native_atob, 1}, {"timing", native_timing, 0},

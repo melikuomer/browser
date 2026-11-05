@@ -388,6 +388,7 @@ struct JSRuntime {
     struct JSStackFrame *current_stack_frame;
 
     JSInterruptHandler *interrupt_handler;
+    JSEvalObjectHook *eval_object_hook; /* browser patch (#185) */
     void *interrupt_opaque;
 
     JSPromiseHook *promise_hook;
@@ -2495,6 +2496,12 @@ void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque)
 {
     rt->interrupt_handler = cb;
     rt->interrupt_opaque = opaque;
+}
+
+/* browser patch (#185): see JS_EvalObject */
+void JS_SetEvalObjectHook(JSRuntime *rt, JSEvalObjectHook *hook)
+{
+    rt->eval_object_hook = hook;
 }
 
 void JS_SetCanBlock(JSRuntime *rt, bool can_block)
@@ -38459,8 +38466,28 @@ static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
     const char *str;
     size_t len;
 
-    if (!JS_IsString(val))
-        return js_dup(val);
+    if (!JS_IsString(val)) {
+        /* browser patch (#185): eval(TrustedScript) evaluates the script's text, as Trusted
+           Types says; the embedder's hook answers a string for such an object, undefined for
+           any other, which eval returns as it always did. */
+        JSValue text;
+        if (JS_VALUE_GET_TAG(val) != JS_TAG_OBJECT || !ctx->rt->eval_object_hook)
+            return js_dup(val);
+        text = ctx->rt->eval_object_hook(ctx, val);
+        if (JS_IsException(text))
+            return text;
+        if (!JS_IsString(text)) {
+            JS_FreeValue(ctx, text);
+            return js_dup(val);
+        }
+        str = JS_ToCStringLen(ctx, &len, text);
+        JS_FreeValue(ctx, text);
+        if (!str)
+            return JS_EXCEPTION;
+        ret = JS_EvalInternal(ctx, this_obj, str, len, "<input>", 1, flags, scope_idx);
+        JS_FreeCString(ctx, str);
+        return ret;
+    }
     str = JS_ToCStringLen(ctx, &len, val);
     if (!str)
         return JS_EXCEPTION;

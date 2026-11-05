@@ -2932,6 +2932,23 @@ static void test_trusted_types(JsProcess *process)
                 "d.setAttribute('title', url);"
                 "[a, b, s.getAttribute('src'), s.text, f.getAttribute('srcdoc'), d.getAttribute('title')].join('|')",
            "<b>X</b>|<b>X</b><b>X</b>|https://example.com/a.js|script(s)|<B>X</B>|https://example.com/a.js", "trusted_types_sinks_stringify");
+    // eval takes a TrustedScript for its text (Cloudflare's widget evals policy.createScript(source) and
+    // needs the function that source declares). Plain objects and strings keep their old answers.
+    EXPECT(tab, "var made = trustedTypes.createPolicy('evaluator', { createScript: function (source) { return source; } });"
+                "var declared = (0, eval)(made.createScript('function trustedDeclared() { return 7; } trustedDeclared() + 1'));"
+                "(function () { var local = 5; return eval(made.createScript('local * 2')); })() + ',' + declared + ',' + typeof trustedDeclared",
+           "10,8,function", "trusted_types_eval_takes_a_trusted_script");
+    EXPECT(tab, "var plain = { toString: function () { return '1 + 1'; } };"
+                "[eval(plain) === plain, eval('2 + 3'), eval(trustedTypes.emptyScript), eval(trustedTypes.emptyHTML) === trustedTypes.emptyHTML,"
+                " (0, eval)(made.createScript('')) === undefined,"
+                " (function () { try { eval(made.createScript('throw new RangeError(1)')); } catch (e) { return e.name; } })()].join()",
+           "true,5,,true,true,RangeError", "trusted_types_eval_leaves_other_objects_alone");
+    // The widget's other two uses: a Worker made from a TrustedScriptURL of a blob, and Function(trustedScript).
+    EXPECT(tab, "var blobUrl = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));"
+                "var plainPolicy = trustedTypes.createPolicy('plain', { createScriptURL: function (s) { return s; }, createScript: function (s) { return s; } });"
+                "var worker = new Worker(plainPolicy.createScriptURL(blobUrl));"
+                "[worker instanceof Worker, new Function(plainPolicy.createScript('return 41 + 1'))()].join()",
+           "true,42", "trusted_types_worker_and_function_take_wrappers");
     js_tab_destroy(tab);
 }
 

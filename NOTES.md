@@ -4489,8 +4489,10 @@ What landed (code in src/js/webapis.js, canvas.js, messaging.js, prelude.js; tes
   data/codeBase, on* attributes). Sinks here stringify any value, so a wrapper works in innerHTML, insertAdjacentHTML,
   script.src/text, setAttribute (tested). NOT done: enforcement of `require-trusted-types-for` / `trusted-types` CSP
   directives (no CSP is read; any policy name any number of times except a second "default"), the default policy is
-  never consulted by a sink, `eval(trustedScript)` sees an object (eval of a non-string returns it unchanged), workers
-  have no `trustedTypes`. `iframe.srcdoc` as a property is not reflected at all in this engine (pre-existing; the test uses
+  never consulted by a sink, workers have no `trustedTypes`. `eval(trustedScript)` evaluates the script's text (direct and
+  indirect): a runtime hook in the vendored QuickJS (JS_SetEvalObjectHook, VENDORED.txt "#185") asks the page whether the
+  object is a TrustedScript (js_web.c js_web_eval_object_hook); `Function(trusted)`, `new Worker(trustedScriptURL)` and the
+  DOM sinks stringify it by themselves (tested). `iframe.srcdoc` as a property is not reflected at all in this engine (pre-existing; the test uses
   setAttribute). Unverified against the spec text: a policy callback returning null/undefined makes `createHTML` return
   null here; I recall the spec doing that but did not check it.
 - BroadcastChannel (messaging.js): same-origin channels of one name hear each other within one tab, the top page and its
@@ -4516,3 +4518,32 @@ request behind a 900 ms script task read head 1028 / done 1029 ms on the old sta
 within 250..600 ms of queued with seen at least 300 ms later (log -185-green4.log). One run each, loopback server, not
 a benchmark. `sent_ms` is still the core's (it is the core that hands the request over). HAR export times come from
 the same fields, so they changed too.
+
+### #185 what the live loads and replays showed (steps 8-9; this is the part that was NOT in the brief)
+
+- Live load 1 (2026-11-05 10:32, dev build of this branch with items 1-8, 100 s, Linux, private Xvfb; trace
+  logs/*-185-live1-trace-redacted.log): the widget frame loaded (GET challenges.cloudflare.com .../turnstile/f/av0/rch/o3nmu/...)
+  and then the console printed "[Cloudflare Turnstile] Unhandled error: Uncaught TypeError" with the stack
+  rG <- I <- w$ <- hX <- x: no request from the widget at all, only the outer sahibinden fo, and the page reloaded
+  through /cs/checkLoading in a loop. That is WORSE than main: the item's own change had broken the widget.
+- Live load 2 (10:40, diag build = this branch + tests/measure/turnstile-replay/harness.diff + twait's diag_patch.py, recording
+  to out/c185diag/rec-live2, never committed): same TypeError, recorded. Offline replay of that recording: this branch
+  throws it every time; main (same recording, same harness) does not. Bisect by rebuilding the prelude (replays A..E, each
+  one build + one replay): not WebGL names, not navigator.permissions / mediaDevices / getGamepads, not BroadcastChannel;
+  the Trusted Types globals alone reproduce it (E). Instrumenting the TT objects (F..I): Cloudflare's script installs a
+  `default` policy and a random-named one with three identity callbacks, then eval()s `policy.createScript(source)`
+  (source: a decoder function `_b47a...`) and builds a Worker from `policy.createScriptURL(blob:...)`. eval of a
+  non-string returns the argument, so the decoder never existed and the VM's "is a function" guard (rG) threw an
+  argument-less TypeError. Replacing eval with a stringifying wrapper made the error go away (I), which named the sink.
+- Fix: the eval hook above. Replay J (the final tree, diag build, same recording): no TypeError; the widget frame now
+  POSTs to its own origin, `challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/fo/...` three times (the replay answers
+  "(none)": the recording was made by the failing build and holds no such response), which neither the failing build
+  nor main's replay of this recording does. That is the "second widget-origin fo" request the brief hoped for, seen in the
+  REPLAY ONLY. It is not a live result: both allowed live loads were spent finding the TypeError, so I have not seen
+  Cloudflare accept it. Whether it does is open (hypothesis).
+- The brief's cause hypothesis ("missing objects are the lead") is NOT supported by this: with every object from steps 1-7
+  but Trusted Types, main's behaviour did not change (replays A, B, D); the one thing that changed the widget's path was the
+  Trusted Types global existing, because the widget then takes its Trusted Types branch (and that branch needs eval to
+  accept a TrustedScript). Not measured: what the widget does when the other objects are present and Trusted Types is not, live.
+- Logs: out/c185diag/{A..J,mine,ctl}.log and runs/*/console.txt (untracked, they hold recorded sessions); live-load ledger
+  logs/185-live-loads.txt (2 of 2 used).

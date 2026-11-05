@@ -1430,6 +1430,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
         set_stack_limit(page->runtime);
         JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
+        JS_SetEvalObjectHook(page->runtime, js_web_eval_object_hook);
         JS_SetModuleLoaderFunc(page->runtime, js_module_normalize, module_load, tab->process);
         JS_SetHostPromiseRejectionTracker(page->runtime, track_rejection, NULL);
         js_dom_register_classes(page->runtime);
