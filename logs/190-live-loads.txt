@@ -1,0 +1,3 @@
+190 live loads: 0 of 1 (step 7, global ua chrome, https://www.sahibinden.com/)
+live load 1 of 1 14:20:14 load 0.48 0.30 0.24
+live load 1 of 1 done 14:22:55; out/c190/live-chrome/out.log

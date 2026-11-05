@@ -4647,3 +4647,65 @@ h/b script (the owner's 2026-11-05 Chrome network log is not in reports/). Candi
 the undefined reads above; the worker environment values (deviceMemory 2, hardwareConcurrency 2, a UA without engine tokens);
 a time budget between steps (our VM needs ~5 s from fo reply to pat where Chrome needed 0.5 s).
 No standard-API fix is named because no value was shown to be read wrongly.
+
+## #190: compat cleanup after #189, file: loading, ua=chrome consistency (branch c190 from gate a83bdeb, 2026-11-05)
+
+Steps in the order of the brief. Raw counts are in PROGRESS.md; red-first evidence is there too.
+
+1. navigator.storage (src/js/webapis.js, prelude.js navigator, secure contexts only: `'storage' in navigator` is false on http).
+   estimate() = {usage, quota}. usage is what this browser really holds for the origin: Web Storage bytes (key + value, local + session,
+   js_web.c native.storage op 6, the same sum storage_set weighs). quota is 2 x STORAGE_ORIGIN_QUOTA = 10,485,760: the two caps storage_set
+   enforces (5 MiB per origin and area). Nothing else is quota-bearing (no IndexedDB, no Cache API here) and nothing is persistent
+   (localStorage is memory), so persisted() and persist() resolve false. Not in workers.
+2. Notification (webapis.js): interface exists (EventTarget), Notification.permission "denied", requestPermission() resolves "denied"
+   (callback form too), `new Notification()` and `Notification()` throw TypeError. permissions.query({name:'notifications'}) is now
+   "denied" too (it said "prompt"; the pair disagreeing is a known headless tell). The missing-API console tests used Notification
+   as their example of a missing API; they use BarcodeDetector now. Not in workers.
+3. serverTiming (prelude.js): PerformanceResourceTiming.prototype.serverTiming, PerformanceServerTiming {name, duration, description,
+   toJSON}. There are no resource entries (fetches are timed by the shell), so only the navigation entry has headers: the top
+   document's Server-Timing lines are joined with ", " in browser_load.c document_answer (cut at 1023 bytes), handed over before
+   js_tab_navigate (js_tab_set_server_timing), parsed on first read, frozen, the same array every read. A frame's navigation entry reads
+   [] (the tab keeps only the top document's copy). Metrics without a token name are dropped, dur that is no number is 0.
+4. window.frameElement: NOT reproduced as undefined in any window the engine makes (top, same-origin and cross-origin frame, srcdoc,
+   nested, a scratch iframe under documentElement with sandbox="allow-same-origin" after document.open/write/close, the widget's own
+   `kw.contentWindow.frameElement === kw` check at frame-lines.js:3578). The #189 U-line "Object/Window.frameElement" has class Object and
+   constructor Window: that is Window.prototype (and clientInformation on the same kind of object), where undefined is right: Window is a
+   [Global] interface, its attributes live on the window itself. Tests pin all of it (js_frames: scratch frame, every context).
+   Left alone, worth knowing: our frameElement is a data property (`Object.getOwnPropertyDescriptor(window,'frameElement')` has value/writable,
+   Chrome's has get); and window.frames is the window itself, so window.frames[0] / window[0] are undefined and window.length is not the frame count.
+5. Loading files. Cause of #189's google.com request: url_from_typed had no file case, so "file:///..." and "/path" were words. Now
+   (src/c/url.c) file:///x, file:/x, file://localhost/x, /absolute/path and C:\x or C:/x become file:///... (a typed path is literal text: space,
+   '%', '?' and '#' are percent-encoded; a typed file: URL keeps its own escapes); other hosts (file://server/x) and file:relative stay searches.
+   The skins need no change: the Linux command line posts tab.new with the argument and that reaches url_from_typed (linux_platform.c:793,
+   browser_commands.c run_tab_new). The core reads the file itself (browser_fetch.c send_hop, file_read_all, 32 MiB cap), type by extension
+   (html, css, js, json, svg, images, fonts, wasm; anything else text/plain so it is shown, not downloaded), so no platform fetch and no net
+   thread. Who may: a navigation (its URL came from the URL bar, the command line, or url_resolve) and a page that is itself a file (url_resolve
+   keeps file: links only from a file: base). A web page's own fetch(), XHR or <iframe src> naming file:// is refused in send_hop ("a web page
+   cannot read local files"): those URLs come from page script. Not done: directory listings (a directory load fails with an error page), JS
+   fetch/XHR from a file page to other files, Android (not touched; it passes typed text to the same core call).
+6. ua=chrome audit. Every request the core sends ends in send_hop and takes its User-Agent from user_agent_for (browser_fetch.c:218):
+   - a top navigation, per hop, by that hop's host under the load's config;
+   - a load's sheets and scripts by the PAGE's final URL host;
+   - everything else (frame documents, fetch/XHR/EventSource/media/image requests of the page and its frames, worker scripts and their
+     fetches, module imports, sync XHR, downloads) by tab->user_agent, which is the page host's decision taken when the page was shown
+     (browser_load.c:426). So the HOST THAT DECIDES FOR A FRAME'S REQUESTS IS THE TOP PAGE'S, not the frame's: with
+     "site sahibinden.com ua chrome" the challenges.cloudflare.com frame, its XHRs and its workers all say Chrome; "site challenges.cloudflare.com
+     ua chrome" alone does nothing for a sahibinden page. navigator in page, frame and workers comes from the same decision
+     (page_environment, copied to frames and workers). Test: tests/test_browser.c ua_probe (127.0.0.1 page, localhost frame, XHR, fetch, image,
+     a worker in each, server log of every request's UA): global chrome, page-host chrome, frame-host chrome alone.
+   One leak found and fixed: the Chrome environment kept the skin's navigator.vendor, which the Android skin sets to "" (an honest field), so
+   a "Chrome/153" UA sat over vendor "" (browser.c environment_chrome now sets "Google Inc."; Linux and Windows skins already did).
+   Not leaks: SharedWorker does not exist; WorkerNavigator has no vendor (HTML marks vendor/productSub/vendorSub [Exposed=Window]);
+   navigator.platform stays the real one on every skin (Linux x86_64, Win32, Linux aarch64) which agrees with the UA tokens except that Chrome on
+   Android says "Linux armv81"; no Sec-CH-UA and no userAgentData, as the brief says. The Linux and Windows HTTP layers add no UA of their own
+   (the core's header list always has one). The initial blank page of a tab, made before any decision, has the process environment (Chrome's).
+7. One live load (global ua chrome, Linux build out/browser-dev-linux made from c190 after steps 1-6, 100 s, https://www.sahibinden.com/,
+   logs/190-live-loads.txt, out/c190/live-chrome/out.log; the recording hook of #189 is not in this tree so request headers were not
+   recorded, the order and statuses are from --trace). Order (statuses): GET / 403 -> chl_page orchestrate 200 -> POST sahibinden fo 200
+   -> favicon, api.js 200 -> widget frame page 200 -> POST widget fo (challenges.cloudflare.com) 200 -> GET ci 200 -> GET brunhild (connect error)
+   -> GET pat 401 -> POST sahibinden fo 200 -> GET / 302 -> GET /cs/checkLoading 403 -> a second challenge cycle: orchestrate, api.js, sahibinden fo,
+   widget frame page, widget fo, brunhild (connect error), pat 401, cut by the 100 s limit. Against NOTES "#189" (honest UA: widget fo, pat 401,
+   brunhild fails, no ci, no second fo, "crashed" at 60 s): `ci` DOES appear now, before brunhild and pat; a SECOND fo from the widget origin in the
+   same cycle does NOT (the second POST fo is sahibinden's own, after ci); the page then navigates, gets 403 again and starts over. "Turnstile Widget
+   seem to have crashed" still printed. CAUTION: this build also has steps 1-3 and the vendor fix, so the change cannot be credited to the UA alone;
+   with one live load allowed the two are not separable. Facts only: no clearance was obtained.
