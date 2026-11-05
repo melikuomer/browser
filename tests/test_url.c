@@ -118,6 +118,39 @@ static void typed_urls(void)
     same("posted_about_page", url_normalize_typed(arena, "about:fetch", 11), "about:fetch");
     check(url_is_about("About:x", 7) && !url_is_about("about", 5) && !url_is_about("https://about:x", 15), "url_is_about_rule", NULL);
 
+    // #190: a file: URL or an absolute path typed (or given on the command line) is a local file, never a search
+    // (#189 loaded google.com for a path argument).
+    same("typed_file_url", typed("file:///home/me/a.html", SEARCH_GOOGLE), "file:///home/me/a.html");
+    same("typed_file_url_uppercase_scheme", typed("FILE:///home/me/a.html", SEARCH_GOOGLE), "file:///home/me/a.html");
+    same("typed_file_url_localhost", typed("file://localhost/etc/hosts", SEARCH_GOOGLE), "file:///etc/hosts");
+    same("typed_file_url_single_slash", typed("file:/etc/hosts", SEARCH_GOOGLE), "file:///etc/hosts");
+    same("typed_file_url_space_encoded", typed("file:///home/me/my file.html", SEARCH_GOOGLE), "file:///home/me/my%20file.html");
+    same("typed_file_url_kept_encoding", typed("file:///a%20b.html?x=1#top", SEARCH_GOOGLE), "file:///a%20b.html?x=1#top");
+    same("typed_file_url_other_host_is_search", typed("file://server/share/a.html", SEARCH_GOOGLE),
+         "https://www.google.com/search?q=file%3A%2F%2Fserver%2Fshare%2Fa.html");
+    same("typed_file_url_relative_is_search", typed("file:notes", SEARCH_GOOGLE), "https://www.google.com/search?q=file%3Anotes");
+    same("typed_absolute_path", typed("/home/me/a.html", SEARCH_GOOGLE), "file:///home/me/a.html");
+    same("typed_absolute_path_with_specials", typed("  /tmp/a b#c?d%e.html ", SEARCH_GOOGLE), "file:///tmp/a%20b%23c%3Fd%25e.html");
+    same("typed_windows_path", typed("C:\\Users\\me\\a.html", SEARCH_GOOGLE), "file:///C:/Users/me/a.html");
+    same("typed_windows_path_forward_slashes", typed("d:/x/y.html", SEARCH_GOOGLE), "file:///d:/x/y.html");
+    same("typed_double_slash_is_not_a_path", typed("//example.com/a", SEARCH_GOOGLE), "https://www.google.com/search?q=%2F%2Fexample.com%2Fa");
+    same("typed_drive_without_slash_is_not_a_path", typed("c:foo", SEARCH_GOOGLE), "https://www.google.com/search?q=c%3Afoo");
+    check(url_is_file("file:///a", 8) && url_is_file("FILE://localhost/a", 18) && !url_is_file("file://host/a", 13) && !url_is_file("file:a", 6) &&
+              !url_is_file("https://a/b", 11) && !url_is_file("about:blank", 11),
+          "url_is_file_rule", NULL);
+    same("file_path_decoded", url_file_path(arena, "file:///tmp/a%20b.html?q=1#f", 28), "/tmp/a b.html");
+    same("file_path_windows_drive", url_file_path(arena, "file:///C:/Users/x.html", 23), "C:/Users/x.html");
+    same("file_path_other_host_refused", url_file_path(arena, "file://server/x", 15), NULL);
+    same("file_path_nul_refused", url_file_path(arena, "file:///tmp/a%00b", 17), NULL);
+    same("file_path_http_refused", url_file_path(arena, "https://e.test/a", 16), NULL);
+    // A file page's links stay files; a web page's never become files.
+    resolves("file_link_relative", "file:///d/e/a.html", "b.css", "file:///d/e/b.css");
+    resolves("file_link_parent", "file:///d/e/a.html", "../c.png", "file:///d/c.png");
+    resolves("file_link_root_relative", "file:///d/e/a.html", "/etc/hosts", "file:///etc/hosts");
+    resolves("file_link_absolute_file", "file:///d/a.html", "file:///x/y.html", "file:///x/y.html");
+    resolves("file_link_to_web", "file:///d/a.html", "https://e.test/x", "https://e.test/x");
+    resolves("web_link_to_file_refused", "https://e.test/a", "file:///etc/passwd", NULL);
+    resolves("web_link_to_file_scheme_relative_refused", "https://e.test/a", "//etc/passwd", "https://etc/passwd");
     const char *custom = "https://kagi.com/search?token=SECRET&q=%s";
     same("search_custom_template", url_from_typed(arena, "a b", 3, SEARCH_CUSTOM, custom), "https://kagi.com/search?token=SECRET&q=a+b");
     same("search_custom_without_template_is_google", url_from_typed(arena, "a", 1, SEARCH_CUSTOM, ""), "https://www.google.com/search?q=a");

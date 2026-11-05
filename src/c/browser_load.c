@@ -413,6 +413,7 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     tab_reset_images(browser, tab);
     JsTab *js = tab->js;
     js_tab_set_navigation_timing(js, load->fetch_started, load->response_started, load->response_ended);
+    js_tab_set_server_timing(js, load->server_timing ? load->server_timing : "", load->server_timing ? strlen(load->server_timing) : 0);
     // The tab takes the load's config generation with the page (#86): what the page was made
     // with is what its later requests and images go by.
     PageDecision decision;
@@ -680,6 +681,37 @@ static void document_answer(Browser *browser, BrowserTab *tab, PageLoad *load, c
     load->status = answer->status;
     load->final_url = load_copy(load, answer->final_url, strlen(answer->final_url));
     load->base_url = load->final_url;
+    // Every Server-Timing line, in order, joined into one list value (RFC 9110 5.3). The answer's
+    // header block is only valid during this call, hence the copy; js_tab_set_server_timing keeps
+    // 1023 bytes, so a longer list is cut here too.
+    {
+        char joined[1024];
+        size_t joined_length = 0;
+        const char *line = answer->headers;
+        const char *headers_end = answer->headers ? answer->headers + answer->headers_length : NULL;
+        while (line && line < headers_end) {
+            const char *line_end = memchr(line, '\n', (size_t)(headers_end - line));
+            size_t line_length = line_end ? (size_t)(line_end - line) : (size_t)(headers_end - line);
+            if (line_length > 14 && strncasecmp(line, "server-timing:", 14) == 0) {
+                const char *value = line + 14;
+                size_t value_length = line_length - 14;
+                while (value_length > 0 && (*value == ' ' || *value == '\t')) {
+                    value++;
+                    value_length--;
+                }
+                while (value_length > 0 && (value[value_length - 1] == '\r' || value[value_length - 1] == ' '))
+                    value_length--;
+                size_t separator_length = joined_length ? 2 : 0;
+                if (value_length > 0 && joined_length + separator_length + value_length < sizeof joined) {
+                    memcpy(joined + joined_length, ", ", separator_length);
+                    memcpy(joined + joined_length + separator_length, value, value_length);
+                    joined_length += separator_length + value_length;
+                }
+            }
+            line = line_end ? line_end + 1 : headers_end;
+        }
+        load->server_timing = joined_length ? load_copy(load, joined, joined_length) : NULL;
+    }
     tab_progress(browser, tab, load->generation, 0.25f);
     // Error log entries carry the tab's id; C's own entries (JS errors) do the same.
     if (answer->error) {

@@ -4586,3 +4586,126 @@ the same fields, so they changed too.
   accept a TrustedScript). Not measured: what the widget does when the other objects are present and Trusted Types is not, live.
 - Logs: out/c185diag/{A..J,mine,ctl}.log and runs/*/console.txt (untracked, they hold recorded sessions); live-load ledger
   logs/185-live-loads.txt (2 of 2 used).
+
+## #189: the gate before the Turnstile widget's second `fo` POST (read-only analysis, 2026-11-05, branch gate from main 9f92712)
+
+Nothing under src/ changed. Diagnostics only under out/c189 (worktree ~/projects/browser-wt/gate; recordings carry cookies and
+tokens, never copied or committed): CHECKPOINT.md (step log), live1-rec (the one live load), diag_patch.py (JS and C diagnostics
+applied to a COPY of the tree), instrument.py (source rewrite of the recorded widget frame document, replay only), deobf.py,
+replay.sh, src/frame-inline.js (the widget frame's inline script as recorded, 619,774 chars on one line, so stack columns are
+its offsets) and src/frame-lines.js (string table decoded, one statement per line, for reading). Live loads: 1 of 1 on
+sahibinden (logs/189-live-loads.txt) PLUS one unintended live request: out/c189/run_probe.sh's first version passed a file://
+path as the browser's argument, the browser took it for a search query and loaded google.com (HTTP 429 page); no sahibinden
+or Cloudflare traffic, nothing sent but the query, script fixed (offline synthetic recording since).
+
+OBSERVED (live1 and 12 offline replays of it):
+- Live: widget frame fo (2.0 MB reply), pat 401 (body "J"), brunhild fails, no ci, no second fo, api.js "crashed" at 60 s.
+  Same in every replay of that recording.
+- The widget's own createScript policy never carries code: each ~550 ms tick it builds a 1,337,359-char string of spaces ending
+  `0, /.*honk.*/, <ms>` and eval()s it (eval of that string costs ~4 ms here, ev1 probe). The code is the frame's inline script
+  plus bytecode.
+- fo sender is `JN(H8,H6,H7,Ha)` (frame-lines.js:8812, inline col 521127..526375): `new XMLHttpRequest`, open("POST") through the
+  `gh` call-wrapper (col 39962), our stack for the first fo is gh <- JN. JN's only call site outside itself is
+  SW() case "2870" -> inner case "3710": `setTimeout(JN, ...)` (frame-lines.js:8500): that is the FIRST fo. Inside JN,
+  ontimeout / error paths re-enter JN (8842, 8853).
+- JN's onreadystatechange decodes the reply (`SY(responseText)`): text starting `window._` -> `new Function(..)(H6, JN)`; otherwise
+  `Hl = _4701050c...(reply)` which is `new uT(reply).run(0, ..)` and then `Hl(H6, JN)` (frame-lines.js:8880-8890). So stage 2
+  is BYTECODE run by a VM (uT.run, dispatch loop uI at inline col 352277, one handler function per opcode, Hbb/djb are the call
+  ops) and it receives JN as its sender. A second `fo` can only come from stage-2 bytecode calling that argument. The call
+  sites are bytecode data inside the 2 MB reply, not source text; there is no further call site in the JS.
+- Structural equivalents of the Chrome chain (by position and role, my mapping, not proven): w1 = JN; WG (203093) = Hl (201058..,
+  appears as Hl@203334 in our stacks); run/mT = uT.run / uI; cdb = a call-op handler (Hbb, djb). `my`/`Vz`/`e` (Promise.then
+  resume) = the `.then(function(ke){return Hl(kw,kW,ke)})` continuations the bytecode registers.
+- Stage-2 API sequence in the replay (every call through the VM's generic call helper `I`, logged; out/c189/runs/r7): worker
+  postMessage with `fetch(pat..)` .then .then .catch; worker postMessage `try{fetch(brunhild..)}` .then .catch; createElement
+  iframe, querySelector script[nonce], createElement iframe/div/script, eval("0"), contains/removeChild, history.replaceState
+  (throws SecurityError, as in Chrome); then NOTHING except the 550 ms tick. No `Image`, no `/ci/`, no call with target JN.
+  The strings "pat", "ci", "Image" are not in the frame source at all (they live in the bytecode).
+- Worker replies: environment {platform, languages, hardwareConcurrency 2, deviceMemory 2, userAgent}; pat {status 401, ok 0,
+  body "J"}; brunhild {error: "TypeError: Failed to fetch: <our detail>"}; a 5 s worker timer message. (out/c189/runs/r8)
+- Throws seen by the engine trace (X lines) in the widget: "ArrayBuffer object expected" at workerStart x4 = value_bytes trying
+  ArrayBuffer first then a typed array (4 workers do start: D189 WORKER lines), harmless; String.fromCodePoint(-1) RangeError
+  = a deliberate probe (x3 in the VM, args [native fromCodePoint, String, -1]); replaceState SecurityError. No uncaught error.
+- Reads of undefined by the widget (U lines, runs/r6/diag.txt) at ~6 s in the collector `feb` (inline col 214141):
+  window.clientInformation, window.frameElement (spec: null), window.Notification, PerformanceNavigationTiming.serverTiming,
+  navigator.storage, performance.memory (Chrome-only), RTCPeerConnection, navigator.userAgentData (Chrome-only). The 90 KB
+  second body in Chrome is most likely this collection; whether missing values stop it is NOT shown.
+- Timer tick: eval stub timestamps advance 552.7 ms per 560.3 ms real tick = 7.5 ms drift per tick, 489 ms after 40 s (light
+  build, out/c189/runs/r12). Date.now == performance.now in main and in a frame (clk2/clk3), timers accurate to ~0.5 ms idle
+  (tm1). My first dump of the 1.3 MB source each tick cost 35-40 ms and made the drift 42 ms/tick and fired the widget's
+  `overrunBegin` at ~12.7 s: that was my instrumentation. The earlier "overrun" in #169 may have the same cause (not checked).
+
+EXPERIMENTS (offline, diag-tree copies only, nothing sent anywhere):
+- fetch rejection text made exactly "TypeError: Failed to fetch" (Chrome's), everything else equal (diag3, r9): replay still ends
+  after pat + brunhild; no ci. So the brunhild error text alone is not the gate.
+
+NOT FOUND: the exact condition. It is a branch inside the stage-2 bytecode after the pat and brunhild replies; the replies are
+consumed (the continuation runs a few dozen ops, out/c189/r10_events.pkl) and then the flow ends with no further API call.
+What would find it: trace the uI dispatch with operand values for the compare/jump handlers across the continuation
+(handlers named in out/c189/opmap.pkl; the instrument.py "OP" line is the start) and diff against a Chrome run of the same
+h/b script (the owner's 2026-11-05 Chrome network log is not in reports/). Candidates to test one at a time, none shown:
+the undefined reads above; the worker environment values (deviceMemory 2, hardwareConcurrency 2, a UA without engine tokens);
+a time budget between steps (our VM needs ~5 s from fo reply to pat where Chrome needed 0.5 s).
+No standard-API fix is named because no value was shown to be read wrongly.
+
+## #190: compat cleanup after #189, file: loading, ua=chrome consistency (branch c190 from gate a83bdeb, 2026-11-05)
+
+Steps in the order of the brief. Raw counts are in PROGRESS.md; red-first evidence is there too.
+
+1. navigator.storage (src/js/webapis.js, prelude.js navigator, secure contexts only: `'storage' in navigator` is false on http).
+   estimate() = {usage, quota}. usage is what this browser really holds for the origin: Web Storage bytes (key + value, local + session,
+   js_web.c native.storage op 6, the same sum storage_set weighs). quota is 2 x STORAGE_ORIGIN_QUOTA = 10,485,760: the two caps storage_set
+   enforces (5 MiB per origin and area). Nothing else is quota-bearing (no IndexedDB, no Cache API here) and nothing is persistent
+   (localStorage is memory), so persisted() and persist() resolve false. Not in workers.
+2. Notification (webapis.js): interface exists (EventTarget), Notification.permission "denied", requestPermission() resolves "denied"
+   (callback form too), `new Notification()` and `Notification()` throw TypeError. permissions.query({name:'notifications'}) is now
+   "denied" too (it said "prompt"; the pair disagreeing is a known headless tell). The missing-API console tests used Notification
+   as their example of a missing API; they use BarcodeDetector now. Not in workers.
+3. serverTiming (prelude.js): PerformanceResourceTiming.prototype.serverTiming, PerformanceServerTiming {name, duration, description,
+   toJSON}. There are no resource entries (fetches are timed by the shell), so only the navigation entry has headers: the top
+   document's Server-Timing lines are joined with ", " in browser_load.c document_answer (cut at 1023 bytes), handed over before
+   js_tab_navigate (js_tab_set_server_timing), parsed on first read, frozen, the same array every read. A frame's navigation entry reads
+   [] (the tab keeps only the top document's copy). Metrics without a token name are dropped, dur that is no number is 0.
+4. window.frameElement: NOT reproduced as undefined in any window the engine makes (top, same-origin and cross-origin frame, srcdoc,
+   nested, a scratch iframe under documentElement with sandbox="allow-same-origin" after document.open/write/close, the widget's own
+   `kw.contentWindow.frameElement === kw` check at frame-lines.js:3578). The #189 U-line "Object/Window.frameElement" has class Object and
+   constructor Window: that is Window.prototype (and clientInformation on the same kind of object), where undefined is right: Window is a
+   [Global] interface, its attributes live on the window itself. Tests pin all of it (js_frames: scratch frame, every context).
+   Left alone, worth knowing: our frameElement is a data property (`Object.getOwnPropertyDescriptor(window,'frameElement')` has value/writable,
+   Chrome's has get); and window.frames is the window itself, so window.frames[0] / window[0] are undefined and window.length is not the frame count.
+5. Loading files. Cause of #189's google.com request: url_from_typed had no file case, so "file:///..." and "/path" were words. Now
+   (src/c/url.c) file:///x, file:/x, file://localhost/x, /absolute/path and C:\x or C:/x become file:///... (a typed path is literal text: space,
+   '%', '?' and '#' are percent-encoded; a typed file: URL keeps its own escapes); other hosts (file://server/x) and file:relative stay searches.
+   The skins need no change: the Linux command line posts tab.new with the argument and that reaches url_from_typed (linux_platform.c:793,
+   browser_commands.c run_tab_new). The core reads the file itself (browser_fetch.c send_hop, file_read_all, 32 MiB cap), type by extension
+   (html, css, js, json, svg, images, fonts, wasm; anything else text/plain so it is shown, not downloaded), so no platform fetch and no net
+   thread. Who may: a navigation (its URL came from the URL bar, the command line, or url_resolve) and a page that is itself a file (url_resolve
+   keeps file: links only from a file: base). A web page's own fetch(), XHR or <iframe src> naming file:// is refused in send_hop ("a web page
+   cannot read local files"): those URLs come from page script. Not done: directory listings (a directory load fails with an error page), JS
+   fetch/XHR from a file page to other files, Android (not touched; it passes typed text to the same core call).
+6. ua=chrome audit. Every request the core sends ends in send_hop and takes its User-Agent from user_agent_for (browser_fetch.c:218):
+   - a top navigation, per hop, by that hop's host under the load's config;
+   - a load's sheets and scripts by the PAGE's final URL host;
+   - everything else (frame documents, fetch/XHR/EventSource/media/image requests of the page and its frames, worker scripts and their
+     fetches, module imports, sync XHR, downloads) by tab->user_agent, which is the page host's decision taken when the page was shown
+     (browser_load.c:426). So the HOST THAT DECIDES FOR A FRAME'S REQUESTS IS THE TOP PAGE'S, not the frame's: with
+     "site sahibinden.com ua chrome" the challenges.cloudflare.com frame, its XHRs and its workers all say Chrome; "site challenges.cloudflare.com
+     ua chrome" alone does nothing for a sahibinden page. navigator in page, frame and workers comes from the same decision
+     (page_environment, copied to frames and workers). Test: tests/test_browser.c ua_probe (127.0.0.1 page, localhost frame, XHR, fetch, image,
+     a worker in each, server log of every request's UA): global chrome, page-host chrome, frame-host chrome alone.
+   One leak found and fixed: the Chrome environment kept the skin's navigator.vendor, which the Android skin sets to "" (an honest field), so
+   a "Chrome/153" UA sat over vendor "" (browser.c environment_chrome now sets "Google Inc."; Linux and Windows skins already did).
+   Not leaks: SharedWorker does not exist; WorkerNavigator has no vendor (HTML marks vendor/productSub/vendorSub [Exposed=Window]);
+   navigator.platform stays the real one on every skin (Linux x86_64, Win32, Linux aarch64) which agrees with the UA tokens except that Chrome on
+   Android says "Linux armv81"; no Sec-CH-UA and no userAgentData, as the brief says. The Linux and Windows HTTP layers add no UA of their own
+   (the core's header list always has one). The initial blank page of a tab, made before any decision, has the process environment (Chrome's).
+7. One live load (global ua chrome, Linux build out/browser-dev-linux made from c190 after steps 1-6, 100 s, https://www.sahibinden.com/,
+   logs/190-live-loads.txt, out/c190/live-chrome/out.log; the recording hook of #189 is not in this tree so request headers were not
+   recorded, the order and statuses are from --trace). Order (statuses): GET / 403 -> chl_page orchestrate 200 -> POST sahibinden fo 200
+   -> favicon, api.js 200 -> widget frame page 200 -> POST widget fo (challenges.cloudflare.com) 200 -> GET ci 200 -> GET brunhild (connect error)
+   -> GET pat 401 -> POST sahibinden fo 200 -> GET / 302 -> GET /cs/checkLoading 403 -> a second challenge cycle: orchestrate, api.js, sahibinden fo,
+   widget frame page, widget fo, brunhild (connect error), pat 401, cut by the 100 s limit. Against NOTES "#189" (honest UA: widget fo, pat 401,
+   brunhild fails, no ci, no second fo, "crashed" at 60 s): `ci` DOES appear now, before brunhild and pat; a SECOND fo from the widget origin in the
+   same cycle does NOT (the second POST fo is sahibinden's own, after ci); the page then navigates, gets 403 again and starts over. "Turnstile Widget
+   seem to have crashed" still printed. CAUTION: this build also has steps 1-3 and the vendor fix, so the change cannot be credited to the UA alone;
+   with one live load allowed the two are not separable. Facts only: no clearance was obtained.

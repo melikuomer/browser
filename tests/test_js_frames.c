@@ -529,6 +529,52 @@ static void test_frame_element_and_visibility(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #190: Turnstile's widget makes a scratch iframe (sandbox="allow-same-origin") under
+// documentElement and requires contentWindow.frameElement === that iframe, in the widget's
+// own cross-origin frame as well as at top level; #189 saw frameElement read as undefined.
+static void test_scratch_frame_element(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>parent</p>", "https://site.example/page");
+    const char *probe = "var s = document.createElement('iframe'); s.setAttribute('sandbox', 'allow-same-origin');"
+                        "document.documentElement.appendChild(s); var w = s.contentWindow, d = s.contentDocument;"
+                        "[w !== null, d !== null, d.defaultView === w, w.frameElement === s, w.document === d,"
+                        " Reflect.getOwnPropertyDescriptor(s, 'contentWindow') === undefined, typeof w.frameElement].join()";
+    EXPECT(tab, probe, "true,true,true,true,true,true,object", "top_scratch_frame_element");
+    EXPECT(tab, "var cross = document.createElement('iframe'); cross.id = 'cross'; document.body.appendChild(cross);"
+                " cross.src = 'https://widget.example/w.html'; 'ok'", "ok", "scratch_cross_frame_inserted");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    char script[1024];
+    snprintf(script, sizeof script, "window.seen = (function () { %s; return [w !== null, d !== null, d.defaultView === w, w.frameElement === s,"
+             " w.document === d, typeof w.frameElement].join(); })()", probe);
+    load_frame(tab, frame, "<p>widget</p>", url, script);
+    EXPECT(tab, "cross.contentWindow.seen", "true,true,true,true,true,object", "cross_origin_frame_scratch_frame_element");
+    js_tab_destroy(tab);
+}
+
+// #190: every window the engine makes has frameElement as an own property, whichever way the
+// frame came to be; only Window.prototype lacks it, as in Chrome (Window is a [Global]
+// interface, so its attributes live on the instance). The widget's property sweep read
+// "Object/Window.frameElement" as undefined in #189: that was this prototype read, not a window.
+static void test_frame_element_in_every_context(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>parent</p>", "https://site.example/page");
+    EXPECT(tab, "var out = [];"
+                "var f1 = document.createElement('iframe'); f1.srcdoc = '<p>x</p>'; document.body.appendChild(f1);"
+                "out.push('srcdoc:' + (f1.contentWindow.frameElement === f1));"
+                "var f2 = document.createElement('iframe'); document.body.appendChild(f2);"
+                "var inner = f2.contentDocument.createElement('iframe'); f2.contentDocument.body.appendChild(inner);"
+                "out.push('nested:' + (inner.contentWindow.frameElement === inner));"
+                "var f3 = document.createElement('iframe'); f3.setAttribute('sandbox', 'allow-same-origin');"
+                "document.documentElement.appendChild(f3); f3.contentDocument.open(); f3.contentDocument.write('<p>y</p>'); f3.contentDocument.close();"
+                "out.push('afterwrite:' + (f3.contentWindow.frameElement === f3));"
+                "out.push('own:' + Object.prototype.hasOwnProperty.call(window, 'frameElement') + ':' + Object.prototype.hasOwnProperty.call(f3.contentWindow, 'frameElement'));"
+                "out.push('proto:' + typeof Window.prototype.frameElement + ':' + ('frameElement' in Window.prototype));"
+                "out.join(' ')",
+           "srcdoc:true nested:true afterwrite:true own:true:true proto:undefined:false", "frame_element_in_every_context");
+    js_tab_destroy(tab);
+}
+
 // BroadcastChannel (#185): same-origin channels of one name in one tab, across its frames.
 // Cross-tab delivery would need the core to relay between tab runtimes and is not done.
 static void test_broadcast_channel(JsProcess *process)
@@ -596,6 +642,8 @@ int main(int argc, char **argv)
     test_history_methods_follow_this(process);
     test_frame_console_settled_unread(process);
     test_frame_element_and_visibility(process);
+    test_scratch_frame_element(process);
+    test_frame_element_in_every_context(process);
     test_broadcast_channel(process);
     js_process_destroy(process);
     return check_summary("js_frames");

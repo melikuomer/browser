@@ -154,6 +154,15 @@ int url_is_http(const char *url, size_t length)
     return 1;
 }
 
+int url_is_file(const char *url, size_t length)
+{
+    UrlParts parts;
+    if (url_split(url, length, &parts) != 0 || !equal_ignoring_case(url, parts.scheme_length, "file", 4) || !parts.has_authority)
+        return 0;
+    int local = parts.authority_length == 0 || (parts.authority_length == 9 && equal_ignoring_case(url + parts.authority_start, 9, "localhost", 9));
+    return local && parts.path_length > 0 && url[parts.path_start] == '/';
+}
+
 // ---- resolution (RFC 3986 5.2) -----------------------------------------------------------
 
 // RFC 3986 5.2.4 over path (which starts with '/' or is empty), written to output; returns
@@ -312,7 +321,9 @@ char *url_resolve(Arena *arena, const char *base, const char *href, size_t href_
         length += rest_length;
     }
     output[length] = 0;
-    if (!url_is_http(output, length))
+    // A page that is itself a local file may link to local files (its sheets, images, other pages);
+    // no other page may, or any site could name /etc/passwd.
+    if (!url_is_http(output, length) && !(url_is_file(base, base_length) && url_is_file(output, length)))
         return NULL;
     lower_host(output, length);
     return output;
@@ -592,6 +603,64 @@ char *url_from_typed(Arena *arena, const char *typed, size_t length, int engine,
             memcpy(data_url, "data:", 5);
         return data_url;
     }
+    // A local file: "file:///x", "file:/x", "file://localhost/x", an absolute path ("/x") or a drive path
+    // ("C:\\x", "C:/x"). An absolute path never was a search: #189 sent a path given on the command line
+    // to google.com. Other hosts ("file://server/x") and the relative "file:x" are not files here.
+    int drive_path = length >= 3 && ((typed[0] | 32) >= 'a' && (typed[0] | 32) <= 'z') && typed[1] == ':' && (typed[2] == '\\' || typed[2] == '/');
+    int posix_path = length >= 1 && typed[0] == '/' && !(length >= 2 && typed[1] == '/');
+    const char *file_path = NULL;
+    size_t file_path_length = 0;
+    int percent_is_literal = 0;
+    if (length >= 5 && equal_ignoring_case(typed, 5, "file:", 5)) {
+        file_path = typed + 5;
+        file_path_length = length - 5;
+        if (file_path_length >= 2 && file_path[0] == '/' && file_path[1] == '/') {
+            file_path += 2;
+            file_path_length -= 2;
+            size_t host_length = 0;
+            while (host_length < file_path_length && file_path[host_length] != '/')
+                host_length++;
+            if (host_length == 0 || (host_length == 9 && equal_ignoring_case(file_path, 9, "localhost", 9))) {
+                file_path += host_length;
+                file_path_length -= host_length;
+            } else {
+                file_path = NULL;
+            }
+        }
+        if (file_path && (file_path_length == 0 || file_path[0] != '/'))
+            file_path = NULL;
+    } else if (posix_path || drive_path) {
+        file_path = typed;
+        file_path_length = length;
+        percent_is_literal = 1;
+    }
+    if (file_path) {
+        char *output = arena_push(arena, 7 + 1 + file_path_length * 3 + 1);
+        if (!output)
+            return NULL;
+        size_t written = 0;
+        memcpy(output, "file://", 7);
+        written = 7;
+        if (drive_path && file_path == typed)
+            output[written++] = '/';
+        for (size_t index = 0; index < file_path_length; index++) {
+            unsigned char byte = (unsigned char)file_path[index];
+            // What a URL cannot carry raw. A typed path is literal text, so its '%', '?' and '#' are
+            // file name characters; a typed file: URL already is URL syntax and keeps them.
+            int encode = byte <= 0x20 || byte == 0x7F || (percent_is_literal && (byte == '%' || byte == '?' || byte == '#'));
+            if (drive_path && file_path == typed && byte == '\\')
+                byte = '/';
+            if (encode) {
+                output[written++] = '%';
+                output[written++] = hex_digits[byte >> 4];
+                output[written++] = hex_digits[byte & 15];
+            } else {
+                output[written++] = (char)byte;
+            }
+        }
+        output[written] = 0;
+        return output;
+    }
     if (url_looks_like_address(typed, length)) {
         char *url = url_normalize_typed(arena, typed, length);
         if (url)
@@ -639,6 +708,42 @@ static int hex_value(int character)
     if (character >= 'a' && character <= 'f')
         return character - 'a' + 10;
     return -1;
+}
+
+char *url_file_path(Arena *arena, const char *url, size_t length)
+{
+    if (!url_is_file(url, length))
+        return NULL;
+    UrlParts parts;
+    url_split(url, length, &parts);
+    const char *path = url + parts.path_start;
+    char *output = arena_push(arena, parts.path_length + 1);
+    if (!output)
+        return NULL;
+    size_t written = 0;
+    for (size_t index = 0; index < parts.path_length; index++) {
+        int high = -1;
+        int low = -1;
+        if (path[index] == '%' && index + 2 < parts.path_length) {
+            high = hex_value((unsigned char)path[index + 1]);
+            low = hex_value((unsigned char)path[index + 2]);
+        }
+        if (high >= 0 && low >= 0) {
+            output[written++] = (char)(high * 16 + low);
+            index += 2;
+        } else {
+            output[written++] = path[index];
+        }
+    }
+    output[written] = 0;
+    // A NUL would end the path early: a different file than the one the URL names.
+    if (strlen(output) != written)
+        return NULL;
+    // "/C:/x" is how a drive path sits in a URL; the filesystem wants "C:/x".
+    int drive = written >= 3 && ((output[1] | 32) >= 'a' && (output[1] | 32) <= 'z') && output[2] == ':' && (written == 3 || output[3] == '/');
+    if (drive)
+        memmove(output, output + 1, written);
+    return output;
 }
 
 static int base64_value(int character)

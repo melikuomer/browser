@@ -1471,7 +1471,9 @@ Browser *browser_create(const BrowserConfig *config)
         js_process_set_environment(browser->js, config->environment_json, config->environment_length);
     const char *environment = config->environment_json ? config->environment_json : js_default_environment;
     size_t environment_length = config->environment_json ? config->environment_length : strlen(js_default_environment);
-    browser->environment_chrome = environment_for(browser->arena, environment, environment_length, browser->user_agent, NULL);
+    // Chrome's UA goes with Chrome's vendor: the Android skin reports its own vendor as "" (it is
+    // honest there), and a "Chrome/153" UA over navigator.vendor "" is how a script tells the two apart.
+    browser->environment_chrome = environment_for(browser->arena, environment, environment_length, browser->user_agent, "Google Inc.");
     browser->environment_honest = environment_for(browser->arena, environment, environment_length, browser->honest_user_agent, "");
     config_load(browser);
     if (config->restore_session && browser->files_directory)

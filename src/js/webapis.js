@@ -40,9 +40,9 @@
 
     // ---- Permissions ---------------------------------------------------------------------
     // Nothing was ever granted and no prompt can be shown, so a permission that exists is
-    // "prompt". The two clipboard ones answer what navigator.clipboard here really does.
+    // "prompt" (notifications: "denied", what Notification.permission says; pages compare the two). The two clipboard ones answer what navigator.clipboard here really does.
     var permissionStates = {
-        'geolocation': 'prompt', 'notifications': 'prompt', 'camera': 'prompt', 'microphone': 'prompt', 'push': 'prompt',
+        'geolocation': 'prompt', 'notifications': 'denied', 'camera': 'prompt', 'microphone': 'prompt', 'push': 'prompt',
         'persistent-storage': 'prompt', 'clipboard-read': 'denied', 'clipboard-write': 'granted'
     };
     var Permissions = makeInterface('Permissions');
@@ -85,6 +85,58 @@
     });
     handlerAttribute(MediaDevices, 'ondevicechange');
     var mediaDevices = Object.create(MediaDevices.prototype);
+
+    // ---- StorageManager ------------------------------------------------------------------
+    // [SecureContext] (the prelude only hands it out on secure pages). The only per-origin data
+    // this browser keeps under a limit is Web Storage, and it is in memory: usage is its bytes
+    // for this origin (key + value, local and session, the sum storage_set in js_web.c weighs),
+    // quota the two caps it enforces (STORAGE_ORIGIN_QUOTA, 5 MiB, per area). Nothing survives a
+    // restart and nothing is exempt from eviction, so persisted() and persist() say no.
+    var STORAGE_USAGE = 6;
+    var STORAGE_ORIGIN_QUOTA = 5 << 20;
+    var StorageManager = makeInterface('StorageManager');
+    function requireStorageManager(object, name) {
+        if (object !== storage)
+            throw new TypeError("Failed to execute '" + name + "' on 'StorageManager': Illegal invocation");
+    }
+    method(StorageManager, 'estimate', function estimate() {
+        try {
+            requireStorageManager(this, 'estimate');
+        } catch (error) {
+            return Promise.reject(error);
+        }
+        var origin = global.location.origin;
+        var usage = native.storage(0, STORAGE_USAGE, origin, '', '') + native.storage(1, STORAGE_USAGE, origin, '', '');
+        return Promise.resolve({ usage: usage, quota: 2 * STORAGE_ORIGIN_QUOTA });
+    });
+    ['persisted', 'persist'].forEach(function (name) {
+        method(StorageManager, name, function () {
+            try {
+                requireStorageManager(this, name);
+            } catch (error) {
+                return Promise.reject(error);
+            }
+            return Promise.resolve(false);
+        });
+    });
+    var storage = Object.create(StorageManager.prototype);
+
+    // ---- Notification --------------------------------------------------------------------
+    // The interface exists and nothing can be shown, which is what a browser says that has the
+    // API but no way to ask: permission is "denied", a request resolves "denied" (also through the
+    // legacy callback), construction throws a TypeError (Chrome on Android, which has no
+    // Notification constructor for pages, does the same). Not in workers.
+    var Notification = makeInterface('Notification', eventTargetPrototype());
+    Object.defineProperty(Notification, 'permission', { get: function () { return 'denied'; }, configurable: true, enumerable: true });
+    Object.defineProperty(Notification, 'requestPermission', {
+        value: function requestPermission(callback) {
+            var answer = Promise.resolve('denied');
+            if (typeof callback === 'function')
+                answer.then(function (permission) { callback(permission); });
+            return answer;
+        },
+        writable: true, configurable: true, enumerable: true
+    });
 
     // ---- WebGL ---------------------------------------------------------------------------
     // The interface objects exist, as in a browser with no GPU; getContext('webgl') answers
@@ -224,7 +276,8 @@
         TrustedHTML: wrapperTypes.TrustedHTML, TrustedScript: wrapperTypes.TrustedScript, TrustedScriptURL: wrapperTypes.TrustedScriptURL,
         TrustedTypePolicy: TrustedTypePolicy, TrustedTypePolicyFactory: TrustedTypePolicyFactory, trustedTypes: trustedTypes,
         Permissions: Permissions, PermissionStatus: PermissionStatus, permissions: permissions,
-        MediaDevices: MediaDevices, mediaDevices: mediaDevices,
+        MediaDevices: MediaDevices, mediaDevices: mediaDevices, StorageManager: StorageManager, storage: storage,
+        Notification: Notification,
         WebGLRenderingContext: WebGLRenderingContext, WebGL2RenderingContext: WebGL2RenderingContext
     };
 })

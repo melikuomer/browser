@@ -68,6 +68,15 @@ char *url_request_form(Arena *arena, const char *url, size_t length);
 // "about:..." in any case: the core's own pages (browser_about.c), never fetched.
 int url_is_about(const char *url, size_t length);
 
+// "file:///absolute/path" (empty or "localhost" authority, path from the root): a local file, which the
+// core reads itself (browser_fetch.c send_hop). The only way into one is the URL bar and the command
+// line (url_from_typed) or a link on a page that is already a file: url_resolve never makes a file: URL
+// from an http(s) base, so a web page cannot name a local file.
+int url_is_file(const char *url, size_t length);
+// The filesystem path of a file: URL, percent-decoded, query and fragment cut; a "/C:/x" path is "C:/x".
+// NULL when it is no file: URL, names another host, or decodes to a NUL.
+char *url_file_path(Arena *arena, const char *url, size_t length);
+
 // The URL bar: an address when the text looks like one (an about: page is one), else a search
 // with engine (custom: template with %s). NULL for empty text.
 char *url_from_typed(Arena *arena, const char *typed, size_t length, int engine, const char *search_template);

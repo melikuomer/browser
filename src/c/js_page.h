@@ -462,6 +462,11 @@ struct JsTab {
     // The next page's request times (wall clock ms: fetch start, first response byte, last
     // byte), set by the shell before js_tab_navigate; 0 when unknown (performance.timing).
     int64_t navigation_timing[3];
+    // The next top page's Server-Timing header value (several headers joined with ", "), cut at
+    // the buffer's size: servers send a handful of short metrics, and a cut-off tail only loses
+    // the last of them. Read by the top page only; a frame has no copy of its own.
+    char navigation_server_timing[1024];
+    uint32_t navigation_server_timing_length;
     int history_length;
     const FontMetrics *frame_metrics;
     Arena *frame_arena;
