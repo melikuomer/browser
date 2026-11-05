@@ -2790,6 +2790,168 @@ static void test_dom_exception(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #185: standard APIs a real browser on a machine without the hardware still has, and that
+// challenge widgets read. Each answers what such a browser answers: nothing granted, no
+// devices, no GPU context. Nothing here invents a device or a reading.
+static void test_permissions(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "['geolocation', 'notifications', 'camera', 'microphone', 'push', 'persistent-storage'].forEach(function (name) {"
+                " navigator.permissions.query({ name: name }).then(function (status) {"
+                "  seen.push(name + ':' + status.state + ':' + (status instanceof PermissionStatus) + ':' + status.name); }); });"
+                "navigator.permissions.query({ name: 'no-such-permission' }).catch(function (e) { seen.push('unknown:' + e.name); });"
+                "navigator.permissions.query().catch(function (e) { seen.push('none:' + e.name); });"
+                "[typeof Permissions, typeof PermissionStatus, navigator.permissions instanceof Permissions, navigator.permissions === navigator.permissions,"
+                " Object.prototype.toString.call(navigator.permissions)].join()",
+           "function,function,true,true,[object Permissions]", "permissions_interfaces");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.sort().join(' ')",
+           "camera:prompt:true:camera geolocation:prompt:true:geolocation microphone:prompt:true:microphone none:TypeError "
+           "notifications:prompt:true:notifications persistent-storage:prompt:true:persistent-storage push:prompt:true:push unknown:TypeError",
+           "permissions_query_prompt_and_unknown_rejects");
+    EXPECT(tab, "var status; navigator.permissions.query({ name: 'camera' }).then(function (s) { status = s; });"
+                "typeof PermissionStatus", "function", "permissions_status_setup");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "var fired = 0; status.onchange = function () { fired++; }; status.addEventListener('change', function () { fired++; });"
+                "[status instanceof EventTarget, status.onchange !== null, fired, (function () { try { new PermissionStatus(); } catch (e) { return e.name; } })(),"
+                " (function () { try { new Permissions(); } catch (e) { return e.name; } })()].join()",
+           "true,true,0,TypeError,TypeError", "permissions_status_is_event_target_and_illegal_constructor");
+    js_tab_destroy(tab);
+}
+
+static void test_media_devices(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "navigator.mediaDevices.enumerateDevices().then(function (list) { seen.push('devices:' + Array.isArray(list) + ':' + list.length); });"
+                "navigator.mediaDevices.getUserMedia({ video: true }).then(function () { seen.push('granted'); }, function (e) {"
+                " seen.push('gum:' + e.name + ':' + (e instanceof DOMException) + ':' + e.code); });"
+                "navigator.mediaDevices.getUserMedia({}).catch(function (e) { seen.push('empty:' + e.name); });"
+                "[typeof MediaDevices, navigator.mediaDevices instanceof MediaDevices, navigator.mediaDevices instanceof EventTarget,"
+                " navigator.mediaDevices === navigator.mediaDevices, Object.prototype.toString.call(navigator.mediaDevices),"
+                " typeof navigator.mediaDevices.getSupportedConstraints(), 'getDisplayMedia' in navigator.mediaDevices].join()",
+           "function,true,true,true,[object MediaDevices],object,false", "media_devices_interface");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')", "devices:true:0 gum:NotFoundError:true:8 empty:TypeError", "media_devices_empty_and_not_found");
+    EXPECT(tab, "var heard = 0; navigator.mediaDevices.addEventListener('devicechange', function () { heard++; });"
+                "navigator.mediaDevices.ondevicechange = function () {}; [heard, (function () { try { new MediaDevices(); } catch (e) { return e.name; } })()].join()",
+           "0,TypeError", "media_devices_event_target");
+    js_tab_destroy(tab);
+    // [SecureContext]: an http page has neither the attribute nor the interface's methods.
+    tab = open(process, "<p>x</p>", "http://example.com/");
+    EXPECT(tab, "[navigator.mediaDevices, 'mediaDevices' in navigator, typeof navigator.getGamepads].join()", ",false,undefined",
+           "media_devices_and_gamepads_need_secure_context");
+    EXPECT(tab, "typeof navigator.permissions", "object", "permissions_available_on_insecure_pages");
+    js_tab_destroy(tab);
+}
+
+static void test_webgl_interfaces(JsProcess *process)
+{
+    JsTab *tab = open(process, "<canvas id=c></canvas>", "https://example.com/");
+    EXPECT(tab, "var c = document.getElementById('c');"
+                "[typeof WebGLRenderingContext, typeof WebGL2RenderingContext,"
+                " ['webgl', 'experimental-webgl', 'webgl2', 'no-such-context', 'bitmaprenderer', ''].map(function (kind) { return c.getContext(kind); }).join('|'),"
+                " [WebGLRenderingContext, WebGL2RenderingContext].map(function (type) { try { new type(); return 'no throw'; } catch (e) { return e.name + ':' + e.message; } }).join(),"
+                " Object.prototype.toString.call(WebGLRenderingContext.prototype), c.getContext('2d') instanceof CanvasRenderingContext2D].join()",
+           "function,function,|||||,TypeError:Illegal constructor,TypeError:Illegal constructor,[object WebGLRenderingContext],true", "webgl_interfaces_and_null_contexts");
+    EXPECT(tab, "var again = document.createElement('canvas'); again.getContext('webgl2') === null && again.getContext('2d') !== null", "true",
+           "webgl_null_does_not_block_2d");
+    js_tab_destroy(tab);
+}
+
+static void test_canvas_gradient(JsProcess *process)
+{
+    JsTab *tab = open(process, "<canvas id=c></canvas>", "https://example.com/");
+    EXPECT(tab, "var x = document.getElementById('c').getContext('2d');"
+                "var linear = x.createLinearGradient(0, 0, 10, 0); var radial = x.createRadialGradient(0, 0, 1, 5, 5, 9);"
+                "[typeof CanvasGradient, linear instanceof CanvasGradient, radial instanceof CanvasGradient, typeof linear.addColorStop,"
+                " linear.addColorStop(0, 'red'), linear.addColorStop(1, 'blue'),"
+                " (function () { try { linear.addColorStop(2, 'red'); } catch (e) { return e.name; } })(),"
+                " (function () { try { new CanvasGradient(); } catch (e) { return e.name; } })(),"
+                " Object.prototype.toString.call(linear), typeof CanvasPattern, x.createPattern(document.getElementById('c'), 'repeat') instanceof CanvasPattern].join()",
+           "function,true,true,function,,,IndexSizeError,TypeError,[object CanvasGradient],function,true", "canvas_gradient_interface");
+    EXPECT(tab, "x.fillStyle = linear; x.fillRect(0, 0, 4, 4); x.fillStyle === linear", "true", "canvas_gradient_as_fill_style");
+    js_tab_destroy(tab);
+}
+
+static void test_gamepads(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var pads = navigator.getGamepads(); [Array.isArray(pads), pads.length, 'getBattery' in navigator, typeof navigator.getBattery].join()",
+           "true,0,false,undefined", "gamepads_empty_and_battery_stays_absent");
+    js_tab_destroy(tab);
+}
+
+// Trusted Types (W3C spec): the factory, policies, the three wrapper types, and sinks that take
+// the wrapper where a string goes. Enforcement of require-trusted-types-for is not done.
+static void test_trusted_types(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d></div><iframe id=f></iframe>", "https://example.com/");
+    EXPECT(tab, "[typeof trustedTypes, typeof TrustedTypePolicyFactory, typeof TrustedTypePolicy, typeof TrustedHTML, typeof TrustedScript, typeof TrustedScriptURL,"
+                " trustedTypes instanceof TrustedTypePolicyFactory, trustedTypes === window.trustedTypes, Object.prototype.toString.call(trustedTypes),"
+                " trustedTypes.defaultPolicy, (function () { try { new TrustedHTML(); } catch (e) { return e.name; } })(),"
+                " (function () { try { new TrustedTypePolicy(); } catch (e) { return e.name; } })()].join()",
+           "object,function,function,function,function,function,true,true,[object TrustedTypePolicyFactory],,TypeError,TypeError", "trusted_types_interfaces");
+    EXPECT(tab, "var log = [];"
+                "var policy = trustedTypes.createPolicy('app', {"
+                " createHTML: function (input, a, b) { log.push('html:' + input + ':' + a + ':' + b); return input.toUpperCase(); },"
+                " createScript: function (input) { return 'script(' + input + ')'; },"
+                " createScriptURL: function (input) { return 'https://example.com/' + input; } });"
+                "var html = policy.createHTML('<b>x</b>', 1, 2); var script = policy.createScript('s'); var url = policy.createScriptURL('a.js');"
+                "[policy instanceof TrustedTypePolicy, policy.name, html instanceof TrustedHTML, script instanceof TrustedScript, url instanceof TrustedScriptURL,"
+                " String(html), String(script), String(url), html.toString(), JSON.stringify(html), '' + url, log.join(),"
+                " Object.prototype.toString.call(html), Object.prototype.toString.call(script), Object.prototype.toString.call(url)].join('|')",
+           "true|app|true|true|true|<B>X</B>|script(s)|https://example.com/a.js|<B>X</B>|\"<B>X</B>\"|https://example.com/a.js|html:<b>x</b>:1:2|"
+           "[object TrustedHTML]|[object TrustedScript]|[object TrustedScriptURL]", "trusted_types_policy_wraps_callback_results");
+    EXPECT(tab, "[trustedTypes.isHTML(html), trustedTypes.isHTML(script), trustedTypes.isHTML('<b>'), trustedTypes.isScript(script), trustedTypes.isScript(url),"
+                " trustedTypes.isScriptURL(url), trustedTypes.isScriptURL('x'), trustedTypes.isHTML({ toString: function () { return 'x'; } }),"
+                " String(trustedTypes.emptyHTML), String(trustedTypes.emptyScript), trustedTypes.emptyHTML instanceof TrustedHTML,"
+                " trustedTypes.emptyScript instanceof TrustedScript, trustedTypes.emptyHTML === trustedTypes.emptyHTML].join()",
+           "true,false,false,true,false,true,false,false,,,true,true,true", "trusted_types_is_and_empty");
+    EXPECT(tab, "var bare = trustedTypes.createPolicy('bare', {});"
+                "[bare.name, ['createHTML', 'createScript', 'createScriptURL'].map(function (name) {"
+                "  try { bare[name]('x'); return 'no throw'; } catch (e) { return e.name; } }).join(),"
+                " (function () { try { trustedTypes.createPolicy(); } catch (e) { return e.name; } })(),"
+                " trustedTypes.createPolicy('bare', {}) instanceof TrustedTypePolicy, trustedTypes.createPolicy('noRules').name].join('|')",
+           "bare|TypeError,TypeError,TypeError|TypeError|true|noRules", "trusted_types_missing_callbacks_throw");
+    EXPECT(tab, "var thrower = trustedTypes.createPolicy('thrower', { createHTML: function () { throw new RangeError('mine'); } });"
+                "[(function () { try { thrower.createHTML('x'); } catch (e) { return e.name + ':' + e.message; } })(),"
+                " trustedTypes.defaultPolicy,"
+                " trustedTypes.createPolicy('default', { createHTML: function (s) { return 'd' + s; } }) === trustedTypes.defaultPolicy,"
+                " trustedTypes.defaultPolicy.name, trustedTypes.defaultPolicy.createHTML('x').toString(),"
+                " (function () { try { trustedTypes.createPolicy('default', {}); } catch (e) { return e.name; } })()].join('|')",
+           "RangeError:mine||true|default|dx|TypeError", "trusted_types_default_policy_and_callback_errors");
+    EXPECT(tab, "[trustedTypes.getPropertyType('div', 'innerHTML'), trustedTypes.getPropertyType('script', 'src'), trustedTypes.getPropertyType('script', 'text'),"
+                " trustedTypes.getPropertyType('iframe', 'srcdoc'), trustedTypes.getPropertyType('div', 'title'),"
+                " trustedTypes.getAttributeType('script', 'src'), trustedTypes.getAttributeType('div', 'onclick'), trustedTypes.getAttributeType('img', 'src'),"
+                " trustedTypes.getAttributeType('iframe', 'srcdoc')].join()",
+           "TrustedHTML,TrustedScriptURL,TrustedScript,TrustedHTML,,TrustedScriptURL,TrustedScript,,TrustedHTML", "trusted_types_sink_types");
+    EXPECT(tab, "var d = document.getElementById('d'); d.innerHTML = html; var a = d.innerHTML; d.insertAdjacentHTML('beforeend', html);"
+                "var b = d.innerHTML; var s = document.createElement('script'); s.src = url; s.text = script; var f = document.getElementById('f'); f.setAttribute('srcdoc', html);"
+                "d.setAttribute('title', url);"
+                "[a, b, s.getAttribute('src'), s.text, f.getAttribute('srcdoc'), d.getAttribute('title')].join('|')",
+           "<b>X</b>|<b>X</b><b>X</b>|https://example.com/a.js|script(s)|<B>X</B>|https://example.com/a.js", "trusted_types_sinks_stringify");
+    // eval takes a TrustedScript for its text (Cloudflare's widget evals policy.createScript(source) and
+    // needs the function that source declares). Plain objects and strings keep their old answers.
+    EXPECT(tab, "var made = trustedTypes.createPolicy('evaluator', { createScript: function (source) { return source; } });"
+                "var declared = (0, eval)(made.createScript('function trustedDeclared() { return 7; } trustedDeclared() + 1'));"
+                "(function () { var local = 5; return eval(made.createScript('local * 2')); })() + ',' + declared + ',' + typeof trustedDeclared",
+           "10,8,function", "trusted_types_eval_takes_a_trusted_script");
+    EXPECT(tab, "var plain = { toString: function () { return '1 + 1'; } };"
+                "[eval(plain) === plain, eval('2 + 3'), eval(trustedTypes.emptyScript), eval(trustedTypes.emptyHTML) === trustedTypes.emptyHTML,"
+                " (0, eval)(made.createScript('')) === undefined,"
+                " (function () { try { eval(made.createScript('throw new RangeError(1)')); } catch (e) { return e.name; } })()].join()",
+           "true,5,,true,true,RangeError", "trusted_types_eval_leaves_other_objects_alone");
+    // The widget's other two uses: a Worker made from a TrustedScriptURL of a blob, and Function(trustedScript).
+    EXPECT(tab, "var blobUrl = URL.createObjectURL(new Blob(['postMessage(1)'], { type: 'text/javascript' }));"
+                "var plainPolicy = trustedTypes.createPolicy('plain', { createScriptURL: function (s) { return s; }, createScript: function (s) { return s; } });"
+                "var worker = new Worker(plainPolicy.createScriptURL(blobUrl));"
+                "[worker instanceof Worker, new Function(plainPolicy.createScript('return 41 + 1'))()].join()",
+           "true,42", "trusted_types_worker_and_function_take_wrappers");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -2872,6 +3034,12 @@ int main(int argc, char **argv)
     test_toggle_attribute(process);
     test_custom_element_form_fields(process);
     test_copy_commands(process);
+    test_permissions(process);
+    test_media_devices(process);
+    test_webgl_interfaces(process);
+    test_canvas_gradient(process);
+    test_gamepads(process);
+    test_trusted_types(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

@@ -101,11 +101,35 @@
     };
     prototype.isPointInPath = function () { return false; };
     prototype.isPointInStroke = function () { return false; };
-    var gradient = function () { return { addColorStop: nothing }; };
+    // CanvasGradient and CanvasPattern are real interfaces (pages test `instanceof` and probe
+    // their methods), but nothing is rasterized in this canvas, so the stops and the pattern
+    // image are not kept: a fill with either paints nothing, which is also what the first-stop
+    // fallback a software painter would use would show on a canvas that is never drawn.
+    function CanvasGradient() {
+        throw new TypeError('Illegal constructor');
+    }
+    function CanvasPattern() {
+        throw new TypeError('Illegal constructor');
+    }
+    [[CanvasGradient, 'CanvasGradient'], [CanvasPattern, 'CanvasPattern']].forEach(function (pair) {
+        Object.defineProperty(pair[0].prototype, Symbol.toStringTag, { value: pair[1], configurable: true });
+        native.platformPrototype(pair[0].prototype);
+    });
+    CanvasGradient.prototype.addColorStop = function addColorStop(offset, color) {
+        if (arguments.length < 2)
+            throw new TypeError("Failed to execute 'addColorStop' on 'CanvasGradient': 2 arguments required, but only " + arguments.length + ' present.');
+        var position = Number(offset);
+        if (!isFinite(position))
+            throw new TypeError("Failed to execute 'addColorStop' on 'CanvasGradient': The provided double value is non-finite.");
+        if (position < 0 || position > 1)
+            throw new DOMException("Failed to execute 'addColorStop' on 'CanvasGradient': The provided value (" + position + ") is outside the range (0.0, 1.0).", 'IndexSizeError');
+    };
+    CanvasPattern.prototype.setTransform = nothing;
+    var gradient = function () { return Object.create(CanvasGradient.prototype); };
     prototype.createLinearGradient = gradient;
     prototype.createRadialGradient = gradient;
     prototype.createConicGradient = gradient;
-    prototype.createPattern = function () { return { setTransform: nothing }; };
+    prototype.createPattern = function () { return Object.create(CanvasPattern.prototype); };
     var imageData = function (width, height) {
         width = Math.max(0, Math.floor(Math.abs(Number(width)) || 0));
         height = Math.max(0, Math.floor(Math.abs(Number(height)) || 0));
@@ -178,5 +202,5 @@
         }
         return context;
     }
-    return { CanvasRenderingContext2D: CanvasRenderingContext2D, contextFor: contextFor };
+    return { CanvasRenderingContext2D: CanvasRenderingContext2D, CanvasGradient: CanvasGradient, CanvasPattern: CanvasPattern, contextFor: contextFor };
 })

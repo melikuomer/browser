@@ -1191,6 +1191,9 @@ JS_EXTERN void JS_SetHostPromiseRejectionTracker(JSRuntime *rt, JSHostPromiseRej
 /* return != 0 if the JS code needs to be interrupted */
 typedef int JSInterruptHandler(JSContext *ctx, void *opaque);
 JS_EXTERN void JS_SetInterruptHandler(JSRuntime *rt, JSInterruptHandler *cb, void *opaque);
+/* browser patch (#185): eval(object) asks this first; a string answer is evaluated in the object's place, anything else leaves eval returning the object. */
+typedef JSValue JSEvalObjectHook(JSContext *ctx, JSValueConst object);
+JS_EXTERN void JS_SetEvalObjectHook(JSRuntime *rt, JSEvalObjectHook *hook);
 /* if can_block is true, Atomics.wait() can be used */
 JS_EXTERN void JS_SetCanBlock(JSRuntime *rt, bool can_block);
 /* set the [IsHTMLDDA] internal slot */

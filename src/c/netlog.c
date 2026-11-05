@@ -209,14 +209,17 @@ void net_sent(Browser *browser, FetchSlot *slot, const char *method, const char 
     record->request_headers_length = record->request_headers ? strlen(record->request_headers) : 0;
 }
 
-void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length)
+// network_ms is when the platform's network side posted the event (0: the core made this
+// event up itself, so now is right). A core stuck in a long script handles the event late; the
+// time the reply took is not the time it waited in the queue (#183 Q2, #185).
+void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length, int64_t network_ms)
 {
     NetLog *log = NULL;
     NetRecord *record = record_of(browser, slot, &log);
     if (!record)
         return;
     record->status = status;
-    record->head_ms = browser_now(browser);
+    record->head_ms = network_ms && network_ms >= record->queued_ms ? network_ms : browser_now(browser);
     replace_text(log, record, &record->response_headers, headers, headers_length, NET_HEADER_BYTES);
     record->response_headers_length = record->response_headers ? strlen(record->response_headers) : 0;
     size_t length = 0;
@@ -285,14 +288,16 @@ void net_body(Browser *browser, FetchSlot *slot, const uint8_t *bytes, size_t le
     log->body_bytes += take;
 }
 
-void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error)
+void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error, int64_t network_ms)
 {
     NetLog *log = NULL;
     NetRecord *record = record_of(browser, slot, &log);
     slot->net_record = 0;
     if (!record || record->done_ms)
         return;
-    record->done_ms = browser_now(browser);
+    int64_t now = browser_now(browser);
+    record->done_ms = network_ms && network_ms >= record->head_ms && network_ms >= record->queued_ms ? network_ms : now;
+    record->seen_ms = now > record->done_ms ? now : record->done_ms;
     record->cancelled |= (uint8_t)(cancelled != 0);
     if (error)
         replace_text(log, record, &record->error, error, strlen(error), 1024);
@@ -526,8 +531,11 @@ void net_rows(RowSink *sink, const SourceContext *context)
         format_size(size, sizeof size, record->received);
         int64_t done = record->done_ms ? record->done_ms : now;
         int failed = record->error || record->blocked || record->status >= 400;
-        int open = row_open_id(sink, failed ? ROW_GONE : ROW_CODE, 0, record->id, "", "%s %s %s %lld ms |%s|", status, type_names[record->type], size,
-                               (long long)(done - record->queued_ms), bar);
+        char late[32] = "";
+        if (record->done_ms && record->seen_ms - record->done_ms > NET_SEEN_LATE_MS)
+            snprintf(late, sizeof late, " (seen +%lld ms)", (long long)(record->seen_ms - record->done_ms));
+        int open = row_open_id(sink, failed ? ROW_GONE : ROW_CODE, 0, record->id, "", "%s %s %s %lld ms%s |%s|", status, type_names[record->type], size,
+                               (long long)(done - record->queued_ms), late, bar);
         Row *row = row_last(sink);
         if (row)
             row->name = row_format(sink, "%s %.200s", record->method ? record->method : "GET", url);
@@ -552,7 +560,7 @@ void net_rows(RowSink *sink, const SourceContext *context)
             row_leaf(sink, ROW_NUMBER, 0, "size", "%s received, %s on the wire", size, wire);
             row_leaf(sink, ROW_TEXT, 0, "cache", "%s",
                      record->status == 304 ? "revalidated: 304 Not Modified" : "none (the core keeps no HTTP cache; scripts' compiled code: about:scriptcache)");
-            if (row_open(sink, ROW_TEXT, ROW_OPEN_BY_DEFAULT, "timing", "%lld ms", (long long)(done - record->queued_ms))) {
+            if (row_open(sink, ROW_TEXT, ROW_OPEN_BY_DEFAULT, "timing", "%lld ms%s", (long long)(done - record->queued_ms), late)) {
                 char value[32];
                 timing_value(value, sizeof value, record->queued_ms, record->sent_ms);
                 row_leaf(sink, ROW_NUMBER, 0, "queued", "%s", value);
@@ -561,6 +569,8 @@ void net_rows(RowSink *sink, const SourceContext *context)
                 row_leaf(sink, ROW_NUMBER, 0, "sent to first byte", "%s", value);
                 timing_value(value, sizeof value, record->head_ms, record->done_ms);
                 row_leaf(sink, ROW_NUMBER, 0, "receiving", "%s", value);
+                if (late[0])
+                    row_leaf(sink, ROW_NOTE, 0, "The times above are when the network side had each piece. The core handled the end later: it was busy (a long script task).", NULL);
             }
             row_close(sink);
             if (row_open(sink, ROW_TEXT, 0, "request headers", "%zu bytes", record->request_headers_length)) {

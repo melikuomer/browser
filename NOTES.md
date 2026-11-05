@@ -4495,3 +4495,94 @@ workers and the wine server; the load during that run was not recorded, so "core
 waited for (timer, promise, load event, worker message) is not determined: the Linux loads never left the challenge, so the sign-in
 page's boot was not observed with a trace. Nothing in src/ changed for it. To measure it: a load that reaches /login with a trace of
 timers, fetches and script-start/-end times (the c151 tracetree approach), plus loadavg sampled beside it.
+## #185: honest minimal APIs the Turnstile widget read as undefined, and honest network timing (2026-11-05, branch tmin from main f3b0d2e)
+
+Source of the list: #183's trace (NOTES "#183", branch tprof). Rule from the brief: only what a real standards browser on a
+machine without that hardware or feature exposes. Never a made-up device, GPU name, battery or connection value.
+Whether the missing objects were why no second widget-origin `fo` POST went out is a hypothesis (#183); step 9 below says
+what the live load showed.
+
+What landed (code in src/js/webapis.js, canvas.js, messaging.js, prelude.js; tests named in PROGRESS.md):
+- `navigator.permissions` / `Permissions` / `PermissionStatus` (EventTarget). `query({name})` resolves `prompt` for
+  geolocation, notifications, camera, microphone, push, persistent-storage; `clipboard-read` is `denied` and
+  `clipboard-write` `granted` because that is what `navigator.clipboard` here really does (prelude.js, #133). Unknown
+  name, missing or non-object argument: rejected TypeError. Never fires `change`. Not exposed-by-security: available on
+  insecure pages too (Permissions is not [SecureContext]).
+- `navigator.mediaDevices` / `MediaDevices` (EventTarget), secure contexts only (decided when `navigator` is first read,
+  so on an http page `'mediaDevices' in navigator` is false): `enumerateDevices()` resolves `[]`, `getUserMedia()`
+  rejects NotFoundError (TypeError when neither audio nor video is asked), `getSupportedConstraints()` is `{}`,
+  `getDisplayMedia` absent. The `MediaDevices` interface object itself is global on insecure pages too (cheap; a page
+  that probes the name finds a function but no instance).
+- `WebGLRenderingContext`, `WebGL2RenderingContext`: interface objects only (constructor throws TypeError "Illegal
+  constructor"); no constants, no members. `getContext('webgl' | 'experimental-webgl' | 'webgl2' | anything unknown)`
+  already returned null (what Chrome returns with no GPU) and still does. `bitmaprenderer` also null.
+- `CanvasGradient`, `CanvasPattern`: createLinearGradient / createRadialGradient / createConicGradient / createPattern
+  existed as plain objects; they now return real interface instances. Nothing in canvas.js rasterizes, so stops are
+  validated (offset outside [0,1]: IndexSizeError, non-finite: TypeError) and dropped; no first-stop fallback is needed
+  because nothing is painted.
+- `navigator.getGamepads()` returns `[]` (secure contexts only). Chrome returns four nulls, Firefox `[]`; the brief said `[]`.
+- Trusted Types (W3C): `trustedTypes` (TrustedTypePolicyFactory), `createPolicy`, `TrustedTypePolicy` (frozen),
+  `TrustedHTML` / `TrustedScript` / `TrustedScriptURL` (toString, toJSON, constructors throw), `isHTML` / `isScript` /
+  `isScriptURL`, `emptyHTML` / `emptyScript`, `defaultPolicy`, `getAttributeType` / `getPropertyType` for the spec's
+  default sink table (innerHTML/outerHTML, iframe srcdoc, script src/text/innerText/textContent, embed src, object
+  data/codeBase, on* attributes). Sinks here stringify any value, so a wrapper works in innerHTML, insertAdjacentHTML,
+  script.src/text, setAttribute (tested). NOT done: enforcement of `require-trusted-types-for` / `trusted-types` CSP
+  directives (no CSP is read; any policy name any number of times except a second "default"), the default policy is
+  never consulted by a sink, workers have no `trustedTypes`. `eval(trustedScript)` evaluates the script's text (direct and
+  indirect): a runtime hook in the vendored QuickJS (JS_SetEvalObjectHook, VENDORED.txt "#185") asks the page whether the
+  object is a TrustedScript (js_web.c js_web_eval_object_hook); `Function(trusted)`, `new Worker(trustedScriptURL)` and the
+  DOM sinks stringify it by themselves (tested). `iframe.srcdoc` as a property is not reflected at all in this engine (pre-existing; the test uses
+  setAttribute). Unverified against the spec text: a policy callback returning null/undefined makes `createHTML` return
+  null here; I recall the spec doing that but did not check it.
+- BroadcastChannel (messaging.js): same-origin channels of one name hear each other within one tab, the top page and its
+  same-origin frames, through `native.realmShared()` (hidden from page script). Data is structured-cloned on the way in
+  and again into each receiver's realm; delivery is a task on the receiver's own timers; the sender never hears itself;
+  `close()` stops delivery and `postMessage` after close throws InvalidStateError. NOT done: another tab (tabs are
+  separate runtimes; it needs the core to relay), opaque origins (an "null" origin shares with nothing), workers.
+  A frame that went away leaves a registry entry whose function throws "page gone"; the next post drops it.
+
+Deliberately absent (Chrome-only, non-standard; Firefox and Safari lack them, so a page cannot depend on them):
+NetworkInformation / navigator.connection, NavigatorUAData / navigator.userAgentData, performance.memory, Keyboard /
+navigator.keyboard, GPU / navigator.gpu, Navigator.getBattery (the brief: stays absent). Also left alone, not in the
+list: OfflineAudioContext, RTCPeerConnection, RTCRtpReceiver, SpeechSynthesis, MediaCapabilities (media session part):
+the brief's steps did not cover them.
+
+Network timing (#183 Q2): `done_ms` was `browser_now` taken when the core handled the fetch-complete event
+(netlog.c net_end), so a reply that arrived while the core ran a long script task counted the wait in the queue.
+Now the posting thread (the platform's network thread, in browser_post_fetch_*) stamps the event
+(FetchCompleteHead.posted_ms) and net_head / net_end use that stamp; `seen_ms` is the core's. The view prints
+"(seen +N ms)" after the duration and a note in the timing block only when seen_ms - done_ms > 50 ms
+(NET_SEEN_LATE_MS). Measured by the fake slow core in tests/test_network.c timing_cases: a reply 300 ms after the
+request behind a 900 ms script task read head 1028 / done 1029 ms on the old stamp (log -185-red4.log) and is now
+within 250..600 ms of queued with seen at least 300 ms later (log -185-green4.log). One run each, loopback server, not
+a benchmark. `sent_ms` is still the core's (it is the core that hands the request over). HAR export times come from
+the same fields, so they changed too.
+
+### #185 what the live loads and replays showed (steps 8-9; this is the part that was NOT in the brief)
+
+- Live load 1 (2026-11-05 10:32, dev build of this branch with items 1-8, 100 s, Linux, private Xvfb; trace
+  logs/*-185-live1-trace-redacted.log): the widget frame loaded (GET challenges.cloudflare.com .../turnstile/f/av0/rch/o3nmu/...)
+  and then the console printed "[Cloudflare Turnstile] Unhandled error: Uncaught TypeError" with the stack
+  rG <- I <- w$ <- hX <- x: no request from the widget at all, only the outer sahibinden fo, and the page reloaded
+  through /cs/checkLoading in a loop. That is WORSE than main: the item's own change had broken the widget.
+- Live load 2 (10:40, diag build = this branch + tests/measure/turnstile-replay/harness.diff + twait's diag_patch.py, recording
+  to out/c185diag/rec-live2, never committed): same TypeError, recorded. Offline replay of that recording: this branch
+  throws it every time; main (same recording, same harness) does not. Bisect by rebuilding the prelude (replays A..E, each
+  one build + one replay): not WebGL names, not navigator.permissions / mediaDevices / getGamepads, not BroadcastChannel;
+  the Trusted Types globals alone reproduce it (E). Instrumenting the TT objects (F..I): Cloudflare's script installs a
+  `default` policy and a random-named one with three identity callbacks, then eval()s `policy.createScript(source)`
+  (source: a decoder function `_b47a...`) and builds a Worker from `policy.createScriptURL(blob:...)`. eval of a
+  non-string returns the argument, so the decoder never existed and the VM's "is a function" guard (rG) threw an
+  argument-less TypeError. Replacing eval with a stringifying wrapper made the error go away (I), which named the sink.
+- Fix: the eval hook above. Replay J (the final tree, diag build, same recording): no TypeError; the widget frame now
+  POSTs to its own origin, `challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/fo/...` three times (the replay answers
+  "(none)": the recording was made by the failing build and holds no such response), which neither the failing build
+  nor main's replay of this recording does. That is the "second widget-origin fo" request the brief hoped for, seen in the
+  REPLAY ONLY. It is not a live result: both allowed live loads were spent finding the TypeError, so I have not seen
+  Cloudflare accept it. Whether it does is open (hypothesis).
+- The brief's cause hypothesis ("missing objects are the lead") is NOT supported by this: with every object from steps 1-7
+  but Trusted Types, main's behaviour did not change (replays A, B, D); the one thing that changed the widget's path was the
+  Trusted Types global existing, because the widget then takes its Trusted Types branch (and that branch needs eval to
+  accept a TrustedScript). Not measured: what the widget does when the other objects are present and Trusted Types is not, live.
+- Logs: out/c185diag/{A..J,mine,ctl}.log and runs/*/console.txt (untracked, they hold recorded sessions); live-load ledger
+  logs/185-live-loads.txt (2 of 2 used).

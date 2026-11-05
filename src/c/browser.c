@@ -20,7 +20,7 @@
 
 const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT] = {
     "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope",
-    "media", "webcrypto",
+    "media", "webcrypto", "webapis",
 };
 
 // ---- clocks ------------------------------------------------------------------------------------
@@ -123,14 +123,6 @@ void inbox_post_internal(Browser *browser, uint32_t kind, const void *head, size
 
 // ---- posts -----------------------------------------------------------------------------------------
 
-typedef struct FetchCompleteHead {
-    uint32_t id;
-    int32_t status;
-    uint32_t headers_length;
-    uint32_t body_length;
-    uint32_t error_length;
-} FetchCompleteHead;
-
 int browser_post_fetch_complete(Browser *browser, uint32_t id, int status, const char *headers, size_t headers_length, const uint8_t *body,
                                 size_t body_length, const char *error)
 {
@@ -139,7 +131,7 @@ int browser_post_fetch_complete(Browser *browser, uint32_t id, int status, const
         headers_length = 0;
     if (!body)
         body_length = 0;
-    FetchCompleteHead head = {id, status, (uint32_t)headers_length, (uint32_t)body_length, error ? (uint32_t)error_length : UINT32_MAX};
+    FetchCompleteHead head = {browser_now(browser), id, status, (uint32_t)headers_length, (uint32_t)body_length, error ? (uint32_t)error_length : UINT32_MAX};
     const void *parts[3] = {headers, body, error};
     size_t lengths[3] = {headers_length, body_length, error_length};
     return post(browser, EVENT_FETCH_COMPLETE, &head, sizeof head, parts, lengths, 3);
@@ -147,7 +139,7 @@ int browser_post_fetch_complete(Browser *browser, uint32_t id, int status, const
 
 int browser_post_fetch_head(Browser *browser, uint32_t id, int status, const char *headers, size_t headers_length)
 {
-    FetchCompleteHead head = {id, status, headers ? (uint32_t)headers_length : 0, 0, UINT32_MAX};
+    FetchCompleteHead head = {browser_now(browser), id, status, headers ? (uint32_t)headers_length : 0, 0, UINT32_MAX};
     const void *parts[1] = {headers};
     size_t lengths[1] = {headers ? headers_length : 0};
     return post(browser, EVENT_FETCH_HEAD, &head, sizeof head, parts, lengths, 1);
@@ -155,7 +147,7 @@ int browser_post_fetch_head(Browser *browser, uint32_t id, int status, const cha
 
 int browser_post_fetch_body(Browser *browser, uint32_t id, const uint8_t *bytes, size_t length)
 {
-    FetchCompleteHead head = {id, 0, 0, (uint32_t)length, UINT32_MAX};
+    FetchCompleteHead head = {browser_now(browser), id, 0, 0, (uint32_t)length, UINT32_MAX};
     const void *parts[1] = {bytes};
     size_t lengths[1] = {length};
     return post(browser, EVENT_FETCH_BODY, &head, sizeof head, parts, lengths, 1);
@@ -164,7 +156,7 @@ int browser_post_fetch_body(Browser *browser, uint32_t id, const uint8_t *bytes,
 int browser_post_fetch_end(Browser *browser, uint32_t id, const char *error)
 {
     size_t error_length = error ? strlen(error) : 0;
-    FetchCompleteHead head = {id, 0, 0, 0, error ? (uint32_t)error_length : UINT32_MAX};
+    FetchCompleteHead head = {browser_now(browser), id, 0, 0, 0, error ? (uint32_t)error_length : UINT32_MAX};
     const void *parts[1] = {error};
     size_t lengths[1] = {error_length};
     return post(browser, EVENT_FETCH_END, &head, sizeof head, parts, lengths, 1);

@@ -523,7 +523,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
         failure.final_url = slot->url;
         failure.error = "IOException: more than 10 redirects";
         failure.started_ms = slot->started_ms;
-        net_end(browser, slot, 0, failure.error);
+        net_end(browser, slot, 0, failure.error, 0);
         deliver(browser, slot, &failure);
         return 1;
     }
@@ -534,7 +534,7 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
         failure.final_url = slot->url;
         failure.error = "IOException: redirect to a URL that is not http(s)";
         failure.started_ms = slot->started_ms;
-        net_end(browser, slot, 0, failure.error);
+        net_end(browser, slot, 0, failure.error, 0);
         deliver(browser, slot, &failure);
         return 1;
     }
@@ -706,23 +706,20 @@ static int document_stream_event(Browser *browser, FetchSlot *slot, uint32_t kin
 void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length)
 {
     (void)length;
-    uint32_t id;
-    int32_t status;
-    uint32_t headers_length;
-    uint32_t body_length;
-    uint32_t error_length;
-    memcpy(&id, payload, 4);
-    memcpy(&status, payload + 4, 4);
-    memcpy(&headers_length, payload + 8, 4);
-    memcpy(&body_length, payload + 12, 4);
-    memcpy(&error_length, payload + 16, 4);
-    const char *headers = (const char *)payload + 20;
-    const uint8_t *body = payload + 20 + headers_length;
+    FetchCompleteHead head;
+    memcpy(&head, payload, sizeof head);
+    uint32_t id = head.id;
+    int32_t status = head.status;
+    uint32_t headers_length = head.headers_length;
+    uint32_t body_length = head.body_length;
+    uint32_t error_length = head.error_length;
+    const char *headers = (const char *)payload + sizeof head;
+    const uint8_t *body = payload + sizeof head + headers_length;
     const char *error = NULL;
     if (error_length != UINT32_MAX) {
         char *copy = arena_push(browser->scratch, error_length + 1);
         if (copy) {
-            memcpy(copy, payload + 20 + headers_length + body_length, error_length);
+            memcpy(copy, payload + sizeof head + headers_length + body_length, error_length);
             copy[error_length] = 0;
         }
         error = copy ? copy : "error";
@@ -736,7 +733,7 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
         // Its owner died; a stream's earlier pieces may still come, but the slot is gone.
         if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END) {
             browser->counters.fetch_cancelled++;
-            net_end(browser, slot, 1, NULL);
+            net_end(browser, slot, 1, NULL, 0);
             fetch_release(browser, slot);
         }
         return;
@@ -746,7 +743,7 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
             store_cookies(browser, slot, headers, headers_length);
             if (slot->response_ms == 0)
                 slot->response_ms = browser_wall(browser);
-            net_head(browser, slot, status, headers, headers_length);
+            net_head(browser, slot, status, headers, headers_length, head.posted_ms);
             if (follow_redirect(browser, slot, status, headers, headers_length))
                 return;
         }
@@ -756,7 +753,7 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
     if ((kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_BODY) && body_length > 0)
         net_body(browser, slot, body, body_length);
     if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END || error)
-        net_end(browser, slot, 0, error);
+        net_end(browser, slot, 0, error, head.posted_ms);
     if ((slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_DOWNLOAD) &&
         document_stream_event(browser, slot, kind, status, headers, headers_length, body, body_length, error))
         return;
@@ -810,9 +807,9 @@ static int handle_blocking(Browser *browser, uint32_t kind, const uint8_t *paylo
     (void)opaque;
     if (kind != EVENT_FETCH_COMPLETE && kind != EVENT_FETCH_HEAD && kind != EVENT_FETCH_BODY && kind != EVENT_FETCH_END)
         return 0;
-    uint32_t id;
-    memcpy(&id, payload, 4);
-    FetchSlot *slot = slot_of_id(browser, id);
+    FetchCompleteHead head;
+    memcpy(&head, payload, sizeof head);
+    FetchSlot *slot = slot_of_id(browser, head.id);
     if (!slot || slot->owner != OWNER_BLOCKING)
         return 0;
     fetch_handle_event(browser, kind, payload, length);

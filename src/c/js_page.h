@@ -240,6 +240,11 @@ typedef struct JsPage {
     // one realm's functions must find out about another realm's objects (History's internals, #93).
     // JS_UNDEFINED until asked for and on every other page.
     JSValue realm_shared;
+    // The prototype of this realm's TrustedScript objects (Trusted Types, src/js/webapis.js), set by
+    // native.setTrustedScriptPrototype: eval(trustedScript) evaluates its text (js_web_eval_object_hook).
+    // Only compared, never dereferenced or owned: the module that made it keeps it alive for as long as
+    // the realm lives, and a realm whose context is gone is not asked. NULL until a page names Trusted Types.
+    const void *trusted_script_prototype;
     // The context's own Error.prototype.stack getter, taken before any page script ran (#167):
     // the console calls it to read an error's stack from the engine's slot when it may not run
     // page code. The page can replace Error.prototype.stack; this one stays the engine's.
@@ -499,6 +504,8 @@ JSContext *js_tab_context(JsTab *tab);  // for tests: the current page's context
 // Installs the prelude's globals on a fresh page (no-op without a prelude) and keeps its
 // hooks. Failures are reported to the console; the page still works without them.
 void js_web_install(JsPage *page);
+// JS_SetEvalObjectHook for a page's runtime: the text of a TrustedScript, undefined for any other object.
+JSValue js_web_eval_object_hook(JSContext *context, JSValueConst object);
 // Structured serialization (HTML 2.7). serialize: malloc'd bytes the caller frees, or NULL with
 // the exception pending (DataCloneError for what cannot be cloned); transfer is JS_UNDEFINED or an
 // array-like of ArrayBuffers, detached when serialization succeeds. deserialize: the value built in

@@ -37,7 +37,7 @@ enum {
 
 // The prelude's lazily loaded parts (src/js/<name>.js), in the order js_process_add_module
 // takes them. Skins read each file (Android: an asset) and pass it in BrowserConfig.modules.
-#define BROWSER_PRELUDE_MODULE_COUNT 18
+#define BROWSER_PRELUDE_MODULE_COUNT 19
 extern const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT];
 
 typedef struct BrowserModule {

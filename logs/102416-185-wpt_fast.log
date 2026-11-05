@@ -1,0 +1,4 @@
+REGRESSION /html/semantics/scripting-1/the-script-element/module/dynamic-import/v8-code-cache.html (expected {'pass': True, 'subtests_passed': 10}, got {'pass': False, 'subtests_passed': 0})
+REGRESSION /xhr/responsetype.any.html (expected {'pass': False, 'subtests_passed': 19}, got {'pass': False, 'subtests_passed': 0})
+suite wpt_fast: passed 272 failed 266 skipped 0 (regressions 2, improved 17)
+done

@@ -124,6 +124,18 @@
     ['Blob', 'File', 'TextEncoder', 'TextDecoder'].forEach(function (name) {
         lazy(global, name, function () { return blobModule()[name]; });
     });
+    // Permissions, MediaDevices, the WebGL interface objects (src/js/webapis.js, read on first use):
+    // what a standards browser without the hardware answers. Trusted Types are in the same file.
+    var webapisExports = null;
+    function webapisModule() {
+        if (!webapisExports)
+            webapisExports = native.module('webapis')(native, { global: global, domError: domError });
+        return webapisExports;
+    }
+    ['Permissions', 'PermissionStatus', 'MediaDevices', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'TrustedHTML', 'TrustedScript',
+     'TrustedScriptURL', 'TrustedTypePolicy', 'TrustedTypePolicyFactory', 'trustedTypes'].forEach(function (name) {
+        lazy(global, name, function () { return webapisModule()[name]; });
+    });
     // The media module (#89): its exports once a page touched media (a MediaSource's object URL
     // is its); null before, so a page without media never reads it.
     var mediaExports = null;
@@ -427,6 +439,14 @@
     define(clipboardPrototype, 'read', refuseRead);
     define(clipboardPrototype, 'write', function write() { return Promise.reject(domError('NotAllowedError', 'Write permission denied.')); });
     navigatorValues.clipboard = Object.create(clipboardPrototype);
+    getter(prototype, 'permissions', function () { return webapisModule().permissions; });
+    // [SecureContext] members are not there at all on an insecure page, so 'mediaDevices' in
+    // navigator is false, as in a browser. The page's URL is settled by the time navigator is
+    // first read. getGamepads: no gamepad is connected, and there is no empty slot to report.
+    if (global.isSecureContext) {
+        getter(prototype, 'mediaDevices', function () { return webapisModule().mediaDevices; });
+        define(prototype, 'getGamepads', function getGamepads() { return []; });
+    }
     return platformObject(prototype, navigatorValues);
     }
 
@@ -1709,6 +1729,8 @@
             return canvasExports;
         };
         lazy(global, 'CanvasRenderingContext2D', function () { return canvasModule().CanvasRenderingContext2D; });
+        lazy(global, 'CanvasGradient', function () { return canvasModule().CanvasGradient; });
+        lazy(global, 'CanvasPattern', function () { return canvasModule().CanvasPattern; });
         define(global.HTMLCanvasElement.prototype, 'getContext', function (kind) { return kind === '2d' ? canvasModule().contextFor(this) : null; });
         // new Image(width, height): an <img>. Only images in the document load (the shell asks
         // for laid-out ones), so a detached Image fires no load/error. facebook's inline
@@ -2545,6 +2567,7 @@
         };
         lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
         lazy(global, 'MessagePort', function () { return buildMessagePorts().MessagePort; });
+        lazy(global, 'BroadcastChannel', function () { return buildMessagePorts().BroadcastChannel; });
         // window.postMessage (HTML; #87): the message is cloned from the calling realm into this one,
         // the event is trusted and says who sent it (origin and source are the caller's: a frame
         // posting to its parent, the parent to a frame, or this window itself), and targetOrigin
