@@ -8172,3 +8172,8 @@
   suite "exit N"; script exit 1 is the trailing grep. Server stopped by PID 1279218 (0 listening on 8178).
 - Not removed: the 47 + 49 old directories already in /tmp (other runs' leftovers; deleting needs the owner's yes).
 - ASan+UBSan: deferred (owner 2026-11-03). Read inbox up to 2026-10-28 (#131 entry).
+
+## #186: typed data: URLs navigate instead of searching (925c482)
+- url.c url_from_typed: a typed `data:` with a comma (any case, trimmed) is returned as the address with the scheme lowercased; no comma stays a search; javascript: unchanged (still search); file: untouched. Links to data: stay rejected (url_resolve). Red first: typed_data_html, typed_data_empty, typed_data_uppercase_scheme failed (url passed 99 failed 3), green 102/0/0.
+- Fast-forwarded main f3b0d2e -> 925c482 (branch typed-data, worktree ~/projects/browser-wt/typed-data). Host suites (clang 22.1.8): `suites failed 0`, url passed 102 failed 0 skipped 0, wpt_fast passed 273 failed 265 skipped 0 (regressions 0, improved 17), html5lib_tokenizer passed 6976 failed 0 skipped 60, html5lib_tree passed 1792 failed 0 skipped 0, linux_smoke passed 30 failed 0 skipped 0. Log logs/093701-186-hostsuites.log. Speedometer 20/20 done true, no error: logs/100643-186-speedometer.log (server stopped by PID). No live loads.
+- ASan+UBSan: deferred (owner 2026-11-03).
