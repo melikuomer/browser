@@ -371,6 +371,10 @@ static void *serve_connection(void *argument)
     } else if (strcmp(path, "/turkish-header") == 0) {
         // "Şişli ğ" in windows-1254: the header names the charset.
         respond(connection, 200, "Content-Type: text/html; charset=windows-1254\r\n", "<title>\xDE\x69\xFE\x6C\x69 \xF0</title>", 22);
+    } else if (strcmp(path, "/server-timing") == 0) {
+        // #190: two Server-Timing lines reach the navigation entry as one list.
+        respond(connection, 200, "Content-Type: text/html\r\nServer-Timing: db;dur=53, cache;desc=\"Cache Read\"\r\nserver-timing: app;dur=1.5\r\n",
+                "<title>timing</title>", 21);
     } else if (strcmp(path, "/turkish-meta") == 0) {
         const char *page = "<meta charset=iso-8859-9><title>\xDE\x69\xFE\x6C\x69 \xF0</title>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
@@ -849,6 +853,14 @@ static void network_cases(void)
     check(strcmp(title_of(browser), "\xC5\x9E" "i\xC5\x9F" "li \xC4\x9F") == 0, "charset_from_header_windows_1254", title_of(browser));
     go(&host, "/turkish-meta");
     check(strcmp(title_of(browser), "\xC5\x9E" "i\xC5\x9F" "li \xC4\x9F") == 0, "charset_from_meta_iso_8859_9", title_of(browser));
+    // #190: the document's Server-Timing header lines reach performance.getEntriesByType('navigation'),
+    // and a later page without one starts with none.
+    go(&host, "/server-timing");
+    char *server_timing = evaluate(browser, "performance.getEntriesByType('navigation')[0].serverTiming.map(function (e) { return e.name + '=' + e.duration + '/' + e.description; }).join(' ')");
+    check(strcmp(server_timing, "db=53/ cache=0/Cache Read app=1.5/") == 0, "server_timing_from_response_headers", server_timing);
+    go(&host, "/turkish-meta");
+    server_timing = evaluate(browser, "performance.getEntriesByType('navigation')[0].serverTiming.length");
+    check(strcmp(server_timing, "0") == 0, "server_timing_cleared_on_next_page", server_timing);
     // m7.2 (INBOX 23:15): sheets and scripts in parallel, a repeated sheet fetched once and
     // handed over at its last position, scripts in document order; the page is shown after
     // the sheets, before the scripts.

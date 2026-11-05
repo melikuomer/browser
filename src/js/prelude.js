@@ -132,7 +132,7 @@
             webapisExports = native.module('webapis')(native, { global: global, domError: domError });
         return webapisExports;
     }
-    ['Permissions', 'PermissionStatus', 'MediaDevices', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'TrustedHTML', 'TrustedScript',
+    ['Permissions', 'PermissionStatus', 'MediaDevices', 'StorageManager', 'Notification', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'TrustedHTML', 'TrustedScript',
      'TrustedScriptURL', 'TrustedTypePolicy', 'TrustedTypePolicyFactory', 'trustedTypes'].forEach(function (name) {
         lazy(global, name, function () { return webapisModule()[name]; });
     });
@@ -445,6 +445,7 @@
     // first read. getGamepads: no gamepad is connected, and there is no empty slot to report.
     if (global.isSecureContext) {
         getter(prototype, 'mediaDevices', function () { return webapisModule().mediaDevices; });
+        getter(prototype, 'storage', function () { return webapisModule().storage; });
         define(prototype, 'getGamepads', function getGamepads() { return []; });
     }
     return platformObject(prototype, navigatorValues);
@@ -565,8 +566,93 @@
     // and PerformanceEntry as in browsers.
     function navigationTimingPrototype() {
         var entry = interfacePrototype('PerformanceEntry');
-        return interfacePrototype('PerformanceNavigationTiming', interfacePrototype('PerformanceResourceTiming', entry));
+        var resource = interfacePrototype('PerformanceResourceTiming', entry);
+        if (!Object.prototype.hasOwnProperty.call(resource, 'serverTiming'))
+            getter(resource, 'serverTiming', function () { return serverTimingOf(this); });
+        return interfacePrototype('PerformanceNavigationTiming', resource);
     }
+    // serverTiming (#190): the document's Server-Timing header, parsed on first read and kept per
+    // entry (a FrozenArray is the same object every time). Only the navigation entry exists, and
+    // the shell hands over the top document's header (native.serverTiming; "" in a frame).
+    // Metric = token *( ";" param ), params name=token|quoted-string; dur that is no number reads
+    // 0 and a metric without a token name is dropped, as browsers do.
+    var serverTimingArrays = new WeakMap();
+    var serverTimingFields = new WeakMap();
+    function splitOutsideQuotes(text, separator) {
+        var parts = [];
+        var quoted = false;
+        var start = 0;
+        for (var index = 0; index < text.length; index++) {
+            var character = text[index];
+            if (quoted && character === '\\')
+                index++;
+            else if (character === '"')
+                quoted = !quoted;
+            else if (!quoted && character === separator) {
+                parts.push(text.slice(start, index));
+                start = index + 1;
+            }
+        }
+        parts.push(text.slice(start));
+        return parts;
+    }
+    function serverTimingValue(text) {
+        text = text.trim();
+        if (text.length >= 2 && text[0] === '"' && text[text.length - 1] === '"')
+            return text.slice(1, -1).replace(/\\(.)/g, '$1');
+        return text;
+    }
+    function parseServerTiming(text) {
+        var metrics = [];
+        splitOutsideQuotes(text, ',').forEach(function (metric) {
+            var pieces = splitOutsideQuotes(metric, ';');
+            var name = pieces[0].trim();
+            if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))
+                return;
+            var duration = 0;
+            var description = '';
+            for (var index = 1; index < pieces.length; index++) {
+                var equals = pieces[index].indexOf('=');
+                if (equals < 0)
+                    continue;
+                var key = pieces[index].slice(0, equals).trim().toLowerCase();
+                var value = serverTimingValue(pieces[index].slice(equals + 1));
+                if (key === 'dur')
+                    duration = isFinite(parseFloat(value)) ? parseFloat(value) : 0;
+                else if (key === 'desc')
+                    description = value;
+            }
+            var timing = Object.create(interfacePrototype('PerformanceServerTiming'));
+            serverTimingFields.set(timing, { name: name, duration: duration, description: description });
+            metrics.push(timing);
+        });
+        return Object.freeze(metrics);
+    }
+    function serverTimingOf(entry) {
+        if (!Object.prototype.hasOwnProperty.call(entry, 'entryType') || entry.entryType !== 'navigation')
+            return Object.freeze([]);
+        var cached = serverTimingArrays.get(entry);
+        if (!cached) {
+            cached = parseServerTiming(native.serverTiming());
+            serverTimingArrays.set(entry, cached);
+        }
+        return cached;
+    }
+    ['name', 'duration', 'description'].forEach(function (key) {
+        getter(interfacePrototype('PerformanceServerTiming'), key, function () {
+            var fields = serverTimingFields.get(this);
+            if (fields === undefined)
+                throw new TypeError('Illegal invocation');
+            return fields[key];
+        });
+    });
+    define(interfacePrototype('PerformanceServerTiming'), 'toJSON', function toJSON() {
+        var fields = serverTimingFields.get(this);
+        if (fields === undefined)
+            throw new TypeError('Illegal invocation');
+        return { name: fields.name, duration: fields.duration, description: fields.description };
+    });
+    exposeInterface('PerformanceServerTiming');
     exposeInterface('PerformanceEntry');
     exposeInterface('PerformanceResourceTiming', function () { return Object.getPrototypeOf(navigationTimingPrototype()); });
     exposeInterface('PerformanceNavigationTiming', navigationTimingPrototype);

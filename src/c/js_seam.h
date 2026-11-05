@@ -280,6 +280,11 @@ uint32_t js_tab_page_serial(JsTab *tab);
 // performance.timing and the navigation entry. Call before js_tab_navigate.
 void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t response_start, int64_t response_end);
 
+// The Server-Timing response header of the page about to be navigated to (several header lines
+// joined with ", "; length 0 for none), for the navigation entry's serverTiming. Call before
+// js_tab_navigate, with the same lifetime as js_tab_set_navigation_timing's times.
+void js_tab_set_server_timing(JsTab *tab, const char *value, size_t length);
+
 // Network requests from fetch()/XMLHttpRequest, packed for the shell and removed from the
 // page: u32 count, then per request u32 id, u32 credentials, and four length-prefixed byte
 // strings (u32 length + bytes): method, url, headers ("Name: value\n"), body. Little-endian.

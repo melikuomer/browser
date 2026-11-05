@@ -41,6 +41,7 @@
 #define STORAGE_CLEAR 3
 #define STORAGE_KEY 4
 #define STORAGE_LENGTH 5
+#define STORAGE_USAGE 6
 
 // The spec's usual quota: 5 MB of keys and values per origin (counted in UTF-8 bytes here).
 #define STORAGE_ORIGIN_QUOTA ((size_t)5 << 20)
@@ -2087,6 +2088,28 @@ void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t respo
     tab->navigation_timing[2] = response_end;
 }
 
+void js_tab_set_server_timing(JsTab *tab, const char *value, size_t length)
+{
+    if (length >= sizeof tab->navigation_server_timing)
+        length = sizeof tab->navigation_server_timing - 1;
+    if (length)
+        memcpy(tab->navigation_server_timing, value, length);
+    tab->navigation_server_timing_length = (uint32_t)length;
+}
+
+// native.serverTiming() -> the top page's Server-Timing header value, "" for none and for a
+// frame (the tab's copy is the top document's; a frame's own headers are not kept).
+static JSValue native_server_timing(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    if (!page || page->parent)
+        return JS_NewStringLen(context, "", 0);
+    return JS_NewStringLen(context, page->tab->navigation_server_timing, page->tab->navigation_server_timing_length);
+}
+
 // native.timing() -> [fetchStart, responseStart, responseEnd, page start] in wall clock ms
 // (the first three 0 when the shell did not say).
 static JSValue native_timing(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -2454,6 +2477,17 @@ static JSValue native_storage(JSContext *context, JSValueConst this_value, int a
         for (uint32_t index = 0; index < area->count; index++)
             count += same(area->entries[index].origin, area->entries[index].origin_length, origin, origin_length);
         result = JS_NewUint32(context, count);
+        break;
+    }
+    case STORAGE_USAGE: {
+        // The same bytes storage_set weighs against STORAGE_ORIGIN_QUOTA: key plus value.
+        double bytes = 0;
+        for (uint32_t index = 0; index < area->count; index++) {
+            const StorageEntry *entry = &area->entries[index];
+            if (same(entry->origin, entry->origin_length, origin, origin_length))
+                bytes += (double)entry->key_length + (double)entry->value_length;
+        }
+        result = JS_NewFloat64(context, bytes);
         break;
     }
     default:
@@ -3449,7 +3483,7 @@ void js_web_install(JsPage *page)
         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"setTrustedScriptPrototype", native_set_trusted_script_prototype, 1}, {"random", js_native_random, 1},
         {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
-        {"atob", js_native_atob, 1}, {"timing", native_timing, 0},
+        {"atob", js_native_atob, 1}, {"timing", native_timing, 0}, {"serverTiming", native_server_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
         {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1}, {"treeGeneration", native_tree_generation, 1},

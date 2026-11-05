@@ -385,6 +385,7 @@ typedef struct PageLoad {
     int64_t fetch_started;
     int64_t response_started;
     int64_t response_ended;
+    char *server_timing;   // the document's Server-Timing header values joined with ", " (load arena), or NULL
     LoadSheet *sheets;
     uint32_t sheet_count;
     uint32_t sheets_pending;

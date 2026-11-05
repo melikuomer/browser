@@ -264,27 +264,28 @@ static void test_missing_api_line(JsProcess *process)
 {
     JsTab *tab = open(process, "", "https://example.com/");
     free(take_console(tab));
-    js_tab_run_script(tab, "Notification.requestPermission()", 32, "page.js");
+    js_tab_run_script(tab, "BarcodeDetector.getSupportedFormats()", 37, "page.js");
     char *console = take_console(tab);
-    check(strstr(console, "ReferenceError: Notification is not defined") && strstr(console, "missing web API: Notification\n"),
+    check(strstr(console, "ReferenceError: BarcodeDetector is not defined") && strstr(console, "missing web API: BarcodeDetector\n"),
           "missing_web_api_named", console);
     free(console);
     js_tab_run_script(tab, "null.x", 6, "page.js");
     console = take_console(tab);
     check(strstr(console, "missing web API") == NULL, "other_errors_not_called_missing_api", console);
     free(console);
+    // (#190: Notification now exists, so BarcodeDetector stands in as an API this browser lacks.)
     // INBOX 23:05 (6): one missing-web-api line per name per page, however often it throws.
-    js_tab_run_script(tab, "Notification.x", 14, "page.js");
-    js_tab_run_script(tab, "Notification.y", 14, "page.js");
+    js_tab_run_script(tab, "BarcodeDetector.x", 17, "page.js");
+    js_tab_run_script(tab, "BarcodeDetector.y", 17, "page.js");
     console = take_console(tab);
     check(strstr(console, "missing web API") == NULL && strstr(console, "ReferenceError"), "missing_web_api_once_per_page", console);
     free(console);
     js_tab_destroy(tab);
     tab = open(process, "", "https://example.com/again");
     free(take_console(tab));
-    js_tab_run_script(tab, "Notification.z", 14, "page.js");
+    js_tab_run_script(tab, "BarcodeDetector.z", 17, "page.js");
     console = take_console(tab);
-    check(strstr(console, "missing web API: Notification\n") != NULL, "missing_web_api_again_on_next_page", console);
+    check(strstr(console, "missing web API: BarcodeDetector\n") != NULL, "missing_web_api_again_on_next_page", console);
     free(console);
     // #113 (5): a page's own function that never loaded is the page's bug, not an API we lack.
     // The owner's m51 log called getCookie, fixBrokenLink and solveSimpleChallenge missing web APIs.
@@ -2808,7 +2809,7 @@ static void test_permissions(JsProcess *process)
     js_tab_run_timers(tab);
     EXPECT(tab, "seen.sort().join(' ')",
            "camera:prompt:true:camera geolocation:prompt:true:geolocation microphone:prompt:true:microphone none:TypeError "
-           "notifications:prompt:true:notifications persistent-storage:prompt:true:persistent-storage push:prompt:true:push unknown:TypeError",
+           "notifications:denied:true:notifications persistent-storage:prompt:true:persistent-storage push:prompt:true:push unknown:TypeError",
            "permissions_query_prompt_and_unknown_rejects");
     EXPECT(tab, "var status; navigator.permissions.query({ name: 'camera' }).then(function (s) { status = s; });"
                 "typeof PermissionStatus", "function", "permissions_status_setup");
@@ -2952,6 +2953,82 @@ static void test_trusted_types(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #190: navigator.storage (StorageManager) on secure pages only. usage is the bytes the origin
+// holds in Web Storage (key + value, local and session), quota the two caps the engine really
+// enforces (5 MiB per origin and area); nothing is persistent, so persisted() and persist() say no.
+static void test_storage_manager(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "[typeof StorageManager, navigator.storage instanceof StorageManager, navigator.storage === navigator.storage,"
+                " Object.prototype.toString.call(navigator.storage), 'storage' in navigator,"
+                " (function () { try { new StorageManager(); } catch (e) { return e.name; } })()].join()",
+           "function,true,true,[object StorageManager],true,TypeError", "storage_manager_interface");
+    EXPECT(tab, "navigator.storage.estimate().then(function (e) { seen.push('e0:' + e.usage + ':' + e.quota + ':' + Object.keys(e).sort().join('/')); });"
+                "navigator.storage.persisted().then(function (v) { seen.push('persisted:' + v); });"
+                "navigator.storage.persist().then(function (v) { seen.push('persist:' + v); });"
+                "localStorage.setItem('abc', 'defgh'); sessionStorage.setItem('k', 'vv');"
+                "navigator.storage.estimate().then(function (e) { seen.push('e1:' + e.usage); });"
+                "StorageManager.prototype.estimate.call({}).catch(function (e) { seen.push('brand:' + e.name); }); 'ok'",
+           "ok", "storage_manager_calls");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')",
+           "e0:0:10485760:quota/usage persisted:false persist:false e1:11 brand:TypeError", "storage_manager_estimate_persisted_persist");
+    js_tab_destroy(tab);
+    tab = open(process, "<p>x</p>", "http://example.com/");
+    EXPECT(tab, "['storage' in navigator, typeof navigator.storage].join()", "false,undefined", "storage_manager_secure_contexts_only");
+    js_tab_destroy(tab);
+}
+
+// #190: the Notification interface exists and nothing can be shown: permission is "denied", a
+// request resolves "denied" (also through the legacy callback), construction throws as it does in
+// browsers with no notification support, and Permissions says the same as Notification.permission
+// (a mismatch between the two is how pages spot a headless browser).
+static void test_notification(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "[typeof Notification, Notification.permission, Notification.prototype instanceof EventTarget,"
+                " Object.prototype.toString.call(Notification.prototype),"
+                " (function () { try { new Notification('hi'); } catch (e) { return e.name + ':' + (e instanceof TypeError); } return 'no throw'; })(),"
+                " (function () { try { Notification('hi'); } catch (e) { return e.name; } })()].join()",
+           "function,denied,true,[object Notification],TypeError:true,TypeError", "notification_interface_and_permission");
+    EXPECT(tab, "Notification.requestPermission().then(function (p) { seen.push('promise:' + p); });"
+                "Notification.requestPermission(function (p) { seen.push('callback:' + p); }).then(function (p) { seen.push('callback-promise:' + p); });"
+                "navigator.permissions.query({ name: 'notifications' }).then(function (s) { seen.push('query:' + s.state); }); 'ok'",
+           "ok", "notification_request_permission_calls");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.sort().join(' ')", "callback-promise:denied callback:denied promise:denied query:denied", "notification_request_permission_denied");
+    js_tab_destroy(tab);
+}
+
+// #190: PerformanceNavigationTiming.serverTiming (PerformanceResourceTiming) is a frozen array of
+// PerformanceServerTiming {name, duration, description} parsed from the document's Server-Timing
+// response header(s); [] when it sent none. Resource entries do not exist yet, so only the
+// navigation entry carries it.
+static void test_server_timing(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var n = performance.getEntriesByType('navigation')[0];"
+                "[typeof PerformanceServerTiming, Array.isArray(n.serverTiming), n.serverTiming.length, Object.isFrozen(n.serverTiming),"
+                " n.serverTiming === n.serverTiming, 'serverTiming' in PerformanceResourceTiming.prototype].join()",
+           "function,true,0,true,true,true", "server_timing_empty_by_default");
+    js_tab_destroy(tab);
+    tab = js_tab_create(process);
+    const char *header = "cache;desc=\"Cache Read\";dur=23.2, db;dur=53, app;dur=47.2;desc=a, bare, bad;dur=x, \"q\";dur=1";
+    js_tab_set_server_timing(tab, header, strlen(header));
+    const char *html = "<p>x</p>";
+    js_tab_navigate(tab, html_parse(html, strlen(html)), "https://example.com/");
+    EXPECT(tab, "var n = performance.getEntriesByType('navigation')[0]; var t = n.serverTiming;"
+                "[t.length, t.map(function (e) { return e.name + '=' + e.duration + '/' + e.description; }).join(' '),"
+                " t[0] instanceof PerformanceServerTiming, Object.prototype.toString.call(t[0]), JSON.stringify(t[0]),"
+                " (function () { try { new PerformanceServerTiming(); } catch (e) { return e.name; } })()].join('|')",
+           "5|cache=23.2/Cache Read db=53/ app=47.2/a bare=0/ bad=0/|true|[object PerformanceServerTiming]|"
+           "{\"name\":\"cache\",\"duration\":23.2,\"description\":\"Cache Read\"}|TypeError",
+           "server_timing_parsed_from_header");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -3040,6 +3117,9 @@ int main(int argc, char **argv)
     test_canvas_gradient(process);
     test_gamepads(process);
     test_trusted_types(process);
+    test_storage_manager(process);
+    test_notification(process);
+    test_server_timing(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
