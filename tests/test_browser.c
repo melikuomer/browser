@@ -211,6 +211,8 @@ typedef struct Server {
     int path_count;
     char last_cookie[512];
     char last_image_accept[256];  // the Accept of the last /accept-image request
+    char agent_requests[32][160];  // #190: "<target> <User-Agent>" of every /uaprobe request, in arrival order
+    int agent_request_count;
 } Server;
 
 static Server server;
@@ -321,6 +323,14 @@ static void *serve_connection(void *argument)
     char path[4096];
     snprintf(path, sizeof path, "%.*s", (int)strcspn(target, "?"), target);
     count_hit(path);
+    if (strncmp(path, "/uaprobe", 8) == 0) {
+        char agent[256];
+        request_header(request, "User-Agent", agent, sizeof agent);
+        pthread_mutex_lock(&server.lock);
+        if (server.agent_request_count < 32)
+            snprintf(server.agent_requests[server.agent_request_count++], sizeof server.agent_requests[0], "%.60s %.90s", target, agent);
+        pthread_mutex_unlock(&server.lock);
+    }
     char *body = strstr(request, "\r\n\r\n");
     body = body ? body + 4 : request + used;
     char value[4][256];
@@ -571,6 +581,26 @@ static void *serve_connection(void *argument)
         memcpy(script + length - strlen(tail), tail, strlen(tail));
         respond(connection, 200, "Content-Type: text/javascript\r\n", script, length);
         free(script);
+    } else if (strcmp(path, "/uaprobe-top") == 0) {
+        // #190: a page with a frame on another host (localhost, the page is 127.0.0.1), which fetches and starts a worker.
+        snprintf(answer, sizeof answer,
+                 "<title>top</title><iframe id=f src='http://localhost:%d/uaprobe-frame'></iframe>"
+                 "<script>window.workerUa = 'none'; window.xhrUa = 'none';"
+                 "var w = new Worker('/uaprobe-worker.js'); w.onmessage = function (e) { window.workerUa = e.data; };</script>",
+                 server.port);
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/uaprobe-frame") == 0) {
+        const char *page = "<title>frame</title><script>window.frameWorkerUa = 'none';"
+                           "var x = new XMLHttpRequest(); x.open('GET', '/uaprobe-xhr-frame'); x.send();"
+                           "fetch('/uaprobe-fetch-frame');"
+                           "var w = new Worker('/uaprobe-worker.js?frame'); w.onmessage = function (e) { window.frameWorkerUa = e.data; };</script>"
+                           "<img src='/uaprobe-image-frame.png'>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strncmp(path, "/uaprobe-worker.js", 18) == 0) {
+        const char *script = "fetch('/uaprobe-fetch-worker').then(function () { postMessage(navigator.userAgent + '|' + navigator.vendor + '|' + navigator.appVersion); });";
+        respond(connection, 200, "Content-Type: text/javascript\r\n", script, strlen(script));
+    } else if (strncmp(path, "/uaprobe-", 9) == 0) {
+        respond(connection, 200, "Content-Type: text/plain\r\n", "ok", 2);
     } else if (strcmp(path, "/ua") == 0) {
         request_header(request, "User-Agent", value[0], sizeof value[0]);
         snprintf(answer, sizeof answer, "<title>%s</title>", value[0]);
@@ -2131,6 +2161,49 @@ static int element_box(Browser *browser, int tag, float box[4])
     return 0;
 }
 
+// #190: loads /uaprobe-top (a page on 127.0.0.1 with a frame on localhost, XHR/fetch/image in it, and a worker in
+// each) and says, per request and per navigator, whether Chrome's User-Agent or ours was told. wanted_chrome 1: every
+// one must be Chrome's, 0: every one ours. The page's host decides for the frame's requests and navigator too.
+static void ua_probe(HostPlatform *host, Browser *browser, const char *name, int wanted_chrome)
+{
+    pthread_mutex_lock(&server.lock);
+    server.agent_request_count = 0;
+    pthread_mutex_unlock(&server.lock);
+    go(host, "/uaprobe-top");
+    host_run_for(host, 1500);
+    char states[1200];
+    snprintf(states, sizeof states, "%s",
+             evaluate(browser, "[navigator.userAgent, navigator.vendor, navigator.appVersion, window.workerUa,"
+                               " document.getElementById('f').contentWindow.navigator.userAgent, document.getElementById('f').contentWindow.navigator.vendor,"
+                               " document.getElementById('f').contentWindow.frameWorkerUa, typeof SharedWorker].join('\\n')"));
+    pthread_mutex_lock(&server.lock);
+    char log[4096] = "";
+    int wrong = 0;
+    for (int index = 0; index < server.agent_request_count; index++) {
+        strncat(log, server.agent_requests[index], sizeof log - strlen(log) - 2);
+        strcat(log, "\n");
+        int chrome = strstr(server.agent_requests[index], "Chrome/") != NULL;
+        int honest = strstr(server.agent_requests[index], "Browser/0.0-test") != NULL;
+        wrong |= wanted_chrome ? (!chrome || honest) : (chrome || !honest);
+    }
+    int seen = server.agent_request_count;
+    pthread_mutex_unlock(&server.lock);
+    char label[96];
+    snprintf(label, sizeof label, "%s_every_request", name);
+    check(seen >= 7 && !wrong, label, log);
+    const char *wanted[] = {"/uaprobe-top", "/uaprobe-frame", "/uaprobe-xhr-frame", "/uaprobe-fetch-frame", "/uaprobe-image-frame.png",
+                            "/uaprobe-worker.js", "/uaprobe-fetch-worker"};
+    for (size_t index = 0; index < sizeof wanted / sizeof wanted[0]; index++) {
+        snprintf(label, sizeof label, "%s_saw_%s", name, wanted[index] + 9);
+        check(strstr(log, wanted[index]) != NULL, label, log);
+    }
+    // navigator.vendor is not exposed to workers (HTML: [Exposed=Window]), hence "undefined" there.
+    int navigator_wanted = wanted_chrome ? strstr(states, "Browser/") == NULL && strstr(states, "Chrome/153") != NULL && strstr(states, "Google Inc.") != NULL
+                                         : strstr(states, "Chrome/") == NULL && strstr(states, HONEST_UA) != NULL && strstr(states, "Google Inc.") == NULL;
+    snprintf(label, sizeof label, "%s_navigator_page_frame_workers", name);
+    check(navigator_wanted && strstr(states, "none") == NULL && strstr(states, "\nundefined") != NULL, label, states);
+}
+
 static void site_feature_cases(void)
 {
     char directory[] = "/tmp/browser-features-XXXXXX";
@@ -2276,6 +2349,20 @@ static void site_feature_cases(void)
     host_run_until_loaded(&host, 5000);
     host_run_for(&host, 50);
     check(strstr(title_of(browser), "Chrome/") && strstr(evaluate(browser, "navigator.userAgent"), "Chrome/"), "ua_chrome_everywhere", title_of(browser));
+
+    // #190: with "global ua chrome" every request the page makes says Chrome, whoever made it, and navigator agrees in
+    // the page, the frame and both workers. The page's host decides, also for a frame on another host: "site 127.0.0.1
+    // ua chrome" covers the localhost frame, "site localhost ua chrome" alone does not (the page is not on it).
+    post_command(browser, "config.set", "global ua chrome");
+    ua_probe(&host, browser, "ua_global_chrome", 1);
+    post_command(browser, "config.set", "global ua honest");
+    post_command(browser, "config.set", "site 127.0.0.1 ua chrome");
+    ua_probe(&host, browser, "ua_page_host_chrome_covers_frame_host", 1);
+    post_command(browser, "config.set", "site 127.0.0.1 ua honest");
+    post_command(browser, "config.set", "site localhost ua chrome");
+    ua_probe(&host, browser, "ua_frame_host_chrome_alone_does_not_count", 0);
+    post_command(browser, "config.set", "site localhost ua honest");
+    post_command(browser, "config.set", "global ua honest");
 
     // site.javascript toggles this site and reloads.
     go(&host, "/features-page");
