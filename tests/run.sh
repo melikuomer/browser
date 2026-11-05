@@ -88,6 +88,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
 # The browser core's own pieces (#67): URL rules, session file and page store.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_url.c" "$ROOT/src/c/url.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_url"
+# Undoing Content-Encoding where the platform's HTTP stack did not (#187); inflate is stb_image's, in CORE.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_content_encoding.c" "$ROOT/src/c/content_encoding.c" $CORE -lm -o "$BUILD/test_content_encoding"
 # The media core (#89): demuxers, MIME rules, track buffers and the MSE algorithms; platform-free.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_media.c" "$ROOT/src/c/media.c" "$ROOT/src/c/media_mp4.c" "$ROOT/src/c/media_webm.c" -lm -o "$BUILD/test_media"
@@ -148,6 +151,8 @@ echo "== suite cookies"
 timeout 120 "$BUILD/test_cookies" || failed_suites=$((failed_suites + 1))
 echo "== suite url"
 timeout 120 "$BUILD/test_url" || failed_suites=$((failed_suites + 1))
+echo "== suite content_encoding"
+timeout 120 "$BUILD/test_content_encoding" || failed_suites=$((failed_suites + 1))
 echo "== suite media"
 timeout 300 "$BUILD/test_media" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite mediacodec"

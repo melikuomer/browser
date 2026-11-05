@@ -4455,3 +4455,43 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
 - Not verified: GetCurrentThreadStackLimits on real Windows (documented to return the reservation; the exe was not
   run on Windows); the fiber depth claude.ai/login actually reaches: both live loads (diagnostic build) stayed on the
   Cloudflare challenge (#177's stall), so the sign-in page's React never committed here.
+
+## #187: claude.ai/login under wine: the SyntaxError was gzip bytes run as script; the 15.4 s gap is not explained (2026-11-05)
+
+Inputs: ~/projects/browser-wt/wine/out/c184/live2 (HAR, error log, per-thread CPU), read in place, nothing copied. Live loads of
+https://claude.ai/login for this item: 2 (Linux, diagnostic QuickJS, out/c187/live-loads.txt), both stayed on the Cloudflare
+challenge ("Just a moment..."), so the sign-in page itself was never reached here. Scratch and diagnostic builds: out/c187, not committed.
+
+**(A) What the SyntaxError was.** `js-uncaught https://claude.ai/login native | SyntaxError: unexpected token in expression: ' '` came at
++21.3 s, the moment https://s-cdn.anthropic.com/s.js (19660 B in the HAR, fetch at +20.5 s, 781 ms) finished. That file is gzip-stored on
+Google Cloud Storage: `content-encoding: gzip` and `x-goog-stored-content-encoding: gzip` come back even from a request with no
+Accept-Encoding (curl, checked), 19660 B on the wire, 57981 B inflated. The Win32 skin asks WinHTTP to inflate with
+WINHTTP_OPTION_DECOMPRESSION and ignored the answer. Measured under wine 10.0 (out/c187/winhttp_probe.c): WinHttpSetOption returns FALSE,
+GetLastError 12009 (ERROR_WINHTTP_INVALID_OPTION), the body is 19660 B starting 1f 8b, the Content-Encoding line is still there, with or
+without an explicit Accept-Encoding header. So the core got gzip bytes and evaluated them: the "token" the message prints is the NUL
+terminator QuickJS reads past the end (length 1, shown as a space). Not a parser gap: compiling the inflated file with our QuickJS passes
+(out/c187/compile on out/c187/scripts/s-decoded.js: ok), the gzip file fails; node was not needed.
+Linux was never affected (linux_http.c inflates itself). Real Windows 8.1+ accepts the option, so the owner's Windows exe is probably fine:
+not verified. Windows 7 and wine refuse it.
+Fix: src/c/content_encoding.c (content_encoding_undo, tests/test_content_encoding.c, 11 checks, red first: 6 passed 5 failed against a
+stub) inflates a buffered answer with stb_image's zlib (already linked by image.c) when the option was refused, and takes the
+Content-Encoding and Content-Length lines off, as linux_http.c does. gzip (FNAME/FEXTRA/FCOMMENT/FHCRC handled, first member only),
+zlib-wrapped and raw deflate. br is not touched. Wired in src/win32/win32_platform.c fetch_main; scripts/build-windows.sh lists the file.
+Under wine, same code in the shape of the skin's fetch (out/c187/fix_probe.c, zig cc, wine 10.0): option refused 1, body 19660 B
+before, 57981 B after, byte-identical to `gunzip` of the same download (cmp), compiles in our QuickJS.
+Not covered: a streamed answer (EventSource, fetch body streams) when the option is refused still arrives encoded; no decompression
+size cap (stb allocates what the stream says; WinHTTP's own would too); the exe itself was not driven end to end under wine: typing
+into the URL bar through synthetic X events sends ';' for ':' (wine ignores the Shift state), so three "http;//127.0.0.1;8188/" typings
+reached the old exe as searches and made three google.com requests (the #186 bug, then unmerged in that exe), listed in out/c187/live-loads.txt.
+
+**(B) The 15.4 s gap: not explained.** From the HAR (live2/network-tab1.har): document +0 (624 ms), index-fBQt1y8h.js + three stylesheets
++0.6 s (the CSS files are 225 KB and 2.09 MB), then nothing until +16.088 s, when 33 requests start within 20 ms (edge-api, the CSS
+again as fetch(), main.js, hCaptcha api.js, workers): one task started them. The four hcaptcha /captcha frames answering 403 are at
++21.05 s, after the gap, so they are not what it waited for. Per-thread CPU (live2/cpu.txt through the c184 cpu_summary.py): the core
+thread 300-550 ms/s from +2 to +13.5 s, 20 ms/s from +14.5 to +16 s, 353 ms/s in the second after; a second thread 77-735 ms/s from
++2 to +13.5 s (4.9 s in all; which thread it is: not established, candidates in the source are the image decode worker
+src/c/browser_tab.c:1002, the script-cache writer src/c/script_cache.c:440 and a page Worker). The VM has 2 vCPUs shared with other
+workers and the wine server; the load during that run was not recorded, so "core at 40 %" does not show it was not starved. What the page
+waited for (timer, promise, load event, worker message) is not determined: the Linux loads never left the challenge, so the sign-in
+page's boot was not observed with a trace. Nothing in src/ changed for it. To measure it: a load that reaches /login with a trace of
+timers, fetches and script-start/-end times (the c151 tracetree approach), plus loadavg sampled beside it.

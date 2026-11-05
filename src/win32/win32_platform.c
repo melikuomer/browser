@@ -4,6 +4,7 @@
 #include "win32_skin.h"
 #include "win32_bindings.h"
 #include "download.h"
+#include "content_encoding.h"
 
 #include <shellapi.h>
 
@@ -618,6 +619,7 @@ static DWORD WINAPI fetch_main(void *argument)
     size_t headers_length = 0;
     DWORD status = 0;
     int head_posted = 0;
+    int inflate_ourselves = 0;
     HINTERNET connection = NULL;
 
     URL_COMPONENTS parts;
@@ -666,11 +668,14 @@ static DWORD WINAPI fetch_main(void *argument)
     // Redirects and cookies are the core's policy (platform.h): WinHTTP does neither.
     DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
     WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof features);
-    // Transparent gzip/deflate, as HttpURLConnection does on Android (Windows 8.1 and later;
-    // older ones refuse the option and get the bytes as sent, which the server only compresses
-    // when asked).
+    // Transparent gzip/deflate, as HttpURLConnection does on Android (Windows 8.1 and later).
+    // Older ones, and wine (10.0 answers ERROR_WINHTTP_INVALID_OPTION), refuse the option. That
+    // is not harmless: the server does not only compress when asked (s-cdn.anthropic.com sends
+    // gzip to a request with no Accept-Encoding), so a refused option means gzip bytes under a
+    // Content-Encoding line, which claude.ai/login then ran as script (#187). Buffered answers
+    // are inflated below; a streamed one (EventSource, fetch body) still arrives as sent.
     DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
-    WinHttpSetOption(request, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof decompression);
+    inflate_ourselves = !WinHttpSetOption(request, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof decompression);
     int timeout = (int)job->timeout_ms;
     WinHttpSetTimeouts(request, timeout, timeout, timeout, timeout);
     if (!WinHttpSendRequest(request, job->headers, (DWORD)-1L, job->body ? job->body : WINHTTP_NO_REQUEST_DATA, (DWORD)job->body_length,
@@ -741,6 +746,8 @@ done:
     close_request(job);
     if (connection)
         WinHttpCloseHandle(connection);
+    if (inflate_ourselves && !error && !job->stream && headers && body)
+        content_encoding_undo(headers, &headers_length, &body, &body_length);
     // Every request ends with exactly one complete or end, cancelled ones too: the core keeps
     // a cancelled request's slot until its platform says it is over.
     int empty;
