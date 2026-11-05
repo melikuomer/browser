@@ -807,9 +807,9 @@ static int handle_blocking(Browser *browser, uint32_t kind, const uint8_t *paylo
     (void)opaque;
     if (kind != EVENT_FETCH_COMPLETE && kind != EVENT_FETCH_HEAD && kind != EVENT_FETCH_BODY && kind != EVENT_FETCH_END)
         return 0;
-    uint32_t id;
-    memcpy(&id, payload, 4);
-    FetchSlot *slot = slot_of_id(browser, id);
+    FetchCompleteHead head;
+    memcpy(&head, payload, sizeof head);
+    FetchSlot *slot = slot_of_id(browser, head.id);
     if (!slot || slot->owner != OWNER_BLOCKING)
         return 0;
     fetch_handle_event(browser, kind, payload, length);
