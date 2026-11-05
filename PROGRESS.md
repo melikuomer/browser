@@ -8218,3 +8218,5 @@
 - 17:46 step6 tests/run.sh logs/171925-192-run.log: suites failed 0; layout 301/0/0, style 100/0/0, css 34/0/0, web_globals 538/0/0; wpt_fast passed 273 failed 265 skipped 0 (regressions 0, improved 17); html5lib tokenizer 6976/0/60 tree 1792/0/0; clang 22.1.8, openjdk 21.0.12.1
 - 17:46 Speedometer port 8192 20/20 done true, 20 no error (logs/*-192-speedometer.log); server pid 1622107 stopped
 - 17:48 layout A/B (gcc, base main c60fb4e, 15 rounds, load 0.99): all within noise (hackernews total -0.1 % floor +-1.8, wikipedia +0.3 % +-0.9, kagi +0.6 % +-2.7); logs/*-192-layout-ab*.log
+
+- #192 merged: c192 fast-forwarded into main at c01162f (main was unchanged at c60fb4e while gated; no merge commit needed). Gates as above: suites failed 0, Speedometer 20/20, layout A/B within noise. ASan+UBSan: deferred (owner 2026-11-03). Live loads: 2 curl batches (out/c192/live-loads.txt in the worktree).
