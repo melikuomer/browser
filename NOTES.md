@@ -4709,3 +4709,16 @@ Steps in the order of the brief. Raw counts are in PROGRESS.md; red-first eviden
    same cycle does NOT (the second POST fo is sahibinden's own, after ci); the page then navigates, gets 403 again and starts over. "Turnstile Widget
    seem to have crashed" still printed. CAUTION: this build also has steps 1-3 and the vendor fix, so the change cannot be credited to the UA alone;
    with one live load allowed the two are not separable. Facts only: no clearance was obtained.
+
+## #191: what may read a file: URL
+
+The rule (src/c/browser_fetch.c send_hop) is by who asked. Allowed: a navigation's first hop (URL bar or command line), and the
+markup subresources of a page that is itself a file (sheet, script, image, frame document/sheet/script/image), as Chrome allows.
+Refused: everything a page's script starts (fetch, XHR, EventSource, workers, module imports: OWNER_NET, OWNER_STREAM,
+OWNER_BLOCKING), downloads, and any redirect hop. Measured finding: the JS layer (src/js/net.js scheme check) already refused
+file: in fetch, XHR, EventSource, workers and import(), so the leak the item described was not reachable from those; what was open
+was the core's own wall under it (a direct OWNER_BLOCKING request from a file page read the file: red test
+file_page_script_owner_cannot_read_file). Redirect to file: was already refused (url_resolve), now refused explicitly too.
+Not fixed, not in scope: the prelude's URL getter turns file:///a/b into file://a/b for iframe.src, so an iframe of a file: URL
+from a file page does not load at all today. When that is fixed, a file: frame must get an opaque origin (Chrome does), else the
+parent reads contentDocument of any file. Also: the test server's distinct-path table (hits()) was 64 and full; now 128.
