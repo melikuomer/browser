@@ -234,16 +234,21 @@ static void send_hop(Browser *browser, FetchSlot *slot)
     slot->serial = (slot->serial + 1) & 0xFFFF;
     slot->platform_id = (index + 1) | (slot->serial << 16);
     if (url_is_file(slot->url, strlen(slot->url))) {
-        // A local file (#190), read here: the platforms only speak http. Allowed to a navigation
-        // (its URL came from the URL bar, the command line or url_resolve, which never makes a file:
-        // URL from a web page), and to a page that is itself a file (its sheets, scripts, images,
-        // frames). A web page's own fetch(), XHR or <iframe src> naming a file: is refused: those
-        // URLs come from the page's script, and nothing may let a site read the disk.
+        // A local file (#190), read here: the platforms only speak http. The rule is by who asked:
+        // a navigation (its URL came from the URL bar or the command line; never from a
+        // redirect, see follow_redirect), and the subresources a file: page declares in its markup
+        // (sheet, script, image, frame), which Chrome also lets a local page load. Never the
+        // requests a page's script makes (fetch, XHR, EventSource, workers, module imports,
+        // downloads): a saved HTML file would otherwise read ~/.ssh/id_rsa and post it. Chrome
+        // gives file: pages an opaque origin for the same reason. A web page gets nothing.
         BrowserTab *tab = browser_find_tab(browser, slot->tab);
         const char *page = tab && tab->load && tab->load->generation == slot->generation ? tab->load->final_url : NULL;
         if (!page && tab)
             page = tab->base_url;
-        int allowed = slot->owner == OWNER_DOCUMENT || (page && url_is_file(page, strlen(page)));
+        int markup_owner = slot->owner == OWNER_SHEET || slot->owner == OWNER_SCRIPT || slot->owner == OWNER_IMAGE
+                           || slot->owner == OWNER_FRAME_DOCUMENT || slot->owner == OWNER_FRAME_SHEET
+                           || slot->owner == OWNER_FRAME_SCRIPT || slot->owner == OWNER_FRAME_IMAGE;
+        int allowed = (slot->owner == OWNER_DOCUMENT && slot->hops == 0) || (markup_owner && page && url_is_file(page, strlen(page)));
         char *path = allowed ? url_file_path(slot->arena, slot->url, strlen(slot->url)) : NULL;
         if (!path) {
             post_failure(browser, slot->platform_id, allowed ? "not a readable file URL" : "a web page cannot read local files");
@@ -581,6 +586,18 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
         memset(&failure, 0, sizeof failure);
         failure.final_url = slot->url;
         failure.error = "IOException: redirect to a URL that is not http(s)";
+        failure.started_ms = slot->started_ms;
+        net_end(browser, slot, 0, failure.error, 0);
+        deliver(browser, slot, &failure);
+        return 1;
+    }
+    // A server may not send the browser to the disk (Chrome refuses it too); url_resolve is not
+    // trusted to have said so, since it does resolve absolute URLs of any scheme it knows.
+    if (url_is_file(next, strlen(next))) {
+        FetchAnswer failure;
+        memset(&failure, 0, sizeof failure);
+        failure.final_url = slot->url;
+        failure.error = "IOException: redirect to a local file";
         failure.started_ms = slot->started_ms;
         net_end(browser, slot, 0, failure.error, 0);
         deliver(browser, slot, &failure);

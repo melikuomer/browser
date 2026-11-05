@@ -206,8 +206,9 @@ typedef struct Server {
     int port;
     pthread_t thread;
     pthread_mutex_t lock;
-    char paths[64][128];
-    int hits[64];
+    // 128 distinct request paths: past that hits() stops seeing new ones (it was 64 and full).
+    char paths[128][128];
+    int hits[128];
     int path_count;
     char last_cookie[512];
     char last_image_accept[256];  // the Accept of the last /accept-image request
@@ -223,11 +224,11 @@ static void count_hit(const char *path)
     int index = 0;
     while (index < server.path_count && strcmp(server.paths[index], path) != 0)
         index++;
-    if (index == server.path_count && index < 64) {
+    if (index == server.path_count && index < 128) {
         snprintf(server.paths[index], sizeof server.paths[0], "%.127s", path);
         server.path_count++;
     }
-    if (index < 64)
+    if (index < 128)
         server.hits[index]++;
     pthread_mutex_unlock(&server.lock);
 }
@@ -374,6 +375,9 @@ static void *serve_connection(void *argument)
         respond(connection, 200, "X-Answer: yes\r\n", answer, strlen(answer));
     } else if (strcmp(path, "/cookie-start") == 0) {
         respond(connection, 302, "Location: /cookie-next\r\nSet-Cookie: hop=1; Path=/\r\n", "", 0);
+    } else if (strcmp(path, "/to-file") == 0) {
+        // #191: a web server answering with a redirect to a local file.
+        respond(connection, 302, "Location: file:///etc/hostname\r\n", "", 0);
     } else if (strcmp(path, "/cookie-next") == 0) {
         request_header(request, "Cookie", value[0], sizeof value[0]);
         snprintf(answer, sizeof answer, "<title>cookie %s</title>", value[0]);
@@ -935,8 +939,106 @@ static void network_cases(void)
         host_run_for(&host, 500);
         char *refused_state = evaluate(browser, "r");
         check(strcmp(refused_state, "refused") == 0, "web_page_fetch_of_file_refused", refused_state);
+        // #191: a web server redirecting to a file: URL is refused, for a navigation and for a fetch.
+        go(&host, "/to-file");
+        loaded_url = browser_tab_url(browser, browser_active_tab(browser));
+        check(strncmp(loaded_url, "file://", 7) != 0, "http_redirect_to_file_navigation_refused", loaded_url);
+        go(&host, "/server-timing");
+        evaluate(browser, "var rr = 'pending'; fetch('/to-file').then(function (r) { rr = 'read'; }, function () { rr = 'refused'; }); rr");
+        host_run_for(&host, 500);
+        char *redirect_state = evaluate(browser, "rr");
+        check(strcmp(redirect_state, "refused") == 0, "http_redirect_to_file_fetch_refused", redirect_state);
         unlink(page_path);
         unlink(sheet_path);
+        rmdir(directory);
+    }
+    // #191: a page that is itself a file may load its subresources from disk (as Chrome does) but its
+    // script cannot read the disk. The JS layer already refuses file: in fetch, XHR, EventSource, workers
+    // and module imports (net.js); these pin that, and the last check pins the core's own wall under it.
+    {
+        char directory[] = "/tmp/browser-test-file-script-XXXXXX";
+        check(mkdtemp(directory) != NULL, "file_script_temp_directory", directory);
+        static const uint8_t png[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                                      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+                                      0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
+                                      0x00, 0x05, 0xFE, 0x02, 0xFE, 0xA7, 0x35, 0x81, 0x84, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+                                      0x44, 0xAE, 0x42, 0x60, 0x82};
+        const struct {
+            const char *name;
+            const char *text;
+        } files[] = {
+            {"secret.txt", "secret"},
+            {"lib.js", "window.libLoaded = 'yes';"},
+            {"mod.mjs", "export var leaked = 'module read';"},
+            {"worker.js", "var x = new XMLHttpRequest(); try { x.open('GET', 'secret.txt', false); x.send(); postMessage('read ' + x.status); } catch (e) { postMessage('refused'); }"},
+            {"main.html",
+             "<title>file script</title><script src=lib.js></script><img src=pix.png>"
+             "<script>window.r = {};"
+             "function t(name, p) { p.then(function () { r[name] = 'read'; }, function () { r[name] = 'refused'; }); }"
+             "t('fetch_sibling', fetch('secret.txt')); t('fetch_outside', fetch('file:///etc/hostname'));"
+             "t('module', import('./mod.mjs'));"
+             "var x = new XMLHttpRequest(); x.onload = function () { r.xhr = 'read'; }; x.onerror = function () { r.xhr = 'refused'; };"
+             "x.open('GET', 'file:///etc/hostname'); x.send();"
+             "try { var s = new XMLHttpRequest(); s.open('GET', 'secret.txt', false); s.send(); r.sync = s.status ? 'read' : 'refused'; } catch (e) { r.sync = 'refused'; }"
+             "try { var es = new EventSource('secret.txt'); es.onopen = function () { r.eventsource = 'read'; }; es.onerror = function () { if (!r.eventsource) r.eventsource = 'refused'; }; } catch (e) { r.eventsource = 'refused'; }"
+             "try { var w = new Worker('worker.js'); w.onmessage = function (e) { r.worker = e.data.indexOf('read') == 0 ? 'read' : 'refused'; }; } catch (e) { r.worker = 'refused'; }"
+             "</script>"},
+        };
+        for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+            char path[300];
+            snprintf(path, sizeof path, "%s/%s", directory, files[index].name);
+            FILE *file = fopen(path, "w");
+            if (file) {
+                fputs(files[index].text, file);
+                fclose(file);
+            }
+        }
+        char png_path[300];
+        snprintf(png_path, sizeof png_path, "%s/pix.png", directory);
+        FILE *png_file = fopen(png_path, "wb");
+        if (png_file) {
+            fwrite(png, 1, sizeof png, png_file);
+            fclose(png_file);
+        }
+        char main_path[300];
+        snprintf(main_path, sizeof main_path, "%s/main.html", directory);
+        browser_post_command(host.browser, "tab.new", main_path, strlen(main_path));
+        host_run_until_loaded(&host, 15000);
+        host_run_for(&host, 1000);
+        char *state = evaluate(browser, "window.libLoaded + ' ' + document.images[0].naturalWidth");
+        check(strcmp(state, "yes 1") == 0, "file_page_subresources_still_load", state);
+        const char *keys[] = {"fetch_sibling", "fetch_outside", "module", "xhr", "sync", "eventsource"};
+        for (size_t index = 0; index < sizeof keys / sizeof keys[0]; index++) {
+            char expression[64];
+            char label[64];
+            snprintf(expression, sizeof expression, "String(r.%s)", keys[index]);
+            snprintf(label, sizeof label, "file_page_script_%s_refused", keys[index]);
+            char *value = evaluate(browser, expression);
+            check(strcmp(value, "refused") == 0, label, value);
+        }
+        char *worker_state = evaluate(browser, "String(r.worker)");
+        check(strcmp(worker_state, "read") != 0, "file_page_worker_cannot_read_file", worker_state);
+        char secret_url[400];
+        snprintf(secret_url, sizeof secret_url, "file://%s/secret.txt", directory);
+        FetchSpec spec;
+        memset(&spec, 0, sizeof spec);
+        spec.owner = OWNER_BLOCKING;
+        spec.destination = DESTINATION_SCRIPT;
+        spec.tab = browser_active_tab(browser);
+        spec.url = secret_url;
+        spec.accept = "*/*";
+        FetchSlot *blocked = NULL;
+        int blocked_result = fetch_blocking(browser, &spec, &blocked);
+        check(blocked_result == 0 && blocked && blocked->result_error != NULL && blocked->result_body_length == 0, "file_page_script_owner_cannot_read_file",
+              blocked && blocked->result_error ? blocked->result_error : "read");
+        if (blocked)
+            fetch_release(browser, blocked);
+        for (size_t index = 0; index < sizeof files / sizeof files[0]; index++) {
+            char path[300];
+            snprintf(path, sizeof path, "%s/%s", directory, files[index].name);
+            unlink(path);
+        }
+        unlink(png_path);
         rmdir(directory);
     }
     // #190: the document's Server-Timing header lines reach performance.getEntriesByType('navigation'),
