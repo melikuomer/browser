@@ -4455,3 +4455,64 @@ tree for a build and reverted, never committed). Replay of #169's live1 recordin
 - Not verified: GetCurrentThreadStackLimits on real Windows (documented to return the reservation; the exe was not
   run on Windows); the fiber depth claude.ai/login actually reaches: both live loads (diagnostic build) stayed on the
   Cloudflare challenge (#177's stall), so the sign-in page's React never committed here.
+
+## #185: honest minimal APIs the Turnstile widget read as undefined, and honest network timing (2026-11-05, branch tmin from main f3b0d2e)
+
+Source of the list: #183's trace (NOTES "#183", branch tprof). Rule from the brief: only what a real standards browser on a
+machine without that hardware or feature exposes. Never a made-up device, GPU name, battery or connection value.
+Whether the missing objects were why no second widget-origin `fo` POST went out is a hypothesis (#183); step 9 below says
+what the live load showed.
+
+What landed (code in src/js/webapis.js, canvas.js, messaging.js, prelude.js; tests named in PROGRESS.md):
+- `navigator.permissions` / `Permissions` / `PermissionStatus` (EventTarget). `query({name})` resolves `prompt` for
+  geolocation, notifications, camera, microphone, push, persistent-storage; `clipboard-read` is `denied` and
+  `clipboard-write` `granted` because that is what `navigator.clipboard` here really does (prelude.js, #133). Unknown
+  name, missing or non-object argument: rejected TypeError. Never fires `change`. Not exposed-by-security: available on
+  insecure pages too (Permissions is not [SecureContext]).
+- `navigator.mediaDevices` / `MediaDevices` (EventTarget), secure contexts only (decided when `navigator` is first read,
+  so on an http page `'mediaDevices' in navigator` is false): `enumerateDevices()` resolves `[]`, `getUserMedia()`
+  rejects NotFoundError (TypeError when neither audio nor video is asked), `getSupportedConstraints()` is `{}`,
+  `getDisplayMedia` absent. The `MediaDevices` interface object itself is global on insecure pages too (cheap; a page
+  that probes the name finds a function but no instance).
+- `WebGLRenderingContext`, `WebGL2RenderingContext`: interface objects only (constructor throws TypeError "Illegal
+  constructor"); no constants, no members. `getContext('webgl' | 'experimental-webgl' | 'webgl2' | anything unknown)`
+  already returned null (what Chrome returns with no GPU) and still does. `bitmaprenderer` also null.
+- `CanvasGradient`, `CanvasPattern`: createLinearGradient / createRadialGradient / createConicGradient / createPattern
+  existed as plain objects; they now return real interface instances. Nothing in canvas.js rasterizes, so stops are
+  validated (offset outside [0,1]: IndexSizeError, non-finite: TypeError) and dropped; no first-stop fallback is needed
+  because nothing is painted.
+- `navigator.getGamepads()` returns `[]` (secure contexts only). Chrome returns four nulls, Firefox `[]`; the brief said `[]`.
+- Trusted Types (W3C): `trustedTypes` (TrustedTypePolicyFactory), `createPolicy`, `TrustedTypePolicy` (frozen),
+  `TrustedHTML` / `TrustedScript` / `TrustedScriptURL` (toString, toJSON, constructors throw), `isHTML` / `isScript` /
+  `isScriptURL`, `emptyHTML` / `emptyScript`, `defaultPolicy`, `getAttributeType` / `getPropertyType` for the spec's
+  default sink table (innerHTML/outerHTML, iframe srcdoc, script src/text/innerText/textContent, embed src, object
+  data/codeBase, on* attributes). Sinks here stringify any value, so a wrapper works in innerHTML, insertAdjacentHTML,
+  script.src/text, setAttribute (tested). NOT done: enforcement of `require-trusted-types-for` / `trusted-types` CSP
+  directives (no CSP is read; any policy name any number of times except a second "default"), the default policy is
+  never consulted by a sink, `eval(trustedScript)` sees an object (eval of a non-string returns it unchanged), workers
+  have no `trustedTypes`. `iframe.srcdoc` as a property is not reflected at all in this engine (pre-existing; the test uses
+  setAttribute). Unverified against the spec text: a policy callback returning null/undefined makes `createHTML` return
+  null here; I recall the spec doing that but did not check it.
+- BroadcastChannel (messaging.js): same-origin channels of one name hear each other within one tab, the top page and its
+  same-origin frames, through `native.realmShared()` (hidden from page script). Data is structured-cloned on the way in
+  and again into each receiver's realm; delivery is a task on the receiver's own timers; the sender never hears itself;
+  `close()` stops delivery and `postMessage` after close throws InvalidStateError. NOT done: another tab (tabs are
+  separate runtimes; it needs the core to relay), opaque origins (an "null" origin shares with nothing), workers.
+  A frame that went away leaves a registry entry whose function throws "page gone"; the next post drops it.
+
+Deliberately absent (Chrome-only, non-standard; Firefox and Safari lack them, so a page cannot depend on them):
+NetworkInformation / navigator.connection, NavigatorUAData / navigator.userAgentData, performance.memory, Keyboard /
+navigator.keyboard, GPU / navigator.gpu, Navigator.getBattery (the brief: stays absent). Also left alone, not in the
+list: OfflineAudioContext, RTCPeerConnection, RTCRtpReceiver, SpeechSynthesis, MediaCapabilities (media session part):
+the brief's steps did not cover them.
+
+Network timing (#183 Q2): `done_ms` was `browser_now` taken when the core handled the fetch-complete event
+(netlog.c net_end), so a reply that arrived while the core ran a long script task counted the wait in the queue.
+Now the posting thread (the platform's network thread, in browser_post_fetch_*) stamps the event
+(FetchCompleteHead.posted_ms) and net_head / net_end use that stamp; `seen_ms` is the core's. The view prints
+"(seen +N ms)" after the duration and a note in the timing block only when seen_ms - done_ms > 50 ms
+(NET_SEEN_LATE_MS). Measured by the fake slow core in tests/test_network.c timing_cases: a reply 300 ms after the
+request behind a 900 ms script task read head 1028 / done 1029 ms on the old stamp (log -185-red4.log) and is now
+within 250..600 ms of queued with seen at least 300 ms later (log -185-green4.log). One run each, loopback server, not
+a benchmark. `sent_ms` is still the core's (it is the core that hands the request over). HAR export times come from
+the same fields, so they changed too.
