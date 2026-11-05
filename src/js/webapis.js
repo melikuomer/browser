@@ -93,7 +93,133 @@
     var WebGLRenderingContext = makeInterface('WebGLRenderingContext');
     var WebGL2RenderingContext = makeInterface('WebGL2RenderingContext');
 
+    // ---- Trusted Types -------------------------------------------------------------------
+    // The W3C spec's factory, policies and wrapper types. A wrapper is a platform object
+    // holding one string, and every DOM sink here already turns its argument into a string, so
+    // a TrustedHTML goes into innerHTML as its value. Not done: enforcement. No CSP directive
+    // (require-trusted-types-for, trusted-types) is read, so createPolicy accepts any name any
+    // number of times (except a second "default"), sinks accept plain strings, the default
+    // policy is never consulted by a sink, and eval/Function see a TrustedScript as an
+    // object. A page that depends on enforcement gets none; one that only builds policies
+    // and passes the results along works.
+    var wrapperValues = new WeakMap();
+    var wrapperNames = ['TrustedHTML', 'TrustedScript', 'TrustedScriptURL'];
+    var wrapperTypes = {};
+    wrapperNames.forEach(function (name) {
+        var type = makeInterface(name);
+        wrapperTypes[name] = type;
+        method(type, 'toString', function toString() {
+            var record = wrapperValues.get(this);
+            if (!record || record.type !== name) throw new TypeError('Illegal invocation');
+            return record.value;
+        });
+        method(type, 'toJSON', type.prototype.toString);
+    });
+    function wrap(name, value) {
+        var wrapper = Object.create(wrapperTypes[name].prototype);
+        wrapperValues.set(wrapper, { type: name, value: value });
+        return Object.freeze(wrapper);
+    }
+    function isWrapper(name, value) {
+        var record = value !== null && typeof value === 'object' ? wrapperValues.get(value) : undefined;
+        return record !== undefined && record.type === name;
+    }
+
+    var TrustedTypePolicy = makeInterface('TrustedTypePolicy');
+    var TrustedTypePolicyFactory = makeInterface('TrustedTypePolicyFactory');
+    var policyRecords = new WeakMap();
+    Object.defineProperty(TrustedTypePolicy.prototype, 'name', {
+        get: function () {
+            var record = policyRecords.get(this);
+            if (!record) throw new TypeError('Illegal invocation');
+            return record.name;
+        },
+        configurable: true, enumerable: true
+    });
+    wrapperNames.forEach(function (name) {
+        var methodName = 'create' + name.slice('Trusted'.length);
+        method(TrustedTypePolicy, methodName, function (input) {
+            var record = policyRecords.get(this);
+            if (!record) throw new TypeError('Illegal invocation');
+            if (arguments.length < 1)
+                throw new TypeError("Failed to execute '" + methodName + "' on 'TrustedTypePolicy': 1 argument required, but only 0 present.");
+            var callback = record.callbacks[methodName];
+            if (!callback)
+                throw new TypeError("Policy " + record.name + "'s TrustedType creation callback for " + methodName + ' is not defined.');
+            var result = callback.apply(record.rules, [String(input)].concat(Array.prototype.slice.call(arguments, 1)));
+            // The callback may answer null; the spec returns that as it is rather than wrapping "null".
+            if (result === null || result === undefined) return null;
+            return wrap(name, String(result));
+        });
+    });
+    var defaultPolicy = null;
+    method(TrustedTypePolicyFactory, 'createPolicy', function createPolicy(name, rules) {
+        if (arguments.length < 1)
+            throw new TypeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': 1 argument required, but only 0 present.");
+        var policyName = String(name);
+        var options = rules === undefined || rules === null ? {} : rules;
+        if (typeof options !== 'object' && typeof options !== 'function')
+            throw new TypeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': parameter 2 is not of type 'TrustedTypePolicyOptions'.");
+        if (policyName === 'default' && defaultPolicy !== null)
+            throw new TypeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Policy with name \"default\" already exists.");
+        var callbacks = {};
+        ['createHTML', 'createScript', 'createScriptURL'].forEach(function (methodName) {
+            var callback = options[methodName];
+            if (callback === undefined || callback === null) return;
+            if (typeof callback !== 'function')
+                throw new TypeError("Failed to execute 'createPolicy' on 'TrustedTypePolicyFactory': Failed to read the '" + methodName + "' property from 'TrustedTypePolicyOptions': The provided callback is not a function.");
+            callbacks[methodName] = callback;
+        });
+        var policy = Object.create(TrustedTypePolicy.prototype);
+        policyRecords.set(policy, { name: policyName, callbacks: callbacks, rules: options });
+        Object.freeze(policy);
+        if (policyName === 'default') defaultPolicy = policy;
+        return policy;
+    });
+    Object.defineProperty(TrustedTypePolicyFactory.prototype, 'defaultPolicy', { get: function () { return defaultPolicy; }, configurable: true, enumerable: true });
+    var emptyHTML = wrap('TrustedHTML', '');
+    var emptyScript = wrap('TrustedScript', '');
+    Object.defineProperty(TrustedTypePolicyFactory.prototype, 'emptyHTML', { get: function () { return emptyHTML; }, configurable: true, enumerable: true });
+    Object.defineProperty(TrustedTypePolicyFactory.prototype, 'emptyScript', { get: function () { return emptyScript; }, configurable: true, enumerable: true });
+    method(TrustedTypePolicyFactory, 'isHTML', function isHTML(value) { return isWrapper('TrustedHTML', value); });
+    method(TrustedTypePolicyFactory, 'isScript', function isScript(value) { return isWrapper('TrustedScript', value); });
+    method(TrustedTypePolicyFactory, 'isScriptURL', function isScriptURL(value) { return isWrapper('TrustedScriptURL', value); });
+
+    // The sinks the spec's "Default Tree" names that this engine has: which wrapper type an
+    // element property or attribute takes, or null for a plain string.
+    var htmlNamespace = 'http://www.w3.org/1999/xhtml';
+    function sinkType(tagName, name, elementNamespace, isAttribute) {
+        var tag = String(tagName).toLowerCase();
+        var member = isAttribute ? String(name).toLowerCase() : String(name);
+        var namespace = elementNamespace === null || elementNamespace === undefined || elementNamespace === '' ? htmlNamespace : String(elementNamespace);
+        if (namespace !== htmlNamespace) return null;
+        if (isAttribute && member.slice(0, 2) === 'on') return 'TrustedScript';
+        if (!isAttribute && (member === 'innerHTML' || member === 'outerHTML')) return 'TrustedHTML';
+        if (tag === 'iframe' && member === 'srcdoc') return 'TrustedHTML';
+        if (tag === 'script') {
+            if (member === 'src') return 'TrustedScriptURL';
+            if (!isAttribute && (member === 'text' || member === 'innerText' || member === 'textContent')) return 'TrustedScript';
+        }
+        if (tag === 'embed' && member === 'src') return 'TrustedScriptURL';
+        if (tag === 'object' && (member === 'data' || member === (isAttribute ? 'codebase' : 'codeBase'))) return 'TrustedScriptURL';
+        return null;
+    }
+    method(TrustedTypePolicyFactory, 'getAttributeType', function getAttributeType(tagName, attribute, elementNamespace, attributeNamespace) {
+        if (arguments.length < 2)
+            throw new TypeError("Failed to execute 'getAttributeType' on 'TrustedTypePolicyFactory': 2 arguments required, but only " + arguments.length + ' present.');
+        if (attributeNamespace !== null && attributeNamespace !== undefined && attributeNamespace !== '') return null;
+        return sinkType(tagName, attribute, elementNamespace, true);
+    });
+    method(TrustedTypePolicyFactory, 'getPropertyType', function getPropertyType(tagName, property, elementNamespace) {
+        if (arguments.length < 2)
+            throw new TypeError("Failed to execute 'getPropertyType' on 'TrustedTypePolicyFactory': 2 arguments required, but only " + arguments.length + ' present.');
+        return sinkType(tagName, property, elementNamespace, false);
+    });
+    var trustedTypes = Object.create(TrustedTypePolicyFactory.prototype);
+
     return {
+        TrustedHTML: wrapperTypes.TrustedHTML, TrustedScript: wrapperTypes.TrustedScript, TrustedScriptURL: wrapperTypes.TrustedScriptURL,
+        TrustedTypePolicy: TrustedTypePolicy, TrustedTypePolicyFactory: TrustedTypePolicyFactory, trustedTypes: trustedTypes,
         Permissions: Permissions, PermissionStatus: PermissionStatus, permissions: permissions,
         MediaDevices: MediaDevices, mediaDevices: mediaDevices,
         WebGLRenderingContext: WebGLRenderingContext, WebGL2RenderingContext: WebGL2RenderingContext

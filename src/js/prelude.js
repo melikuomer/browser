@@ -132,7 +132,8 @@
             webapisExports = native.module('webapis')(native, { global: global, domError: domError });
         return webapisExports;
     }
-    ['Permissions', 'PermissionStatus', 'MediaDevices', 'WebGLRenderingContext', 'WebGL2RenderingContext'].forEach(function (name) {
+    ['Permissions', 'PermissionStatus', 'MediaDevices', 'WebGLRenderingContext', 'WebGL2RenderingContext', 'TrustedHTML', 'TrustedScript',
+     'TrustedScriptURL', 'TrustedTypePolicy', 'TrustedTypePolicyFactory', 'trustedTypes'].forEach(function (name) {
         lazy(global, name, function () { return webapisModule()[name]; });
     });
     // The media module (#89): its exports once a page touched media (a MediaSource's object URL

@@ -2883,6 +2883,58 @@ static void test_gamepads(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Trusted Types (W3C spec): the factory, policies, the three wrapper types, and sinks that take
+// the wrapper where a string goes. Enforcement of require-trusted-types-for is not done.
+static void test_trusted_types(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d></div><iframe id=f></iframe>", "https://example.com/");
+    EXPECT(tab, "[typeof trustedTypes, typeof TrustedTypePolicyFactory, typeof TrustedTypePolicy, typeof TrustedHTML, typeof TrustedScript, typeof TrustedScriptURL,"
+                " trustedTypes instanceof TrustedTypePolicyFactory, trustedTypes === window.trustedTypes, Object.prototype.toString.call(trustedTypes),"
+                " trustedTypes.defaultPolicy, (function () { try { new TrustedHTML(); } catch (e) { return e.name; } })(),"
+                " (function () { try { new TrustedTypePolicy(); } catch (e) { return e.name; } })()].join()",
+           "object,function,function,function,function,function,true,true,[object TrustedTypePolicyFactory],,TypeError,TypeError", "trusted_types_interfaces");
+    EXPECT(tab, "var log = [];"
+                "var policy = trustedTypes.createPolicy('app', {"
+                " createHTML: function (input, a, b) { log.push('html:' + input + ':' + a + ':' + b); return input.toUpperCase(); },"
+                " createScript: function (input) { return 'script(' + input + ')'; },"
+                " createScriptURL: function (input) { return 'https://example.com/' + input; } });"
+                "var html = policy.createHTML('<b>x</b>', 1, 2); var script = policy.createScript('s'); var url = policy.createScriptURL('a.js');"
+                "[policy instanceof TrustedTypePolicy, policy.name, html instanceof TrustedHTML, script instanceof TrustedScript, url instanceof TrustedScriptURL,"
+                " String(html), String(script), String(url), html.toString(), JSON.stringify(html), '' + url, log.join(),"
+                " Object.prototype.toString.call(html), Object.prototype.toString.call(script), Object.prototype.toString.call(url)].join('|')",
+           "true|app|true|true|true|<B>X</B>|script(s)|https://example.com/a.js|<B>X</B>|\"<B>X</B>\"|https://example.com/a.js|html:<b>x</b>:1:2|"
+           "[object TrustedHTML]|[object TrustedScript]|[object TrustedScriptURL]", "trusted_types_policy_wraps_callback_results");
+    EXPECT(tab, "[trustedTypes.isHTML(html), trustedTypes.isHTML(script), trustedTypes.isHTML('<b>'), trustedTypes.isScript(script), trustedTypes.isScript(url),"
+                " trustedTypes.isScriptURL(url), trustedTypes.isScriptURL('x'), trustedTypes.isHTML({ toString: function () { return 'x'; } }),"
+                " String(trustedTypes.emptyHTML), String(trustedTypes.emptyScript), trustedTypes.emptyHTML instanceof TrustedHTML,"
+                " trustedTypes.emptyScript instanceof TrustedScript, trustedTypes.emptyHTML === trustedTypes.emptyHTML].join()",
+           "true,false,false,true,false,true,false,false,,,true,true,true", "trusted_types_is_and_empty");
+    EXPECT(tab, "var bare = trustedTypes.createPolicy('bare', {});"
+                "[bare.name, ['createHTML', 'createScript', 'createScriptURL'].map(function (name) {"
+                "  try { bare[name]('x'); return 'no throw'; } catch (e) { return e.name; } }).join(),"
+                " (function () { try { trustedTypes.createPolicy(); } catch (e) { return e.name; } })(),"
+                " trustedTypes.createPolicy('bare', {}) instanceof TrustedTypePolicy, trustedTypes.createPolicy('noRules').name].join('|')",
+           "bare|TypeError,TypeError,TypeError|TypeError|true|noRules", "trusted_types_missing_callbacks_throw");
+    EXPECT(tab, "var thrower = trustedTypes.createPolicy('thrower', { createHTML: function () { throw new RangeError('mine'); } });"
+                "[(function () { try { thrower.createHTML('x'); } catch (e) { return e.name + ':' + e.message; } })(),"
+                " trustedTypes.defaultPolicy,"
+                " trustedTypes.createPolicy('default', { createHTML: function (s) { return 'd' + s; } }) === trustedTypes.defaultPolicy,"
+                " trustedTypes.defaultPolicy.name, trustedTypes.defaultPolicy.createHTML('x').toString(),"
+                " (function () { try { trustedTypes.createPolicy('default', {}); } catch (e) { return e.name; } })()].join('|')",
+           "RangeError:mine||true|default|dx|TypeError", "trusted_types_default_policy_and_callback_errors");
+    EXPECT(tab, "[trustedTypes.getPropertyType('div', 'innerHTML'), trustedTypes.getPropertyType('script', 'src'), trustedTypes.getPropertyType('script', 'text'),"
+                " trustedTypes.getPropertyType('iframe', 'srcdoc'), trustedTypes.getPropertyType('div', 'title'),"
+                " trustedTypes.getAttributeType('script', 'src'), trustedTypes.getAttributeType('div', 'onclick'), trustedTypes.getAttributeType('img', 'src'),"
+                " trustedTypes.getAttributeType('iframe', 'srcdoc')].join()",
+           "TrustedHTML,TrustedScriptURL,TrustedScript,TrustedHTML,,TrustedScriptURL,TrustedScript,,TrustedHTML", "trusted_types_sink_types");
+    EXPECT(tab, "var d = document.getElementById('d'); d.innerHTML = html; var a = d.innerHTML; d.insertAdjacentHTML('beforeend', html);"
+                "var b = d.innerHTML; var s = document.createElement('script'); s.src = url; s.text = script; var f = document.getElementById('f'); f.setAttribute('srcdoc', html);"
+                "d.setAttribute('title', url);"
+                "[a, b, s.getAttribute('src'), s.text, f.getAttribute('srcdoc'), d.getAttribute('title')].join('|')",
+           "<b>X</b>|<b>X</b><b>X</b>|https://example.com/a.js|script(s)|<B>X</B>|https://example.com/a.js", "trusted_types_sinks_stringify");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -2970,6 +3022,7 @@ int main(int argc, char **argv)
     test_webgl_interfaces(process);
     test_canvas_gradient(process);
     test_gamepads(process);
+    test_trusted_types(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
