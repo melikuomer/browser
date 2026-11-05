@@ -1,0 +1,9 @@
+== zig 0.17.0, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/c187/out/browser-diag187.exe
+-rwxrwxr-x 1 meliksah meliksah 3734016 Nov  5 10:23 /home/meliksah/projects/browser-wt/c187/out/browser-diag187.exe
+9cd60e2283fc8167ef21d8b7e9b1dc03ecc97898f76f07657d8555e37657d09c  /home/meliksah/projects/browser-wt/c187/out/browser-diag187.exe
