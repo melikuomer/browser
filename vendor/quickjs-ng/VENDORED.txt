@@ -124,4 +124,4 @@ Local patch (2026-11-05, queue item #185), quickjs.c and quickjs.h, marked "brow
   quickjs.h sha256 before: a5d5066347f9d25a407f258cbeff0696b858aaedfe955b026e60885d49257a61
   quickjs.c sha256 after:  e54b82b95108fcea40daa7810a15d055807abf38fde80db4a8be2ffb6ae32979
   quickjs.h sha256 after:  af1f13c396f37d22b35821fd7dbee52615a43467569db78453d8369515626d41
-  Copies before: snapshots/c185/quickjs.c.pre-c185, snapshots/c185/quickjs.h.pre-c185
+  Copies before: git history (the commit before #185); snapshots/ is untracked
