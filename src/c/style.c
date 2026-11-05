@@ -2421,7 +2421,9 @@ static int grid_track_list(const char *text, size_t length, const UnitContext *u
 }
 
 // One row of grid-template-areas (the text inside the quotes) into cells: a name, or "" for a
-// run of dots. Returns the cell count, -1 past the limit.
+// run of dots. Returns the cell count, -1 past the limit. Whitespace is optional between
+// tokens ("menu.main.aside" is three cells; minifiers write it that way), so a name ends at a
+// dot as well as at a space.
 static int grid_area_row(const char *text, size_t length, const char **cells, size_t *cell_lengths)
 {
     int count = 0;
@@ -2432,13 +2434,11 @@ static int grid_area_row(const char *text, size_t length, const char **cells, si
         if (position >= length)
             break;
         size_t start = position;
-        while (position < length && !is_space(text[position]))
+        int dots = text[position] == '.';
+        while (position < length && !is_space(text[position]) && (text[position] == '.') == dots)
             position++;
         if (count == GRID_TRACK_LIMIT)
             return -1;
-        int dots = 1;
-        for (size_t index = start; index < position; index++)
-            dots = dots && text[index] == '.';
         cells[count] = text + start;
         cell_lengths[count] = dots ? 0 : position - start;
         count++;

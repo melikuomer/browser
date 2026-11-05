@@ -1,0 +1,3 @@
+ld.lld: error: undefined symbol: JS_SetEvalObjectHook
+>>> referenced by js_seam.c:1433 (src/c/js_seam.c:1433)
+>>>               /home/meliksah/.cache/zig/o/f479cc0fd9837ebf630419bdfffccc07/js_seam.o:(page_create)

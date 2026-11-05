@@ -1,0 +1,44 @@
+[request] GET https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000
+[request] GET https://wcpstatic.microsoft.com/mscc/lib/v2/wcp-consent.js
+[request] GET https://js.monitor.azure.com/scripts/c/ms.jsll-4.min.js
+[request] GET https://learn.microsoft.com/static/assets/0.4.03589.8339-b0a05127/scripts/en-us/index-docs.js
+[request] GET https://learn.microsoft.com/static/assets/0.4.03589.8339-b0a05127/styles/site.css
+[request] GET https://learn.microsoft.com/en-us/media/event-banners/banner-ignite-2026.png
+[request] GET https://learn.microsoft.com/en-us/content-nav/site-header/site-header.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/api/taxonomies?name=devlang&locale=en-us
+[request] GET https://learn.microsoft.com/_api/familyTrees/bymoniker/winrt-28000
+[request] GET https://learn.microsoft.com/en-us/banners/index.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/en-us/feature-rollout.json
+[request] GET https://learn.microsoft.com/api/taxonomies?name=devlang&locale=en-us
+[request] GET https://learn.microsoft.com/static/third-party/highlight.js/9.15.25/highlight.pack.js
+[request] POST https://browser.events.data.microsoft.com/OneCollector/1.0/?cors=true&content-type=application/x-json-stream&w=0
+[request] POST https://browser.events.data.microsoft.com/OneCollector/1.0/?cors=true&content-type=application/x-json-stream&w=0
+==== https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 -> https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 (IRandomAccessStreamReference Interface (Windows.Storage.Streams) - Windows apps | Microsoft Learn, load 741 ms)
+TOC load fallback:
+Unable to locate TOC file. URLs attempted: []
+breadcrumb load fallback:
+Unable to locate breadcrumb file. URLs attempted: []
+Site navigation fetching error. Loading static version of site-header.
+Uncaught (in promise) NotSupportedError: Algorithm: Unrecognized name
+    at domError (prelude.js:66:49)
+    at normalize (webcrypto.js:132:19)
+    at normalize (webcrypto.js:125:51)
+    at <anonymous> (webcrypto.js:574:56)
+    at apply (native)
+    at <anonymous> (webcrypto.js:548:72)
+    at <anonymous> (webcrypto.js:525:27)
+    at Promise (native)
+    at operation (webcrypto.js:521:20)
+    at importKey (webcrypto.js:548:34)
+Uncaught NetworkError: Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://learn.microsoft.com/static/third-party/highlight.js/9.15.25/highlight.pack.js' failed to load (HTTP 404). (in worker)
+    at blob:https://learn.microsoft.com/00000000-0000-4000-8000-1adac15c0000:6:133
+  [presents] 5, 23 fetches
+  [end] IRandomAccessStreamReference Interface (Windows.Storage.Streams) - Windows apps | Microsoft Learn

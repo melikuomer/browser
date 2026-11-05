@@ -3054,6 +3054,22 @@ static void test_grid(void)
               near(side->y, notice->y + 19.2f) && near(foot->y, side->y + 19.2f) && near(foot->x, 0),
           "grid_areas_across_rows", detail);
     free(parsed.items);
+    // #192: Learn's minified sheet writes "menu.main.aside" with no spaces. A name stops at a dot
+    // and a run of dots is an empty cell, whitespace or not; read as one name, every area of
+    // the page fell outside the grid and the header sat in a 320 px column.
+    snprintf(html, sizeof html, "%s<div style=\"display:grid;grid-template-columns:40px 10px 1fr;"
+                                "grid-template-areas:'head head head' 'left.right'\"><b style='grid-area:head'>h</b>"
+                                "<b style='grid-area:right'>r</b><b style='grid-area:left'>l</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *head_cell = text_item(&parsed, "h");
+    const Item *left_cell = text_item(&parsed, "l");
+    const Item *right_cell = text_item(&parsed, "r");
+    snprintf(detail, sizeof detail, "h %.1f,%.1f l %.1f,%.1f r %.1f,%.1f", head_cell ? head_cell->x : -1, head_cell ? head_cell->y : -1,
+             left_cell ? left_cell->x : -1, left_cell ? left_cell->y : -1, right_cell ? right_cell->x : -1, right_cell ? right_cell->y : -1);
+    check(head_cell && left_cell && right_cell && near(left_cell->x, 0) && near(right_cell->x, 50) && near(left_cell->y, head_cell->y + 19.2f) &&
+              near(left_cell->y, right_cell->y),
+          "grid_areas_names_split_at_dots_without_spaces", detail);
+    free(parsed.items);
     // Items without a place fill the grid row by row; repeat() and fr share the width.
     snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:repeat(3, 1fr);width:300px'><b>a</b><b>b</b><b>c</b><b>d</b></div>",
              base);

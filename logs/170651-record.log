@@ -1,0 +1,12 @@
+Exception in thread "main" java.lang.UnsatisfiedLinkError: /home/meliksah/projects/browser-wt/c192/out/host/libbrowser.so: /home/meliksah/projects/browser-wt/c192/out/host/libbrowser.so: undefined symbol: net_rows
+	at java.base/jdk.internal.loader.NativeLibraries.load(Native Method)
+	at java.base/jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:331)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:197)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:139)
+	at java.base/jdk.internal.loader.NativeLibraries.findFromPaths(NativeLibraries.java:259)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:251)
+	at java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2451)
+	at java.base/java.lang.Runtime.loadLibrary0(Runtime.java:916)
+	at java.base/java.lang.System.loadLibrary(System.java:2064)
+	at dev.meliksah.browser.Browser.<init>(Browser.java:430)
+	at dev.meliksah.browser.Screenshot.main(Screenshot.java:48)

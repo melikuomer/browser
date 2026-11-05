@@ -1,0 +1,20 @@
+==== https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 -> https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 (IRandomAccessStreamReference Interface (Windows.Storage.Streams) - Windows apps | Microsoft Learn, load 773 ms)
+TOC load fallback:
+Unable to locate TOC file. URLs attempted: []
+breadcrumb load fallback:
+Unable to locate breadcrumb file. URLs attempted: []
+Uncaught (in promise) NotSupportedError: Algorithm: Unrecognized name
+    at domError (prelude.js:66:49)
+    at normalize (webcrypto.js:132:19)
+    at normalize (webcrypto.js:125:51)
+    at <anonymous> (webcrypto.js:574:56)
+    at apply (native)
+    at <anonymous> (webcrypto.js:548:72)
+    at <anonymous> (webcrypto.js:525:27)
+    at Promise (native)
+    at operation (webcrypto.js:521:20)
+    at importKey (webcrypto.js:548:34)
+Uncaught NetworkError: Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://learn.microsoft.com/static/third-party/highlight.js/9.15.25/highlight.pack.js' failed to load (not JavaScript (Content-Type absent)). (in worker)
+    at blob:https://learn.microsoft.com/00000000-0000-4000-8000-140ef9e0a000:6:133
+  [raster] 1920x1017 content 1516 px, whole, 2175 glyphs -> out/c192/before.bgra
+  [presents] 5, 14 fetches

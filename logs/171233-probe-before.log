@@ -1,0 +1,79 @@
+==== --size -> https://--size (HTTP 404, load 5 ms)
+[HTTP 404 for https://--size]
+  [presents] 2, 1 fetches
+==== 1920x1017 -> https://1920x1017 (HTTP 404, load 4 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+  [presents] 4, 2 fetches
+==== --raster -> https://--raster (HTTP 404, load 5 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+[HTTP 404 for https://--raster]
+---- navigated to https://--raster ----
+  [presents] 6, 3 fetches
+==== out/c192/before.bgra -> https://out/c192/before.bgra (HTTP 404, load 5 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+[HTTP 404 for https://--raster]
+---- navigated to https://--raster ----
+[HTTP 404 for https://out/c192/before.bgra]
+---- navigated to https://out/c192/before.bgra ----
+  [presents] 8, 4 fetches
+==== --fonts -> https://--fonts (HTTP 404, load 4 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+[HTTP 404 for https://--raster]
+---- navigated to https://--raster ----
+[HTTP 404 for https://out/c192/before.bgra]
+---- navigated to https://out/c192/before.bgra ----
+[HTTP 404 for https://--fonts]
+---- navigated to https://--fonts ----
+  [presents] 10, 5 fetches
+==== out/fonts -> https://out/fonts (HTTP 404, load 4 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+[HTTP 404 for https://--raster]
+---- navigated to https://--raster ----
+[HTTP 404 for https://out/c192/before.bgra]
+---- navigated to https://out/c192/before.bgra ----
+[HTTP 404 for https://--fonts]
+---- navigated to https://--fonts ----
+[HTTP 404 for https://out/fonts]
+---- navigated to https://out/fonts ----
+  [presents] 12, 6 fetches
+==== https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 -> https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 (IRandomAccessStreamReference Interface (Windows.Storage.Streams) - Windows apps | Microsoft Learn, load 753 ms)
+[HTTP 404 for https://--size]
+[HTTP 404 for https://1920x1017]
+---- navigated to https://1920x1017 ----
+[HTTP 404 for https://--raster]
+---- navigated to https://--raster ----
+[HTTP 404 for https://out/c192/before.bgra]
+---- navigated to https://out/c192/before.bgra ----
+[HTTP 404 for https://--fonts]
+---- navigated to https://--fonts ----
+[HTTP 404 for https://out/fonts]
+---- navigated to https://out/fonts ----
+---- navigated to https://learn.microsoft.com/en-us/uwp/api/windows.storage.streams.irandomaccessstreamreference?view=winrt-28000 ----
+TOC load fallback:
+Unable to locate TOC file. URLs attempted: []
+breadcrumb load fallback:
+Unable to locate breadcrumb file. URLs attempted: []
+Uncaught (in promise) NotSupportedError: Algorithm: Unrecognized name
+    at domError (prelude.js:66:49)
+    at normalize (webcrypto.js:132:19)
+    at normalize (webcrypto.js:125:51)
+    at <anonymous> (webcrypto.js:574:56)
+    at apply (native)
+    at <anonymous> (webcrypto.js:548:72)
+    at <anonymous> (webcrypto.js:525:27)
+    at Promise (native)
+    at operation (webcrypto.js:521:20)
+    at importKey (webcrypto.js:548:34)
+Uncaught NetworkError: Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at 'https://learn.microsoft.com/static/third-party/highlight.js/9.15.25/highlight.pack.js' failed to load (not JavaScript (Content-Type absent)). (in worker)
+    at blob:https://learn.microsoft.com/00000000-0000-4000-8000-13feb67a4000:6:133
+  [presents] 17, 21 fetches

@@ -8212,3 +8212,4 @@
   queueMicrotask/TextEncoder/TextDecoder/customElements/HTMLDetailsElement/AbortController/AbortSignal + "entries" in FormData.prototype +
   toggleAttribute/replaceChildren in Element.prototype + Object.fromEntries, Array flatMap, String trimEnd/matchAll/replaceAll, Promise.allSettled;
   when false the #unsupported-browser div is un-hidden.
+- 17:17 A fixed: src/c/style.c grid_area_row (names end at dots; 'menu.main.aside' was one name). Red logs/*-192A-red.log (layout 300/1/0), green *-192A-green.log (301/0/0). Also fixes most of C (footer returns to the bottom row, rail has its column). Screen out/c192/a.png

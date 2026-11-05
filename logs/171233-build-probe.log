@@ -1,0 +1,5 @@
+In file included from /home/meliksah/projects/browser-wt/c192/tests/site_probe.c:36:
+/home/meliksah/projects/browser-wt/c192/tests/raster_font.h:100:13: error: unused function 'test_font_free' [-Werror,-Wunused-function]
+  100 | static void test_font_free(TestFont *font)
+      |             ^~~~~~~~~~~~~~
+1 error generated.
