@@ -215,6 +215,18 @@ typedef struct FetchSpec {
     const char *initiator; // #112: who asked (a script's URL, "parser"); NULL: from the owner
 } FetchSpec;
 
+// The head of every EVENT_FETCH_* record. posted_ms is read by the platform's network thread when it
+// posts, so the network log can say when the bytes arrived rather than when a busy core got to the
+// event (#185). The tail parts follow the head: headers, body, error.
+typedef struct FetchCompleteHead {
+    int64_t posted_ms;     // browser_now, on the posting thread
+    uint32_t id;
+    int32_t status;
+    uint32_t headers_length;
+    uint32_t body_length;
+    uint32_t error_length; // UINT32_MAX: no error
+} FetchCompleteHead;
+
 // ---- the network log (#112, netlog.c) ------------------------------------------------------------
 //
 // Every request a tab's page makes, as the fetch layer saw it: one NetRecord per request (redirect
@@ -248,6 +260,7 @@ enum {
 #define NET_BODY_PREVIEW (64u * 1024u)
 #define NET_HEADER_BYTES (16u * 1024u)   // a header block longer than this is kept cut
 #define NET_VIEW_MS 3000
+#define NET_SEEN_LATE_MS 50   // the view mentions the core's own time only when it differs from the network's by more
 
 typedef struct NetRecord {
     uint32_t id;           // per tab, from 1, never reused
@@ -264,7 +277,8 @@ typedef struct NetRecord {
     int64_t queued_ms;     // monotonic: fetch_start
     int64_t sent_ms;       // the first hop handed to the platform
     int64_t head_ms;       // the last hop's status line and headers
-    int64_t done_ms;       // 0: in flight
+    int64_t done_ms;       // 0: in flight. When the network side had the last byte (#185)
+    int64_t seen_ms;       // when the core handled that event; later than done_ms while a long task held the core
     char *method;
     char *url;             // as asked
     char *final_url;       // after redirects; NULL: the same
@@ -649,9 +663,9 @@ void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, c
 // sent, the head, body pieces, the end (error NULL: done), and a stop by its owner.
 void net_begin(Browser *browser, FetchSlot *slot, const FetchSpec *spec);
 void net_sent(Browser *browser, FetchSlot *slot, const char *method, const char *headers, size_t headers_length);
-void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length);
+void net_head(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length, int64_t network_ms);
 void net_body(Browser *browser, FetchSlot *slot, const uint8_t *bytes, size_t length);
-void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error);
+void net_end(Browser *browser, FetchSlot *slot, int cancelled, const char *error, int64_t network_ms);
 // Script's note that it refused an answer (CORS) for its request id.
 void net_note_blocked(Browser *browser, BrowserTab *tab, uint32_t request);
 void net_clear(BrowserTab *tab);

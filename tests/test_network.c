@@ -139,6 +139,10 @@ static void *serve_connection(void *argument)
         struct timespec wait = {0, 300000000};
         nanosleep(&wait, NULL);
         respond(connection, 200, "Content-Type: text/plain\r\n", "late", 4);
+    } else if (strcmp(path, "/later") == 0) {
+        struct timespec wait = {0, 300000000};
+        nanosleep(&wait, NULL);
+        respond(connection, 200, "Content-Type: text/plain\r\n", "later", 5);
     } else if (strcmp(path, "/events") == 0) {
         respond(connection, 200, "Content-Type: text/event-stream\r\n", "data: hello\n\n", 13);
     } else if (strcmp(path, "/worker.js") == 0) {
@@ -477,6 +481,45 @@ static void network_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// #185 (#183 Q2): the duration is when the network side got the last byte, not when a busy core got
+// round to the event. The answer to /later arrives about 300 ms after the request, while the page
+// holds the core in a 900 ms script; the old stamp (taken when the core handled the event) read
+// the whole 900 ms, which made every reply behind a long task look slow.
+static void timing_cases(void)
+{
+    char directory[] = "/tmp/test-network-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "timing_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, directory);
+    go(&host, "/second");
+    const char *line = "fetch('/later').then(function () {}); setTimeout(function () { var start = Date.now(); while (Date.now() - start < 900); }, 60);";
+    browser_post_console_line(browser, line, strlen(line));
+    host_run_for(&host, 2500);
+    const NetRecord *later = record_ending(log_of(browser), "/later");
+    char detail[512];
+    snprintf(detail, sizeof detail, "queued %lld head %lld done %lld seen %lld", later ? (long long)later->queued_ms : 0, later ? (long long)later->head_ms : 0,
+             later ? (long long)later->done_ms : 0, later ? (long long)later->seen_ms : 0);
+    check(later && later->done_ms - later->queued_ms >= 250 && later->done_ms - later->queued_ms < 600, "done_is_when_the_network_side_finished", detail);
+    check(later && later->seen_ms - later->done_ms >= 300, "core_observed_time_kept_as_a_second_field", detail);
+    check(later && later->queued_ms <= later->sent_ms && later->sent_ms <= later->head_ms && later->head_ms <= later->done_ms && later->done_ms <= later->seen_ms,
+          "stamps_stay_in_order", detail);
+    Arena *arena = arena_create(1 << 20);
+    RowSink sink;
+    rows_of(browser, arena, &sink);
+    check(rows_contain(&sink, "seen +"), "view_shows_seen_plus_when_the_core_was_late", NULL);
+    const NetRecord *page = record_ending(log_of(browser), "/second");
+    check(page && page->seen_ms - page->done_ms <= 50, "no_gap_when_the_core_was_idle", NULL);
+    arena_destroy(arena);
+    stop(&host);
+    char remove_command[1100];
+    snprintf(remove_command, sizeof remove_command, "rm -rf '%s'", directory);
+    if (system(remove_command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -502,6 +545,7 @@ int main(int argument_count, char **arguments)
         return 1;
     }
     network_cases();
+    timing_cases();
     free(prelude);
     for (uint32_t index = 0; index < module_count; index++)
         free((char *)modules[index].source);
