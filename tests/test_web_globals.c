@@ -2790,6 +2790,99 @@ static void test_dom_exception(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #185: standard APIs a real browser on a machine without the hardware still has, and that
+// challenge widgets read. Each answers what such a browser answers: nothing granted, no
+// devices, no GPU context. Nothing here invents a device or a reading.
+static void test_permissions(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "['geolocation', 'notifications', 'camera', 'microphone', 'push', 'persistent-storage'].forEach(function (name) {"
+                " navigator.permissions.query({ name: name }).then(function (status) {"
+                "  seen.push(name + ':' + status.state + ':' + (status instanceof PermissionStatus) + ':' + status.name); }); });"
+                "navigator.permissions.query({ name: 'no-such-permission' }).catch(function (e) { seen.push('unknown:' + e.name); });"
+                "navigator.permissions.query().catch(function (e) { seen.push('none:' + e.name); });"
+                "[typeof Permissions, typeof PermissionStatus, navigator.permissions instanceof Permissions, navigator.permissions === navigator.permissions,"
+                " Object.prototype.toString.call(navigator.permissions)].join()",
+           "function,function,true,true,[object Permissions]", "permissions_interfaces");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.sort().join(' ')",
+           "camera:prompt:true:camera geolocation:prompt:true:geolocation microphone:prompt:true:microphone none:TypeError "
+           "notifications:prompt:true:notifications persistent-storage:prompt:true:persistent-storage push:prompt:true:push unknown:TypeError",
+           "permissions_query_prompt_and_unknown_rejects");
+    EXPECT(tab, "var status; navigator.permissions.query({ name: 'camera' }).then(function (s) { status = s; });"
+                "typeof PermissionStatus", "function", "permissions_status_setup");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "var fired = 0; status.onchange = function () { fired++; }; status.addEventListener('change', function () { fired++; });"
+                "[status instanceof EventTarget, status.onchange !== null, fired, (function () { try { new PermissionStatus(); } catch (e) { return e.name; } })(),"
+                " (function () { try { new Permissions(); } catch (e) { return e.name; } })()].join()",
+           "true,true,0,TypeError,TypeError", "permissions_status_is_event_target_and_illegal_constructor");
+    js_tab_destroy(tab);
+}
+
+static void test_media_devices(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var seen = [];"
+                "navigator.mediaDevices.enumerateDevices().then(function (list) { seen.push('devices:' + Array.isArray(list) + ':' + list.length); });"
+                "navigator.mediaDevices.getUserMedia({ video: true }).then(function () { seen.push('granted'); }, function (e) {"
+                " seen.push('gum:' + e.name + ':' + (e instanceof DOMException) + ':' + e.code); });"
+                "navigator.mediaDevices.getUserMedia({}).catch(function (e) { seen.push('empty:' + e.name); });"
+                "[typeof MediaDevices, navigator.mediaDevices instanceof MediaDevices, navigator.mediaDevices instanceof EventTarget,"
+                " navigator.mediaDevices === navigator.mediaDevices, Object.prototype.toString.call(navigator.mediaDevices),"
+                " typeof navigator.mediaDevices.getSupportedConstraints(), 'getDisplayMedia' in navigator.mediaDevices].join()",
+           "function,true,true,true,[object MediaDevices],object,false", "media_devices_interface");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')", "devices:true:0 gum:NotFoundError:true:8 empty:TypeError", "media_devices_empty_and_not_found");
+    EXPECT(tab, "var heard = 0; navigator.mediaDevices.addEventListener('devicechange', function () { heard++; });"
+                "navigator.mediaDevices.ondevicechange = function () {}; [heard, (function () { try { new MediaDevices(); } catch (e) { return e.name; } })()].join()",
+           "0,TypeError", "media_devices_event_target");
+    js_tab_destroy(tab);
+    // [SecureContext]: an http page has neither the attribute nor the interface's methods.
+    tab = open(process, "<p>x</p>", "http://example.com/");
+    EXPECT(tab, "[navigator.mediaDevices, 'mediaDevices' in navigator, typeof navigator.getGamepads].join()", ",false,undefined",
+           "media_devices_and_gamepads_need_secure_context");
+    EXPECT(tab, "typeof navigator.permissions", "object", "permissions_available_on_insecure_pages");
+    js_tab_destroy(tab);
+}
+
+static void test_webgl_interfaces(JsProcess *process)
+{
+    JsTab *tab = open(process, "<canvas id=c></canvas>", "https://example.com/");
+    EXPECT(tab, "var c = document.getElementById('c');"
+                "[typeof WebGLRenderingContext, typeof WebGL2RenderingContext,"
+                " ['webgl', 'experimental-webgl', 'webgl2', 'no-such-context', 'bitmaprenderer', ''].map(function (kind) { return c.getContext(kind); }).join('|'),"
+                " [WebGLRenderingContext, WebGL2RenderingContext].map(function (type) { try { new type(); return 'no throw'; } catch (e) { return e.name + ':' + e.message; } }).join(),"
+                " Object.prototype.toString.call(WebGLRenderingContext.prototype), c.getContext('2d') instanceof CanvasRenderingContext2D].join()",
+           "function,function,|||||,TypeError:Illegal constructor,TypeError:Illegal constructor,[object WebGLRenderingContext],true", "webgl_interfaces_and_null_contexts");
+    EXPECT(tab, "var again = document.createElement('canvas'); again.getContext('webgl2') === null && again.getContext('2d') !== null", "true",
+           "webgl_null_does_not_block_2d");
+    js_tab_destroy(tab);
+}
+
+static void test_canvas_gradient(JsProcess *process)
+{
+    JsTab *tab = open(process, "<canvas id=c></canvas>", "https://example.com/");
+    EXPECT(tab, "var x = document.getElementById('c').getContext('2d');"
+                "var linear = x.createLinearGradient(0, 0, 10, 0); var radial = x.createRadialGradient(0, 0, 1, 5, 5, 9);"
+                "[typeof CanvasGradient, linear instanceof CanvasGradient, radial instanceof CanvasGradient, typeof linear.addColorStop,"
+                " linear.addColorStop(0, 'red'), linear.addColorStop(1, 'blue'),"
+                " (function () { try { linear.addColorStop(2, 'red'); } catch (e) { return e.name; } })(),"
+                " (function () { try { new CanvasGradient(); } catch (e) { return e.name; } })(),"
+                " Object.prototype.toString.call(linear), typeof CanvasPattern, x.createPattern(document.getElementById('c'), 'repeat') instanceof CanvasPattern].join()",
+           "function,true,true,function,,,IndexSizeError,TypeError,[object CanvasGradient],function,true", "canvas_gradient_interface");
+    EXPECT(tab, "x.fillStyle = linear; x.fillRect(0, 0, 4, 4); x.fillStyle === linear", "true", "canvas_gradient_as_fill_style");
+    js_tab_destroy(tab);
+}
+
+static void test_gamepads(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    EXPECT(tab, "var pads = navigator.getGamepads(); [Array.isArray(pads), pads.length, 'getBattery' in navigator, typeof navigator.getBattery].join()",
+           "true,0,false,undefined", "gamepads_empty_and_battery_stays_absent");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -2872,6 +2965,11 @@ int main(int argc, char **argv)
     test_toggle_attribute(process);
     test_custom_element_form_fields(process);
     test_copy_commands(process);
+    test_permissions(process);
+    test_media_devices(process);
+    test_webgl_interfaces(process);
+    test_canvas_gradient(process);
+    test_gamepads(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

@@ -8172,3 +8172,5 @@
   suite "exit N"; script exit 1 is the trailing grep. Server stopped by PID 1279218 (0 listening on 8178).
 - Not removed: the 47 + 49 old directories already in /tmp (other runs' leftovers; deleting needs the owner's yes).
 - ASan+UBSan: deferred (owner 2026-11-03). Read inbox up to 2026-10-28 (#131 entry).
+
+- 2026-11-05 #185 (worker w-f82eb1, branch tmin, worktree ~/projects/browser-wt/tmin): steps 1-5 landed. New lazy module src/js/webapis.js (registered in src/c/browser.c, browser.h count 19, Browser.java PRELUDE_MODULES, tests/js_test_util.h): Permissions/PermissionStatus + navigator.permissions (step 1), MediaDevices + navigator.mediaDevices, secure contexts only (2), WebGLRenderingContext/WebGL2RenderingContext interface objects, getContext stays null (3). src/js/canvas.js: CanvasGradient/CanvasPattern interfaces (4). prelude.js: navigator.getGamepads() -> [] on secure pages (5). Red first: logs/*-185-red1.log (suite web_globals: passed 508 failed 11); green: logs/*-185-green1.log (passed 519 failed 0 skipped 0), tests in tests/test_web_globals.c test_permissions .. test_gamepads.

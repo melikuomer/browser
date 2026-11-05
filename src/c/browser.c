@@ -20,7 +20,7 @@
 
 const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT] = {
     "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope",
-    "media", "webcrypto",
+    "media", "webcrypto", "webapis",
 };
 
 // ---- clocks ------------------------------------------------------------------------------------
