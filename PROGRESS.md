@@ -8213,3 +8213,8 @@
   toggleAttribute/replaceChildren in Element.prototype + Object.fromEntries, Array flatMap, String trimEnd/matchAll/replaceAll, Promise.allSettled;
   when false the #unsupported-browser div is un-hidden.
 - 17:17 A fixed: src/c/style.c grid_area_row (names end at dots; 'menu.main.aside' was one name). Red logs/*-192A-red.log (layout 300/1/0), green *-192A-green.log (301/0/0). Also fixes most of C (footer returns to the bottom row, rail has its column). Screen out/c192/a.png
+- 17:18 B,D written up in NOTES.md '#192'; after screenshot reports/screens/learn-irasr-after.png
+- 17:19 step5: display lists (raster_fixtures .bdl, no scripts) main vs c192 at 412 and 1920: dotnet, wikipedia-desktop, github, hackernews, wikipedia identical; learn-irasr 412 identical, 1920 different (the fix). logs/*-192-fixture-diff.log
+- 17:46 step6 tests/run.sh logs/171925-192-run.log: suites failed 0; layout 301/0/0, style 100/0/0, css 34/0/0, web_globals 538/0/0; wpt_fast passed 273 failed 265 skipped 0 (regressions 0, improved 17); html5lib tokenizer 6976/0/60 tree 1792/0/0; clang 22.1.8, openjdk 21.0.12.1
+- 17:46 Speedometer port 8192 20/20 done true, 20 no error (logs/*-192-speedometer.log); server pid 1622107 stopped
+- 17:48 layout A/B (gcc, base main c60fb4e, 15 rounds, load 0.99): all within noise (hackernews total -0.1 % floor +-1.8, wikipedia +0.3 % +-0.9, kagi +0.6 % +-2.7); logs/*-192-layout-ab*.log

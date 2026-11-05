@@ -1,0 +1,6 @@
+In file included from /home/meliksah/projects/browser/src/c/selector.c:11:
+/home/meliksah/projects/browser/src/c/os.h: In function ‘os_thread_stack_low’:
+/home/meliksah/projects/browser/src/c/os.h:101:9: error: implicit declaration of function ‘pthread_getattr_np’; did you mean ‘pthread_attr_init’? [-Wimplicit-function-declaration]
+  101 |     if (pthread_getattr_np(pthread_self(), &attributes) != 0)
+      |         ^~~~~~~~~~~~~~~~~~
+      |         pthread_attr_init
