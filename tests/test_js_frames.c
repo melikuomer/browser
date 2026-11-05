@@ -529,6 +529,55 @@ static void test_frame_element_and_visibility(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// BroadcastChannel (#185): same-origin channels of one name in one tab, across its frames.
+// Cross-tab delivery would need the core to relay between tab runtimes and is not done.
+static void test_broadcast_channel(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=host></div>", "https://example.com/page");
+    EXPECT(tab, "var seen = []; var a = new BroadcastChannel('chat'); var b = new BroadcastChannel('chat'); var other = new BroadcastChannel('other');"
+                "b.onmessage = function (e) { seen.push('b:' + e.data.n + ':' + e.origin + ':' + (e instanceof MessageEvent) + ':' + e.source + ':' + (e.target === b) + ':' + e.lastEventId); };"
+                "a.addEventListener('message', function (e) { seen.push('a-heard-itself'); });"
+                "other.onmessage = function () { seen.push('other-heard'); };"
+                "var original = { n: 1 }; a.postMessage(original); original.n = 2;"
+                "[typeof BroadcastChannel, a.name, a instanceof EventTarget, Object.prototype.toString.call(a), seen.length,"
+                " (function () { try { BroadcastChannel('x'); } catch (e) { return e.name; } })(),"
+                " (function () { try { new BroadcastChannel(); } catch (e) { return e.name; } })(), String(new BroadcastChannel(7).name)].join()",
+           "function,chat,true,[object BroadcastChannel],0,TypeError,TypeError,7", "broadcast_channel_interface_and_async");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')", "b:1:https://example.com:true:null:true:", "broadcast_channel_delivers_a_copy_to_others_not_to_itself");
+    EXPECT(tab, "seen.length = 0; b.close(); a.postMessage({ n: 3 }); var late = new BroadcastChannel('chat'); late.onmessage = function (e) { seen.push('late:' + e.data.n); };"
+                "a.postMessage({ n: 4 }); a.close(); [(function () { try { a.postMessage(1); } catch (e) { return e.name; } })()].join()",
+           "InvalidStateError", "broadcast_channel_post_after_close_throws");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')", "late:4", "broadcast_channel_closed_ones_hear_nothing_and_close_after_post_still_posts");
+    // Frames: a same-origin one hears the top page's channel and answers into the top page; a
+    // cross-origin one is not in the same storage key and hears nothing.
+    EXPECT(tab, "var same = document.createElement('iframe'); document.body.appendChild(same); same.src = 'frame.html'; same.src", "https://example.com/frame.html", "broadcast_frame_requested");
+    char url[512];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    check(frame != 0, "broadcast_same_origin_frame_load", url);
+    load_frame(tab, frame, "<p>f</p>", url,
+               "var heard = []; var channel = new BroadcastChannel('chat');"
+               "channel.onmessage = function (e) { heard.push(e.data.n + ':' + (e.data instanceof Object) + ':' + (e instanceof MessageEvent) + ':' + e.origin); };");
+    EXPECT(tab, "var foreign = document.createElement('iframe'); document.body.appendChild(foreign); foreign.src = 'https://other.example/f.html'; foreign.src", "https://other.example/f.html",
+           "broadcast_cross_origin_frame_requested");
+    frame = take_frame_load(tab, url, sizeof url);
+    check(frame != 0, "broadcast_cross_origin_frame_load", url);
+    load_frame(tab, frame, "<p>g</p>", url, "var heard = []; var channel = new BroadcastChannel('chat'); channel.onmessage = function (e) { heard.push(e.data.n); };");
+    EXPECT(tab, "seen.length = 0; var topChannel = new BroadcastChannel('chat'); topChannel.onmessage = function (e) { seen.push('top:' + e.data.n + ':' + (e.data instanceof Object)); };"
+                "topChannel.postMessage({ n: 5 }); same.contentWindow.channel.postMessage({ n: 6 }); seen.length", "0", "broadcast_across_frames_is_async");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    EXPECT(tab, "[seen.join(' '), same.contentWindow.heard.join(' '), foreign.contentWindow.heard.join(' ')].join('|')",
+           "late:5 late:6 top:6:true|5:true:true:https://example.com|", "broadcast_across_frames_same_origin_only");
+    // A removed frame's channel is dead weight in the registry: posting must not throw, and the others still hear.
+    EXPECT(tab, "seen.length = 0; same.parentNode.removeChild(same); same = null; topChannel.postMessage({ n: 7 }); late.postMessage({ n: 8 }); topChannel.postMessage({ n: 9 }); 'posted'",
+           "posted", "broadcast_after_frame_removed_does_not_throw");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join(' ')", "late:7 top:8:true late:9", "broadcast_after_frame_removed_others_still_hear");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -547,6 +596,7 @@ int main(int argc, char **argv)
     test_history_methods_follow_this(process);
     test_frame_console_settled_unread(process);
     test_frame_element_and_visibility(process);
+    test_broadcast_channel(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

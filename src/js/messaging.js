@@ -81,5 +81,108 @@
         Object.defineProperty(this, 'port1', { value: first, enumerable: true });
         Object.defineProperty(this, 'port2', { value: second, enumerable: true });
     };
-    return { MessageChannel: MessageChannelConstructor, MessagePort: MessagePortConstructor };
+
+    // BroadcastChannel (HTML): channels of one name and one origin hear each other's messages,
+    // never their own. The registry is native.realmShared(), the one object every frame of a
+    // tab reaches (and no page script does), so the page and its same-origin frames hear each
+    // other. Different tabs are different runtimes with no relay between them, so a message
+    // never leaves its tab: a page that expects another tab to answer waits for ever.
+    // Each receiver clones the data into its own realm and delivers from its own task queue,
+    // like a MessagePort; an entry whose frame is gone throws when called and is dropped then.
+    var broadcastRecords = new WeakMap();
+    var broadcastConstructor = null;
+    var broadcastEntries = function () {
+        var registry = native.realmShared();
+        if (!registry.broadcastChannels) registry.broadcastChannels = [];
+        return registry.broadcastChannels;
+    };
+    var buildBroadcastChannel = function () {
+        if (broadcastConstructor) return broadcastConstructor;
+        var recordOf = function (channel) {
+            var record = broadcastRecords.get(channel);
+            if (!record) throw new TypeError('Illegal invocation');
+            return record;
+        };
+        var BroadcastChannel = function BroadcastChannel(name) {
+            if (!(this instanceof BroadcastChannel))
+                throw new TypeError("Failed to construct 'BroadcastChannel': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+            if (arguments.length < 1)
+                throw new TypeError("Failed to construct 'BroadcastChannel': 1 argument required, but only 0 present.");
+            var channel = this;
+            var record = { name: String(name), origin: global.location.origin, closed: false, handlers: {} };
+            record.entry = {
+                record: record,
+                receive: function (copy, senderOrigin) {
+                    var data = native.structuredClone(copy, undefined);
+                    shared.intrinsics.setTimeout(function () {
+                        if (record.closed) return;
+                        var event = new MessageEventConstructor('message', { data: data, origin: senderOrigin });
+                        native.trustEvent(event);
+                        channel.dispatchEvent(event);
+                    }, 0);
+                }
+            };
+            broadcastRecords.set(this, record);
+            broadcastEntries().push(record.entry);
+        };
+        BroadcastChannel.prototype = Object.create(global.EventTarget.prototype);
+        Object.defineProperty(BroadcastChannel.prototype, 'constructor', { value: BroadcastChannel, writable: true, configurable: true });
+        Object.defineProperty(BroadcastChannel.prototype, Symbol.toStringTag, { value: 'BroadcastChannel', configurable: true });
+        Object.defineProperty(BroadcastChannel.prototype, 'name', { get: function () { return recordOf(this).name; }, configurable: true, enumerable: true });
+        BroadcastChannel.prototype.postMessage = function postMessage(message) {
+            var record = recordOf(this);
+            if (arguments.length < 1)
+                throw new TypeError("Failed to execute 'postMessage' on 'BroadcastChannel': 1 argument required, but only 0 present.");
+            if (record.closed) throw new global.DOMException("Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed", 'InvalidStateError');
+            var copy = native.structuredClone(message, undefined);
+            // An opaque origin shares nothing, not even with itself.
+            if (record.origin === 'null') return;
+            var entries = broadcastEntries().slice();
+            for (var index = 0; index < entries.length; index++) {
+                var entry = entries[index];
+                if (entry === record.entry || entry.record.closed || entry.record.name !== record.name || entry.record.origin !== record.origin) continue;
+                try {
+                    entry.receive(copy, record.origin);
+                } catch (error) {
+                    var live = broadcastEntries();
+                    var at = live.indexOf(entry);
+                    if (at >= 0) live.splice(at, 1);
+                }
+            }
+        };
+        BroadcastChannel.prototype.close = function close() {
+            var record = recordOf(this);
+            record.closed = true;
+            var live = broadcastEntries();
+            var at = live.indexOf(record.entry);
+            if (at >= 0) live.splice(at, 1);
+        };
+        // onmessage and onmessageerror: one listener per attribute, added when the page first
+        // sets it, which is where the attribute's place among addEventListener calls comes from.
+        ['message', 'messageerror'].forEach(function (type) {
+            Object.defineProperty(BroadcastChannel.prototype, 'on' + type, {
+                get: function () { return recordOf(this).handlers[type] || null; },
+                set: function (value) {
+                    var record = recordOf(this);
+                    var first = !('wrapper' + type in record);
+                    record.handlers[type] = typeof value === 'function' ? value : null;
+                    if (first) {
+                        record['wrapper' + type] = function (event) {
+                            var handler = record.handlers[type];
+                            if (handler) handler.call(this, event);
+                        };
+                        this.addEventListener(type, record['wrapper' + type]);
+                    }
+                },
+                configurable: true, enumerable: true
+            });
+        });
+        native.platformPrototype(BroadcastChannel.prototype);
+        broadcastConstructor = BroadcastChannel;
+        return BroadcastChannel;
+    };
+    return {
+        MessageChannel: MessageChannelConstructor, MessagePort: MessagePortConstructor,
+        get BroadcastChannel() { return buildBroadcastChannel(); }
+    };
 })

@@ -2567,6 +2567,7 @@
         };
         lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
         lazy(global, 'MessagePort', function () { return buildMessagePorts().MessagePort; });
+        lazy(global, 'BroadcastChannel', function () { return buildMessagePorts().BroadcastChannel; });
         // window.postMessage (HTML; #87): the message is cloned from the calling realm into this one,
         // the event is trusted and says who sent it (origin and source are the caller's: a frame
         // posting to its parent, the parent to a frame, or this window itself), and targetOrigin
