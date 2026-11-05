@@ -17,6 +17,13 @@
 //     --script-cache <dir>            the bytecode cache in that directory
 //     --counters                      print the platform crossings (JNI transitions on Android)
 //     --ua honest|chrome              which User-Agent the pages are told (#86; default: the config's)
+//     --size <W>x<H>                  the viewport and screen in CSS px (default 412x780 at 2.625x; with --size the
+//                                     density is 1, a desktop window)
+//     --raster <out.bgra> --fonts <dir>  after the run, lay the page out at the viewport width and draw the
+//                                     top of it with raster.c (test fonts from <dir>) to a BGRA dump that
+//                                     tests/bgra2png.py turns into a PNG (#192). Text advances come from
+//                                     the host platform's table, glyphs from the test font: the picture
+//                                     shows structure, not exact line breaks.
 //     --summary                       one line per URL: title, final URL, display-list bytes, error
 //                                     lines, fetches (tests/measure/ua-compare.sh reads it)
 #include <stdio.h>
@@ -25,6 +32,8 @@
 
 #include "browser.h"
 #include "host_platform.h"
+#include "raster.h"
+#include "raster_font.h"
 
 static char *read_file(const char *path, size_t *length)
 {
@@ -87,6 +96,11 @@ int main(int argument_count, char **arguments)
     int counters = 0;
     const char *ua = NULL;
     int summary = 0;
+    float viewport_width = 412;
+    float viewport_height = 780;
+    float density = 2.625f;
+    const char *raster_path = NULL;
+    const char *font_directory = "out/fonts";
     Tap taps[16];
     int tap_count = 0;
     for (int index = 1; index < argument_count; index++) {
@@ -133,6 +147,21 @@ int main(int argument_count, char **arguments)
         } else if (strcmp(argument, "--ua") == 0 && value) {
             ua = value;
             index++;
+        } else if (strcmp(argument, "--size") == 0 && value) {
+            float width = 0;
+            float height = 0;
+            if (sscanf(value, "%fx%f", &width, &height) == 2 && width > 0 && height > 0) {
+                viewport_width = width;
+                viewport_height = height;
+                density = 1.0f;
+            }
+            index++;
+        } else if (strcmp(argument, "--raster") == 0 && value) {
+            raster_path = value;
+            index++;
+        } else if (strcmp(argument, "--fonts") == 0 && value) {
+            font_directory = value;
+            index++;
         } else if (strcmp(argument, "--summary") == 0) {
             summary = 1;
         } else if (strcmp(argument, "--script-cache") == 0 && value) {
@@ -173,10 +202,12 @@ int main(int argument_count, char **arguments)
     }
     host.fixtures_only = fixtures_only;
     host.log_requests = log_requests;
-    static const char environment[] = "{\"userAgent\":\"Mozilla/5.0 (Linux; Android 16; Linux) AppleWebKit/537.36 (KHTML, like Gecko) "
+    char environment[1024];
+    snprintf(environment, sizeof environment, "{\"userAgent\":\"Mozilla/5.0 (Linux; Android 16; Linux) AppleWebKit/537.36 (KHTML, like Gecko) "
                                       "Chrome/153.0.0.0 Mobile Safari/537.36\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
                                       "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,"
-                                      "\"maxTouchPoints\":5,\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}";
+                                      "\"maxTouchPoints\":5,\"screenWidth\":%d,\"screenHeight\":%d,\"devicePixelRatio\":%g}",
+             (int)viewport_width, (int)viewport_height, (double)density);
     BrowserConfig config;
     memset(&config, 0, sizeof config);
     config.platform = host_platform_interface(&host);
@@ -187,15 +218,15 @@ int main(int argument_count, char **arguments)
     config.honest_user_agent = "Mozilla/5.0 (Android 16; Mobile) Browser/0.32";
     config.accept_language = "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7";
     config.environment_json = environment;
-    config.environment_length = sizeof environment - 1;
+    config.environment_length = strlen(environment);
     config.prelude = prelude;
     config.prelude_length = prelude_length;
     config.modules = modules;
     config.module_count = module_count;
     config.open_tab = 1;
-    config.viewport_width = 412;
-    config.viewport_height = 780;
-    config.device_pixel_ratio = 2.625f;
+    config.viewport_width = viewport_width;
+    config.viewport_height = viewport_height;
+    config.device_pixel_ratio = density;
     Browser *browser = browser_create(&config);
     if (!browser) {
         fprintf(stderr, "browser_create failed\n");
@@ -267,6 +298,49 @@ int main(int argument_count, char **arguments)
             const char *list = browser_layout(browser, tab, 412, &list_length);
             printf("[summary] %s | title=%s | final=%s | list=%zu | errors=%u | fetches=%llu\n", urls[index], browser_tab_title(browser, tab),
                    browser_tab_url(browser, tab), list ? list_length : 0, errors, (unsigned long long)host.counters.fetch_starts);
+        }
+        if (raster_path) {
+            static TestFont font;
+            if (!test_font_load(&font, font_directory)) {
+                fprintf(stderr, "fonts missing in %s\n", font_directory);
+                return 2;
+            }
+            static FontMetrics font_metrics;
+            test_font_metrics(&font, &font_metrics);
+            size_t list_length = 0;
+            const char *list = browser_layout(browser, tab, viewport_width, &list_length);
+            if (!list) {
+                fprintf(stderr, "no display list\n");
+                return 2;
+            }
+            float content_height;
+            memcpy(&content_height, list + 12, sizeof content_height);
+            float shown = content_height > viewport_height ? viewport_height : content_height;
+            RasterTarget target;
+            target.width = (int32_t)(viewport_width * density + 0.5f);
+            target.height = (int32_t)(shown * density + 0.5f);
+            target.stride = target.width;
+            size_t pixel_count = (size_t)target.width * (size_t)target.height;
+            uint32_t *pixels = calloc(4 + pixel_count, 4);
+            target.pixels = pixels + 4;
+            RasterView view = { density, 0, 0, 0xFFFFFFFFu };
+            RasterPlatform raster_platform = { test_font_glyph, NULL, &font, NULL };
+            RasterStats stats;
+            Arena *raster_frame = arena_create(1 << 20);
+            int whole = raster_draw(&target, &view, &raster_platform, list, list_length, raster_frame, &stats);
+            uint32_t header[4] = { 0x41524742u, (uint32_t)target.width, (uint32_t)target.height, 0 };
+            memcpy(&header[3], &density, sizeof density);
+            memcpy(pixels, header, sizeof header);
+            FILE *output = fopen(raster_path, "wb");
+            if (output) {
+                fwrite(pixels, 4, 4 + pixel_count, output);
+                fclose(output);
+            }
+            printf("  [raster] %dx%d content %.0f px, %s, %u glyphs -> %s\n", target.width, target.height, content_height, whole ? "whole" : "BROKEN",
+                   stats.glyphs, raster_path);
+            arena_destroy(raster_frame);
+            free(pixels);
+            test_font_free(&font);
         }
         printf("  [presents] %llu, %llu fetches\n", (unsigned long long)host.counters.presents, (unsigned long long)host.counters.fetch_starts);
         if (eval)
