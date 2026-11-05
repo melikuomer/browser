@@ -108,6 +108,12 @@ static void typed_urls(void)
     // about: pages (#84) are the core's own: typed or posted, they are addresses, never searches.
     same("typed_about_page", typed(" about:dom ", SEARCH_GOOGLE), "about:dom");
     same("typed_about_scheme_lowercased", typed("ABOUT:Memory?tab=2", SEARCH_GOOGLE), "about:Memory?tab=2");
+    // data: typed into the bar is a navigation, never a search (#186: two live google.com requests by accident).
+    same("typed_data_html", typed("data:text/html,<p>x", SEARCH_GOOGLE), "data:text/html,<p>x");
+    same("typed_data_empty", typed("data:,", SEARCH_GOOGLE), "data:,");
+    same("typed_data_uppercase_scheme", typed(" DATA:text/plain,Hi there", SEARCH_GOOGLE), "data:text/plain,Hi there");
+    same("typed_data_without_comma_is_search", typed("data:nocomma", SEARCH_GOOGLE), "https://www.google.com/search?q=data%3Anocomma");
+    same("typed_javascript_still_search", typed("javascript:alert(1)", SEARCH_GOOGLE), "https://www.google.com/search?q=javascript%3Aalert%281%29");
     same("typed_about_with_space_is_search", typed("about: dom", SEARCH_GOOGLE), "https://www.google.com/search?q=about%3A+dom");
     same("posted_about_page", url_normalize_typed(arena, "about:fetch", 11), "about:fetch");
     check(url_is_about("About:x", 7) && !url_is_about("about", 5) && !url_is_about("https://about:x", 15), "url_is_about_rule", NULL);

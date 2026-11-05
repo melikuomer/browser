@@ -583,6 +583,15 @@ char *url_from_typed(Arena *arena, const char *typed, size_t length, int engine,
         if (page)
             return page;
     }
+    // data: is an address only when typed (links to it stay rejected, see url_resolve). Without
+    // the comma it is not a valid data URL, so the words still go to search. javascript: is
+    // deliberately not handled here.
+    if (length >= 5 && equal_ignoring_case(typed, 5, "data:", 5) && memchr(typed, ',', length)) {
+        char *data_url = copy_text(arena, typed, length);
+        if (data_url)
+            memcpy(data_url, "data:", 5);
+        return data_url;
+    }
     if (url_looks_like_address(typed, length)) {
         char *url = url_normalize_typed(arena, typed, length);
         if (url)
