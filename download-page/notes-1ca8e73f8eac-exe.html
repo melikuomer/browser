@@ -1,0 +1,19 @@
+<p>This is the Windows build after 0d1dc1850f7f. It was built and checked on Linux and has not been run on Windows yet. Its WebSocket and command-line URL were exercised under Wine 10.0 against a local test server only; nothing in it was run against live sites.</p>
+<h2>What changed since 0d1dc1850f7f</h2>
+<ul>
+  <li><b>WebSocket</b> exists now (ws and wss), over the Windows WinHTTP WebSocket calls. Under Wine a page opened, exchanged a text and a binary message with a local echo server and closed cleanly with its own close code. Real Windows has not run it.</li>
+  <li><b>A URL on the command line</b> now opens as the first page. The exe used to ignore it.</li>
+  <li><b>file: addresses</b> and absolute paths load as local files when typed or opened as a page. Web pages cannot read local files, and a local page can only load its own markup subresources (pages, frames, images, styles, scripts), not fetch or XHR them.</li>
+  <li><b>CSS grid:</b> <code>grid-template-areas</code> names now end at dots, which fixes the layout of the Learn page grid.</li>
+  <li><b>Smaller web interfaces:</b> <code>navigator.storage</code>, Notification (always denied) and Server-Timing from the response header.</li>
+  <li><b>Chrome-mode user agent</b> is now used on every request path, and the vendor string follows it.</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>Open about: and check that the build shown is 1ca8e73f8eac.</li>
+  <li>Open a page that uses a WebSocket and note whether it connects, sends and closes.</li>
+  <li>Type a file: address of a local .html file in the address bar: it should show the page.</li>
+  <li>Start the exe from a command prompt with an https address after its name: it should open that page.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b> the same list as the previous build (canvas drawing produces no pixels, no WebP or AVIF on Windows, SVG images are empty boxes, CSS text-indent is not supported, selection inside a text field is whole-field only, downloads have no cancel or resume, icon fonts show their names, YouTube can stop after about a minute, protected video does not play). WebSocket is not on Android in this tree.</p>

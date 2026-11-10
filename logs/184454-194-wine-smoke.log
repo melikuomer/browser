@@ -1,0 +1,8 @@
+http /wstest.html
+echo open
+echo message 18 bytes
+echo message 3 bytes
+echo close 3000 from the page
+http /report
+report open | text:text from the page | binary:1,2,3 | close:3000:true
+wine_websocket: PASS
