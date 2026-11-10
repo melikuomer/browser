@@ -1,0 +1,21 @@
+<!doctype html>
+<title>ws test</title>
+<body>WebSocket test page
+<script>
+// Used by the Windows exe under Wine (NOTES "#193") and any skin that cannot show a title to a script:
+// the server's log is the record. Opens /echo on the server this page came from, sends a text and a
+// binary message, closes with 4000 "from the page", and reports what it saw to /report.
+var seen = [];
+var socket = new WebSocket('ws://' + location.host + '/echo');
+socket.binaryType = 'arraybuffer';
+socket.onopen = function () { seen.push('open'); socket.send('text from the page'); socket.send(new Uint8Array([1, 2, 3])); };
+socket.onmessage = function (event) {
+  seen.push(typeof event.data === 'string' ? 'text:' + event.data : 'binary:' + new Uint8Array(event.data).join(','));
+  if (seen.length === 3) socket.close(3000, 'from the page');
+};
+socket.onerror = function () { seen.push('error'); };
+socket.onclose = function (event) {
+  seen.push('close:' + event.code + ':' + event.wasClean);
+  fetch('/report?' + encodeURIComponent(seen.join(' | ')));
+};
+</script>

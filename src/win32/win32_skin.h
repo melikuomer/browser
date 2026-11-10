@@ -122,6 +122,25 @@ typedef struct FetchJob {
     struct FetchJob *next;  // App.jobs
 } FetchJob;
 
+// One WebSocket (#193; win32_platform.c): WinHTTP does the framing, so unlike the other skins this one
+// does not run src/c/websocket.c. Request lifetime: its thread frees it.
+typedef struct WebSocketJob {
+    struct App *app;
+    struct WebSocketJob *next;  // App.sockets, under App.jobs_lock
+    uint32_t id;
+    wchar_t *url;               // the http(s) form of the ws(s) URL
+    wchar_t *headers;           // "Name: value\r\n" lines, the offered subprotocols' included
+    char *protocols;            // offered, "a, b"
+    uint32_t maximum_message_bytes;
+    CRITICAL_SECTION lock;      // guards request, websocket, closing; held across a send so a close cannot free the handle under it
+    HINTERNET request;          // until the upgrade completes
+    HINTERNET websocket;        // after
+    HANDLE timer;               // the close timeout (a timer-queue timer), once a Close is out
+    int closing;
+    int timed_out;
+    volatile LONG cancelled;
+} WebSocketJob;
+
 typedef struct GlyphCacheEntry {
     uint32_t code_point;
     uint32_t key;           // face bits and pixel size
@@ -213,6 +232,7 @@ typedef struct App {
     uint32_t video_count;
     CRITICAL_SECTION jobs_lock;
     FetchJob *jobs;
+    WebSocketJob *sockets;      // #193, under jobs_lock
 
     // ---- the UI thread's -------------------------------------------------------------------------
     HBITMAP dib;

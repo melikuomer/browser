@@ -5,6 +5,7 @@
 #include "win32_bindings.h"
 #include "download.h"
 #include "content_encoding.h"
+#include "websocket.h"
 
 #include <shellapi.h>
 
@@ -862,6 +863,411 @@ static void platform_fetch_cancel(void *context, uint32_t id)
     LeaveCriticalSection(&app->jobs_lock);
 }
 
+// ---- WebSocket over WinHTTP's WebSocket API (#193) -----------------------------------------------------
+// WinHTTP checks the upgrade answer's Sec-WebSocket-Accept, frames, masks and pings for us. What it does
+// not do is held here: the answer must be a 101 that chose an offered subprotocol and no extension,
+// text messages are validated as UTF-8 (1007), a message over the cap fails the connection (1009), and
+// a Close the peer never answers is cut after 5 s. Events leave exactly as on the other skins: open,
+// messages, then one closed, preceded by error when the close was not clean.
+//
+// Threads: one per socket, blocked in WinHttpWebSocketReceive. The core thread sends and closes
+// directly (platform_ws_send, _close) under the job's lock; a send may block if the network does.
+// Close uses WinHttpWebSocketShutdown, which sends the Close frame and returns, so the receive thread
+// is the one to see the peer's answer.
+
+#define WS_CLOSE_WAIT_MS 5000
+
+static void ws_wake_if(App *app, int empty)
+{
+    if (empty)
+        platform_wake(app);
+}
+
+static void ws_post_failure(App *app, uint32_t id)
+{
+    if (InterlockedCompareExchange(&app->quitting, 0, 0))
+        return;
+    ws_wake_if(app, browser_post_ws_error(app->browser, id));
+    ws_wake_if(app, browser_post_ws_closed(app->browser, id, 1006, "", 0, 0));
+}
+
+static void ws_swap_close(HINTERNET volatile *handle)
+{
+    HINTERNET old = InterlockedExchangePointer((void *volatile *)handle, NULL);
+    if (old)
+        WinHttpCloseHandle(old);
+}
+
+// The close timer: the peer did not answer our Close. Closing the handle fails the thread's receive.
+static VOID CALLBACK ws_close_timeout(PVOID argument, BOOLEAN fired)
+{
+    (void)fired;
+    WebSocketJob *job = argument;
+    EnterCriticalSection(&job->lock);
+    job->timed_out = 1;
+    ws_swap_close(&job->websocket);
+    LeaveCriticalSection(&job->lock);
+}
+
+static const char *ws_header_value(const char *headers, size_t length, const char *name, size_t *value_length)
+{
+    size_t name_length = strlen(name);
+    size_t start = 0;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && headers[end] != '\n')
+            end++;
+        if (end - start > name_length && _strnicmp(headers + start, name, name_length) == 0 && headers[start + name_length] == ':') {
+            size_t at = start + name_length + 1;
+            while (at < end && headers[at] == ' ')
+                at++;
+            size_t stop = end;
+            while (stop > at && (headers[stop - 1] == '\r' || headers[stop - 1] == ' '))
+                stop--;
+            *value_length = stop - at;
+            return headers + at;
+        }
+        start = end + 1;
+    }
+    return NULL;
+}
+
+static int ws_protocol_offered(const char *offered, const char *value, size_t length)
+{
+    if (!offered || length == 0)
+        return 0;
+    size_t at = 0;
+    size_t offered_length = strlen(offered);
+    while (at < offered_length) {
+        while (at < offered_length && (offered[at] == ' ' || offered[at] == ','))
+            at++;
+        size_t end = at;
+        while (end < offered_length && offered[end] != ',')
+            end++;
+        size_t stop = end;
+        while (stop > at && offered[stop - 1] == ' ')
+            stop--;
+        if (stop - at == length && memcmp(offered + at, value, length) == 0)
+            return 1;
+        at = end;
+    }
+    return 0;
+}
+
+static DWORD WINAPI websocket_main(void *argument)
+{
+    WebSocketJob *job = argument;
+    App *app = job->app;
+    Browser *browser = app->browser;
+    int opened = 0;
+    int clean = 0;
+    uint16_t close_code = 1006;
+    char close_reason[WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON_LENGTH + 1];
+    DWORD close_reason_length = 0;
+    HINTERNET connection = NULL;
+    HINTERNET request = NULL;
+    HINTERNET websocket = NULL;
+    uint8_t *message = NULL;
+    size_t message_length = 0;
+    size_t message_capacity = 0;
+    char *headers = NULL;
+    size_t headers_length = 0;
+    int fail_status = 0;
+    close_reason[0] = 0;
+
+    URL_COMPONENTS parts;
+    memset(&parts, 0, sizeof parts);
+    parts.dwStructSize = sizeof parts;
+    wchar_t host[256];
+    wchar_t path[8192];
+    wchar_t extra[8192];
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = sizeof host / sizeof host[0];
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = sizeof path / sizeof path[0];
+    parts.lpszExtraInfo = extra;
+    parts.dwExtraInfoLength = sizeof extra / sizeof extra[0];
+    if (!WinHttpCrackUrl(job->url, 0, 0, &parts))
+        goto done;
+    wchar_t *fragment = wcschr(extra, L'#');
+    if (fragment)
+        *fragment = 0;
+    size_t path_length = wcslen(path);
+    size_t extra_length = wcslen(extra);
+    if (path_length + extra_length + 2 > sizeof path / sizeof path[0])
+        goto done;
+    memcpy(path + path_length, extra, (extra_length + 1) * sizeof(wchar_t));
+    if (path[0] == 0)
+        wcscpy(path, L"/");
+    connection = WinHttpConnect(app->session, host, parts.nPort, 0);
+    request = connection ? WinHttpOpenRequest(connection, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                              parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
+                         : NULL;
+    if (!request)
+        goto done;
+    EnterCriticalSection(&job->lock);
+    job->request = request;
+    int cancelled_early = job->cancelled;
+    LeaveCriticalSection(&job->lock);
+    if (cancelled_early)
+        goto done;
+    WinHttpSetOption(request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, NULL, 0);
+    DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof features);
+    WinHttpSetTimeouts(request, 30000, 30000, 30000, 30000);
+    if (!WinHttpSendRequest(request, job->headers, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request, NULL))
+        goto done;
+    DWORD status = 0;
+    DWORD status_size = sizeof status;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
+                        WINHTTP_NO_HEADER_INDEX);
+    if (status != 101)
+        goto done;
+    headers = answer_headers(request, &headers_length);
+    size_t protocol_length = 0;
+    const char *protocol = headers ? ws_header_value(headers, headers_length, "sec-websocket-protocol", &protocol_length) : NULL;
+    size_t extensions_length = 0;
+    const char *extensions = headers ? ws_header_value(headers, headers_length, "sec-websocket-extensions", &extensions_length) : NULL;
+    if ((protocol && !ws_protocol_offered(job->protocols, protocol, protocol_length)) || (extensions && extensions_length > 0))
+        goto done;
+    websocket = WinHttpWebSocketCompleteUpgrade(request, 0);
+    if (!websocket)
+        goto done;
+    EnterCriticalSection(&job->lock);
+    job->request = NULL;
+    job->websocket = websocket;
+    LeaveCriticalSection(&job->lock);
+    WinHttpCloseHandle(request);
+    request = NULL;
+    opened = 1;
+    if (!InterlockedCompareExchange(&app->quitting, 0, 0))
+        ws_wake_if(app, browser_post_ws_open(browser, job->id, protocol ? protocol : "", protocol ? protocol_length : 0, headers ? headers : "", headers_length));
+    for (;;) {
+        uint8_t chunk[65536];
+        DWORD read = 0;
+        WINHTTP_WEB_SOCKET_BUFFER_TYPE type;
+        DWORD result = WinHttpWebSocketReceive(websocket, chunk, sizeof chunk, &read, &type);
+        if (result != ERROR_SUCCESS)
+            break;
+        if (type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
+            USHORT code = 0;
+            if (WinHttpWebSocketQueryCloseStatus(websocket, &code, close_reason, WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON_LENGTH, &close_reason_length) !=
+                ERROR_SUCCESS) {
+                code = 0;
+                close_reason_length = 0;
+            }
+            close_code = code ? code : 1005;
+            clean = 1;
+            // Answer a Close we did not start (a no-op error when we did: that Close is already out).
+            EnterCriticalSection(&job->lock);
+            if (!job->closing && job->websocket)
+                WinHttpWebSocketShutdown(job->websocket, code ? code : WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, NULL, 0);
+            LeaveCriticalSection(&job->lock);
+            break;
+        }
+        if (message_length + read > job->maximum_message_bytes) {
+            fail_status = 1009;
+            break;
+        }
+        if (message_length + read > message_capacity) {
+            size_t capacity = message_capacity ? message_capacity * 2 : 65536;
+            while (capacity < message_length + read)
+                capacity *= 2;
+            uint8_t *grown = realloc(message, capacity);
+            if (!grown) {
+                fail_status = 1009;
+                break;
+            }
+            message = grown;
+            message_capacity = capacity;
+        }
+        memcpy(message + message_length, chunk, read);
+        message_length += read;
+        if (type == WINHTTP_WEB_SOCKET_BINARY_FRAGMENT_BUFFER_TYPE || type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE)
+            continue;
+        int binary = type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
+        if (!binary && !websocket_utf8_valid(message, message_length)) {
+            fail_status = 1007;
+            break;
+        }
+        if (!InterlockedCompareExchange(&app->quitting, 0, 0))
+            ws_wake_if(app, browser_post_ws_message(browser, job->id, binary, message, message_length));
+        message_length = 0;
+    }
+    if (fail_status) {
+        EnterCriticalSection(&job->lock);
+        if (job->websocket)
+            WinHttpWebSocketShutdown(job->websocket, (USHORT)fail_status, NULL, 0);
+        LeaveCriticalSection(&job->lock);
+    }
+done:
+    (void)opened;
+    if (!InterlockedCompareExchange(&app->quitting, 0, 0)) {
+        if (!clean)
+            ws_wake_if(app, browser_post_ws_error(browser, job->id));
+        ws_wake_if(app, browser_post_ws_closed(browser, job->id, clean ? close_code : 1006, clean ? close_reason : "", clean ? close_reason_length : 0, clean));
+    }
+    if (job->timer)
+        DeleteTimerQueueTimer(NULL, job->timer, INVALID_HANDLE_VALUE);
+    EnterCriticalSection(&job->lock);
+    ws_swap_close(&job->request);
+    ws_swap_close(&job->websocket);
+    LeaveCriticalSection(&job->lock);
+    if (request)
+        WinHttpCloseHandle(request);
+    if (connection)
+        WinHttpCloseHandle(connection);
+    EnterCriticalSection(&app->jobs_lock);
+    for (WebSocketJob **link = &app->sockets; *link; link = &(*link)->next) {
+        if (*link == job) {
+            *link = job->next;
+            break;
+        }
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+    // A sender that found the job before it left the list holds its lock: wait that out.
+    EnterCriticalSection(&job->lock);
+    LeaveCriticalSection(&job->lock);
+    DeleteCriticalSection(&job->lock);
+    free(headers);
+    free(message);
+    free(job->url);
+    free(job->headers);
+    free(job->protocols);
+    free(job);
+    return 0;
+}
+
+static void platform_ws_open(void *context, const PlatformWebSocket *socket)
+{
+    App *app = context;
+    WebSocketJob *job = calloc(1, sizeof *job);
+    int secure = strncmp(socket->url, "wss://", 6) == 0;
+    if (job) {
+        job->app = app;
+        job->id = socket->id;
+        job->maximum_message_bytes = socket->maximum_message_bytes;
+        // WinHTTP knows http and https; the upgrade makes it a WebSocket.
+        size_t url_length = strlen(socket->url);
+        char *http_form = malloc(url_length + 8);
+        if (http_form) {
+            snprintf(http_form, url_length + 8, "%s%s", secure ? "https://" : "http://", socket->url + (secure ? 6 : 5));
+            job->url = utf8_to_wide(http_form, strlen(http_form));
+            free(http_form);
+        }
+        job->protocols = _strdup(socket->protocols ? socket->protocols : "");
+        // The offered subprotocols are a header like the rest; WinHTTP adds the key, version and upgrade.
+        size_t lines_length = socket->headers_length + strlen(job->protocols) + 40;
+        char *lines = malloc(lines_length);
+        if (lines) {
+            memcpy(lines, socket->headers, socket->headers_length);
+            lines[socket->headers_length] = 0;
+            if (job->protocols[0])
+                snprintf(lines + socket->headers_length, lines_length - socket->headers_length, "Sec-WebSocket-Protocol: %s\n", job->protocols);
+            job->headers = request_headers(lines, strlen(lines));
+            free(lines);
+        }
+        InitializeCriticalSection(&job->lock);
+    }
+    if (!job || !job->url || !job->headers || !job->protocols) {
+        if (job) {
+            DeleteCriticalSection(&job->lock);
+            free(job->url);
+            free(job->headers);
+            free(job->protocols);
+            free(job);
+        }
+        ws_post_failure(app, socket->id);
+        return;
+    }
+    EnterCriticalSection(&app->jobs_lock);
+    job->next = app->sockets;
+    app->sockets = job;
+    LeaveCriticalSection(&app->jobs_lock);
+    HANDLE thread = CreateThread(NULL, 256 * 1024, websocket_main, job, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (thread) {
+        CloseHandle(thread);
+        return;
+    }
+    EnterCriticalSection(&app->jobs_lock);
+    for (WebSocketJob **link = &app->sockets; *link; link = &(*link)->next) {
+        if (*link == job) {
+            *link = job->next;
+            break;
+        }
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+    DeleteCriticalSection(&job->lock);
+    free(job->url);
+    free(job->headers);
+    free(job->protocols);
+    free(job);
+    ws_post_failure(app, socket->id);
+}
+
+// Finds the job and returns with its lock held (the list lock released), or NULL.
+static WebSocketJob *ws_find_locked(App *app, uint32_t id)
+{
+    EnterCriticalSection(&app->jobs_lock);
+    for (WebSocketJob *job = app->sockets; job; job = job->next) {
+        if (job->id != id)
+            continue;
+        EnterCriticalSection(&job->lock);
+        LeaveCriticalSection(&app->jobs_lock);
+        return job;
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+    return NULL;
+}
+
+static void platform_ws_send(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    WebSocketJob *job = ws_find_locked(context, id);
+    if (!job)
+        return;
+    if (job->websocket && !job->closing) {
+        static const uint8_t nothing = 0;
+        WinHttpWebSocketSend(job->websocket, binary ? WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE : WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                             length ? (void *)bytes : (void *)&nothing, (DWORD)length);
+    }
+    LeaveCriticalSection(&job->lock);
+}
+
+static void platform_ws_close(void *context, uint32_t id, int code, const char *reason, size_t reason_length)
+{
+    WebSocketJob *job = ws_find_locked(context, id);
+    if (!job)
+        return;
+    if (job->websocket) {
+        if (!job->closing) {
+            job->closing = 1;
+            // WinHTTP cannot send a Close with no code; 1000 is what a page that gave none means.
+            WinHttpWebSocketShutdown(job->websocket, (USHORT)(code ? code : WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS), (void *)reason, (DWORD)reason_length);
+            CreateTimerQueueTimer(&job->timer, NULL, ws_close_timeout, job, WS_CLOSE_WAIT_MS, 0, WT_EXECUTEONLYONCE);
+        }
+    } else {
+        // Still connecting: abandon it. The thread's call fails and it posts the error and the 1006 close.
+        InterlockedExchange(&job->cancelled, 1);
+        ws_swap_close(&job->request);
+    }
+    LeaveCriticalSection(&job->lock);
+}
+
+// Process end: every socket's handles close, so the threads' calls fail and they leave (posting
+// nothing: App.quitting is set).
+static void ws_stop_all(App *app)
+{
+    EnterCriticalSection(&app->jobs_lock);
+    for (WebSocketJob *job = app->sockets; job; job = job->next) {
+        EnterCriticalSection(&job->lock);
+        InterlockedExchange(&job->cancelled, 1);
+        ws_swap_close(&job->request);
+        ws_swap_close(&job->websocket);
+        LeaveCriticalSection(&job->lock);
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+}
+
 // ---- media (#101): win32_media.c does the work; these only pick the App's WindowsMedia ---------
 
 static int platform_media_supports(void *context, const char *codec)
@@ -1005,6 +1411,9 @@ static Platform platform_interface(App *app)
     platform.context = app;
     platform.fetch_start = platform_fetch_start;
     platform.fetch_cancel = platform_fetch_cancel;
+    platform.ws_open = platform_ws_open;
+    platform.ws_send = platform_ws_send;
+    platform.ws_close = platform_ws_close;
     platform.wake = platform_wake_callback;
     platform.request_frame = platform_request_frame;
     platform.monotonic_ms = platform_monotonic;
@@ -1227,6 +1636,7 @@ void platform_stop(App *app)
     // browser_destroy writes the session and cookies: give it time, not forever.
     WaitForSingleObject(app->core_thread, 10000);
     // Fetch threads still running hold the session: closing it fails their calls.
+    ws_stop_all(app);
     WinHttpCloseHandle(app->session);
     for (uint32_t index = 0; index < app->video_count; index++)
         free(app->videos[index].pixels);

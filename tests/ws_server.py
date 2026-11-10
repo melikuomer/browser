@@ -32,6 +32,7 @@ The path is the whole script of a test, so a test names what it wants in its URL
   /silent          accepts, logs a Close it receives, never answers it (the client must give up)
   /drop            accepts, then closes the TCP connection without a close frame
   /log             (plain GET) the server's event log, one line per event, as text
+  /report?TEXT     (plain GET) a page reporting a result: logged as "report TEXT"
 
 Every connection appends lines such as "echo open", "echo close 1000 bye" and
 "echo eof" to the log, which is how a test sees that the server noticed a
@@ -237,6 +238,10 @@ def handle(connection):
         if path == "/log":
             with LOCK:
                 body = ("\n".join(LOG) + "\n").encode()
+            kind = "text/plain"
+        elif path == "/report":
+            log("report " + urllib.parse.unquote(parsed.query))
+            body = b"ok"
             kind = "text/plain"
         elif path == "/cookie-set":
             body = b"set"
