@@ -236,11 +236,14 @@ timeout 600 $CC -O1 -g -shared -fPIC $DEFINES $WARNINGS \
     "$ROOT/src/c/jni_bridge.c" "$ROOT/src/c/jni_browser.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/libbrowser.so"
 timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" \
     "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" "$ROOT/tests/HostSkin.java" \
-    "$ROOT/tests/DomTest.java" "$ROOT/tests/BrowserTest.java"
+    "$ROOT/tests/DomTest.java" "$ROOT/tests/BrowserTest.java" "$ROOT/tests/WebSocketTest.java"
 echo "== suite DomTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" "$ROOT/src/js" || failed_suites=$((failed_suites + 1))
 echo "== suite BrowserTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.BrowserTest "$ROOT/src/js" || failed_suites=$((failed_suites + 1))
+# WebSocket on the Android skin (#196): Browser.java's socket threads over the JNI natives, against tests/ws_server.py.
+echo "== suite WebSocketTest"
+timeout 300 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.WebSocketTest "$ROOT/src/js" "$ROOT/tests/ws_server.py" || failed_suites=$((failed_suites + 1))
 # web-platform-tests (milestone 10): a fixed subset (tests/wpt/fast-subset.txt, a few
 # hundred tests across the directories) against tests/wpt/fast-expected.json; fails on a
 # test that passed and now fails, or fewer passing subtests, not on known failures.
