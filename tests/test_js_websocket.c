@@ -27,6 +27,7 @@ static const char *fixtures;
 static int server_port;
 static pid_t server_pid;
 static int unused_port;
+static int platform_without_websocket;  // case_absent: a platform whose ws_open is NULL (Android until its client exists)
 
 static char *read_file(const char *path, size_t *length)
 {
@@ -55,6 +56,8 @@ static Browser *start(HostPlatform *host)
     BrowserConfig config;
     memset(&config, 0, sizeof config);
     config.platform = host_platform_interface(host);
+    if (platform_without_websocket)
+        config.platform.ws_open = NULL;
     config.user_agent = "Mozilla/5.0 (Linux; Android 16; K) Chrome/153.0.0.0 Mobile Safari/537.36";
     config.honest_user_agent = "Browser/0.0-test";
     config.accept_language = "en-US";
@@ -185,6 +188,20 @@ static void case_basics(void)
              server_port);
     check(strcmp(errors, wanted) == 0, "constructor_and_close_argument_errors", errors);
     stop(&host);
+}
+
+static void case_absent(void)
+{
+    // A platform with no client does not get a class that always fails: the name is not there, so a
+    // feature check (learn.microsoft.com's) says "unsupported" and means it.
+    platform_without_websocket = 1;
+    HostPlatform host;
+    Browser *browser = start(&host);
+    load(&host, browser, "/blank");
+    check(strcmp(evaluate(browser, "[typeof WebSocket, 'WebSocket' in window, typeof globalThis.WebSocket].join()"), "undefined,false,undefined") == 0,
+          "websocket_absent_when_the_platform_has_no_client", evaluate(browser, "typeof WebSocket"));
+    stop(&host);
+    platform_without_websocket = 0;
 }
 
 static void case_echo(void)
@@ -551,6 +568,7 @@ int main(int argument_count, char **arguments)
         return check_summary("js_websocket");
     }
     case_basics();
+    case_absent();
     case_echo();
     case_close_codes();
     case_failures();

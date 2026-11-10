@@ -4784,3 +4784,41 @@ Design (written before the code, followed by it):
   succeeds and the socket fails asynchronously, as Chrome does.
 - **Not here**: permessage-deflate (no extension is offered, so `extensions` is always ""), WebSocketStream, Workers (decided at
   the end of the item).
+
+### #193 what landed, per platform (2026-11-10)
+
+| platform | WebSocket exposed | evidence |
+|---|---|---|
+| host tests | yes, ws:// only (the host platform has no TLS; wss fails as a refused connection) | suite js_websocket 39/0/0 (tests/test_js_websocket.c, real sockets to tests/ws_server.py), suite websocket 72/0/0 (framing, tests/test_websocket.c) |
+| Linux | yes, ws:// and wss:// (system OpenSSL, same trust store and name check as https) | linux_smoke `websocket` and `websocket_untrusted` (tests/linux_smoke/check.sh); suite linux_smoke 31 passed, 1 skipped (example_live, LINUX_SMOKE_OFFLINE=1) |
+| Windows | yes, over WinHTTP's WebSocket API | built (zig 0.17.0, windows_compile 56/0/0) and run under Wine 10.0 with a fresh prefix: echo text and binary, close 3000 "from the page" clean (tests/wine_websocket.sh, logs/*-193-wine-run3.log). Wine is not Windows; not run on Windows |
+| Android | NO | not built: libbrowser.so compiles with the new core (scripts/build.sh --dev, logs/*-193-build-apk-dev.log) but Platform.ws_open is NULL there, so `typeof WebSocket` is "undefined" (test websocket_absent_when_the_platform_has_no_client). Learn's banner stays on Android |
+
+Measured or observed, not inferred:
+- learn-irasr fixture at 1920x1017 (host platform): `typeof WebSocket` is "function", #unsupported-browser has display:none, the picture
+  has no banner (reports/screens/learn-irasr-ws.png). One live load of the Learn page on the Linux build (out/c193/live-loads.txt):
+  `typeof WebSocket=function banner=none`.
+- Speedometer 20/20 done true, no error (logs/*-193-speedometer.log). tests/run.sh: suites failed 0 (logs/111059-193-run.log).
+
+Decisions and sharp edges (all mine, written where the code is too):
+- **Android left out.** The remaining work is a Java socket thread (SSLSocket with SNI, hostname verification through
+  HttpsURLConnection's verifier, system trust) feeding src/c/websocket.c through four JNI natives (new/feed/output/free) and posting
+  with the browser_post_ws_* the host and Linux use. Nothing in the core changes. It could be tested on the host JVM (tests/HostSkin.java,
+  BrowserTest) against tests/ws_server.py, without the emulator. Not done because it is a separate piece of network code that this item
+  could not run on a device, and the owner's rule is not to ship what cannot be exercised.
+- **Mixed content is stricter than Chrome.** ws: from an https page is always a SecurityError, loopback included (Chrome 124+ allows
+  ws://localhost). The brief said refuse; a page on https that wants a local socket cannot have one yet.
+- **Windows deviations** (WinHTTP frames for us): `close()` with no code sends 1000, not an empty Close; a message is received whole
+  in memory before delivery (fragments are joined by the skin, capped at 64 MB, 1009); the 101 answer's subprotocol and "no extension"
+  are checked by the skin; UTF-8 in text messages is checked by the skin (1007). A send runs on the core thread and blocks if the
+  network does (the other skins queue it to the socket's thread). win32_main.c now opens a URL given on the command line (it ignored it).
+- **bufferedAmount** is raised by send() and lowered on the next task: there is no queue to observe below it (the platform takes the
+  message in the same turn). It grows after close() without sending, as the standard says.
+- **Close timeouts**: a Close the peer never answers is cut after 5 s and the page sees error + close 1006 (Linux, host, Windows).
+- **One-socket-per-page ownership**: navigation, reload and tab close ask the platform to close each socket (1001) and clear its page serial; the entry
+  stays until the platform's closed. An iframe removed from a live page does not close its sockets until the page goes (not done).
+- **Workers**: not exposed (WorkerGlobalScope has no WebSocket). It would need the worker's request path (js_worker.c) to carry the
+  four operations and the events back; not trivial, so left out.
+- **Not measured**: any performance claim. Message throughput, memory per socket and thread cost were not benchmarked.
+- **Not verified**: wss against a real server on the internet; TLS renegotiation inside a WebSocket on Linux (WANT_WRITE on a read maps to
+  "wait for readable", which could stall a TLS 1.2 renegotiation); Windows behaviour outside Wine; permessage-deflate (never offered).
