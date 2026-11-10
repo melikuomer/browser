@@ -59,7 +59,7 @@ LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
 # The last APK handed over was m58 with versionCode 46.
-VERSION_CODE=47
+VERSION_CODE=48
 source "$ROOT/scripts/release-name.sh"
 if [ -n "$DEV" ]; then
     COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
