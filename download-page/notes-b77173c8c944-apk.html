@@ -1,0 +1,24 @@
+<p>The Android build after 50b42ad28d9e (versionCode 48). Built and checked on the computer; nothing was run on a phone. WebSocket on Android in particular has run only on the computer's Java VM against a local test server.</p>
+<h2>What changed since 50b42ad28d9e</h2>
+<ul>
+  <li><b>WebSocket works on Android</b> (<code>ws:</code> and <code>wss:</code>). Pages that check for it, such as learn.microsoft.com (it showed "This browser is no longer supported"), should now see a browser that has it. The socket runs on its own threads; the protocol code is the same as the Linux and Windows builds use. A certificate that is untrusted or names another host fails the connection; nothing is switched off.</li>
+  <li><b>about:network</b> and a per-tab request log with HAR export; the core can also draw the phone's toolbar and panels (<code>android.chrome core</code>), but the default is still the native toolbar, so nothing looks different unless you switch it.</li>
+  <li><b>More web APIs</b> for pages that probe the browser: <code>crypto.subtle</code> (SHA, HMAC, AES-GCM, P-256 ECDH), Trusted Types, BroadcastChannel within a tab, honest minimal Permissions / MediaDevices / WebGL interfaces, <code>navigator.storage</code>, <code>Notification</code> (always denied), <code>document.visibilityState</code>, <code>frameElement</code>, an ErrorEvent for uncaught exceptions, <code>DOMException</code> inside frames, <code>atob</code> in C.</li>
+  <li><b>Page fixes</b> found on live sites: myanimelist layout (abspos clipping, live getElementsBy*, z-index, shrink-to-fit), group opacity paints as one layer, a block-level ::before/::after with <code>clear</code> clears floats, <code>grid-template-areas</code> with dotted names, favicon ICO decoding, images in frames fire load/error, scripts blocked by wrong MIME type or nosniff as Chrome does, <code>data:</code> addresses open instead of going to search.</li>
+  <li><b>Console and error log</b>: <code>console.*</code> keeps logged objects unread until the console is shown (cheaper), <code>console.error</code> keeps an error's text, and the error log gets one entry on the first JavaScript out-of-memory of a page load. The JavaScript stack limit follows the thread's real stack.</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>Open learn.microsoft.com: the "This browser is no longer supported" banner should be gone.</li>
+  <li>Any page that opens a WebSocket (a chat or live-ticker demo, for example): it should connect and show messages. Then close the tab and reopen it; it should not hang.</li>
+  <li>Switch between Wi-Fi and mobile data, or lock the phone for a minute, while a socket page is open; say what the page does (the code has no reconnect or keepalive, so a dropped connection should end with the page's close event).</li>
+  <li>Open about: and check the build shown is b77173c8c944.</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>WebSocket on Android is untested on a phone: Android's TLS library and network changes were not exercised. Workers have no WebSocket. No ping keepalive, no reconnect.</li>
+  <li>No text selection or copy on Android (no long-press handles); a page's copy button does nothing visible.</li>
+  <li>Downloads over 32 MB fail on Android (held in memory before the share sheet); no cancel or retry.</li>
+  <li>Icon fonts show their names as text. YouTube can still stop after about a minute. Protected (DRM) video does not play.</li>
+</ul>
