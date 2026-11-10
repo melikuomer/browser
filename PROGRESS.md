@@ -8220,3 +8220,5 @@
 - 17:48 layout A/B (gcc, base main c60fb4e, 15 rounds, load 0.99): all within noise (hackernews total -0.1 % floor +-1.8, wikipedia +0.3 % +-0.9, kagi +0.6 % +-2.7); logs/*-192-layout-ab*.log
 
 - #192 merged: c192 fast-forwarded into main at c01162f (main was unchanged at c60fb4e while gated; no merge commit needed). Gates as above: suites failed 0, Speedometer 20/20, layout A/B within noise. ASan+UBSan: deferred (owner 2026-11-03). Live loads: 2 curl batches (out/c192/live-loads.txt in the worktree).
+
+- #193 (worker w-b82960) 2026-11-10: read inbox (no new entry past #192's), claude-usage weekly 5 %, df / free 11.5 GB; worktree ~/projects/browser-wt/c193 branch c193 from main 8fceb4f. NOTES.md "#193" design written. tests/ws_server.py written (stdlib; handshake RFC example accept verified by hand: echo, close, /log).

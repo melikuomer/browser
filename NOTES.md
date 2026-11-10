@@ -4750,3 +4750,37 @@ line breaks are approximate; the structure is what it shows. Before/after: repor
   private use area); css.c:1274 skips @font-face whole, so the PUA characters get the fallback font's tofu. Needs web font
   loading in all three shells (fetch, decode woff2/woff/ttf, register a face by family, per-platform glyph lookup) plus raster.c
   glyphs from it: more than a day. The same gap affects every icon-font site (libgen's button label, F7 of the #126 write-up).
+
+## #193 WebSocket (RFC 6455 + WHATWG WebSockets), a real client
+
+Why: learn.microsoft.com un-hides "This browser is no longer supported" unless `typeof WebSocket=="function"` (#192 B); DDoS-Guard's
+challenge also needs wss (#126 F1). A class whose connections always fail was refused in #192 and again here: it makes the feature
+check say "supported" for something that cannot connect. So WebSocket is exposed on a platform only when that platform's
+Platform.ws_open exists and connects; where it is NULL the global is absent and feature checks fail cleanly.
+
+Design (written before the code, followed by it):
+
+- **Sans-io framing module** src/c/websocket.c/.h: one connection state machine over a byte stream. The skin reads bytes from a
+  socket and calls websocket_feed; the module parses the handshake answer (101, Upgrade, Connection, Sec-WebSocket-Accept via
+  webcrypto SHA-1, subprotocol must be one that was offered, an extension is a failure because none is offered), frames (7/16/64-bit
+  lengths, fragments reassembled, control frames between fragments, ping answered with pong, close handshake, text validated as
+  UTF-8 -> 1007, reserved bits -> 1002, a MASKED server frame -> 1002, bad close codes -> 1002, message over the cap -> 1009) and
+  appends what must go out (pong, close echo) to its out buffer; websocket_send/close add masked client frames (a fresh random
+  mask per frame from os_random_bytes). Events (open, message, closed, error) go to a sink callback. Linux, host and Android use it
+  as is; Windows does not (WinHTTP's WebSocket API frames for it).
+- **Platform hooks at message level** (platform.h): ws_open(id, url, protocols, request headers), ws_send(id, binary, bytes),
+  ws_close(id, code, reason); answers browser_post_ws_open / _message / _closed / _error. Exactly one `closed` per open, the way a
+  fetch has exactly one answer; ws_close after closed is a no-op, so a race between the page and the network is harmless.
+- **Core** (src/c/browser_ws.c): owns the table of sockets, id -> (tab, page serial, JS id). A socket belongs to the page that made
+  it: navigation, reload, tab close and process end call ws_close(1001) and drop the entry, so no event reaches a later page (the
+  page serial is checked on every answer, as for fetch). Policy before the platform is asked: ws/wss only (http/https mapped in JS),
+  no file: pages, no ws: from an https page (mixed content; SecurityError in JS and refused again here), Fetch's "bad ports" refused,
+  Cookie from the jar as a same-site top-level fetch would send it, Origin always, User-Agent as for the page; Set-Cookie of the 101
+  stored in the jar.
+- **JS** (src/js/net.js): the WHATWG WebSocket on EventTarget, queued to the core like fetch (NetRequest kind 5, native.ws), events
+  delivered by a hook the way netChunk is.
+- **Caps**: a message over 64 MB fails the connection (the frame module answers 1009); 255 open sockets per page, Chrome's number (it
+  counts per host; per page is the simple bound that still stops a page opening thousands of threads). Past it the constructor
+  succeeds and the socket fails asynchronously, as Chrome does.
+- **Not here**: permessage-deflate (no extension is offered, so `extensions` is always ""), WebSocketStream, Workers (decided at
+  the end of the item).
