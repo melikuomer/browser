@@ -407,6 +407,11 @@ int http_start(App *app);
 void http_stop(App *app);
 void http_fetch_start(void *context, const PlatformRequest *request);
 void http_fetch_cancel(void *context, uint32_t id);
+// WebSocket (#193), linux_http.c over src/posix/websocket_link.h.
+struct PlatformWebSocket;
+void http_ws_open(void *context, const struct PlatformWebSocket *socket);
+void http_ws_send(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length);
+void http_ws_close(void *context, uint32_t id, int code, const char *reason, size_t reason_length);
 
 // ---- linux_text.c ---------------------------------------------------------------------------------------
 

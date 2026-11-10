@@ -1,0 +1,13 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/c193/out/browser-dev-linux
+-rwxrwxr-x 1 meliksah meliksah 3282344 Nov 10 10:52 /home/meliksah/projects/browser-wt/c193/out/browser-dev-linux
+51d4271131adae521dff9732f61cdf69f1166225947c46474bc6098df38bd7ea  /home/meliksah/projects/browser-wt/c193/out/browser-dev-linux
+
+real	1m43.650s
+user	1m38.340s
+sys	0m4.990s

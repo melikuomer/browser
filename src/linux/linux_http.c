@@ -53,6 +53,7 @@
 #include <zlib.h>
 
 #include "linux_skin.h"
+#include "../posix/websocket_link.h"
 
 #define CANCELLED "IOException: Canceled"
 #define PER_HOST_LIMIT 6
@@ -1399,6 +1400,236 @@ done:
     return NULL;
 }
 
+// ---- WebSocket (#193) --------------------------------------------------------------------------------------
+// src/posix/websocket_link.h drives the socket; this is the Linux half: the connection (the same
+// racing connect and OpenSSL setup as an exchange, with the same SNI, name check and trust store:
+// a wss: certificate is judged exactly as an https: one), TLS read and write for the link's
+// non-blocking loop, and the posts into the core. The connect step is registered as an HttpJob
+// (id 0, never a fetch's) so a shutdown of the process cancels it like any other.
+
+static void ws_post_open(void *context, uint32_t id, const char *protocol, size_t protocol_length, const char *headers, size_t headers_length)
+{
+    App *app = context;
+    pthread_mutex_lock(&app->http.lock);
+    int empty = !stopping && browser_post_ws_open(app->browser, id, protocol, protocol_length, headers, headers_length);
+    pthread_mutex_unlock(&app->http.lock);
+    if (empty)
+        platform_wake(app);
+}
+
+static void ws_post_message(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    App *app = context;
+    pthread_mutex_lock(&app->http.lock);
+    int empty = !stopping && browser_post_ws_message(app->browser, id, binary, bytes, length);
+    pthread_mutex_unlock(&app->http.lock);
+    if (empty)
+        platform_wake(app);
+}
+
+static void ws_post_closed(void *context, uint32_t id, int code, const char *reason, size_t reason_length, int clean)
+{
+    App *app = context;
+    pthread_mutex_lock(&app->http.lock);
+    int empty = !stopping && browser_post_ws_closed(app->browser, id, code, reason, reason_length, clean);
+    pthread_mutex_unlock(&app->http.lock);
+    if (empty)
+        platform_wake(app);
+}
+
+static void ws_post_error(void *context, uint32_t id)
+{
+    App *app = context;
+    pthread_mutex_lock(&app->http.lock);
+    int empty = !stopping && browser_post_ws_error(app->browser, id);
+    pthread_mutex_unlock(&app->http.lock);
+    if (empty)
+        platform_wake(app);
+}
+
+// The link is looked up under websocket_links_lock by its caller; the job is found by address in
+// Http.jobs, so a link whose thread already freed its job cancels nothing.
+static void ws_cancel_connect(WebSocketLink *link)
+{
+    HttpJob *wanted = link->skin;
+    App *app = wanted->app;
+    pthread_mutex_lock(&app->http.lock);
+    for (HttpJob *job = app->http.jobs; job; job = job->next) {
+        if (job != wanted)
+            continue;
+        job->cancelled = 1;
+        if (job->socket >= 0)
+            shutdown(job->socket, SHUT_RDWR);
+    }
+    pthread_mutex_unlock(&app->http.lock);
+}
+
+static long ws_tls_read(WebSocketStream *stream, void *bytes, size_t length)
+{
+    SSL *tls = stream->tls;
+    ERR_clear_error();
+    int count = SSL_read(tls, bytes, length > (1u << 30) ? 1 << 30 : (int)length);
+    if (count > 0)
+        return count;
+    int error = SSL_get_error(tls, count);
+    if (error == SSL_ERROR_ZERO_RETURN)
+        return 0;
+    if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE)
+        return WEBSOCKET_LINK_WOULD_BLOCK;
+    if (error == SSL_ERROR_SYSCALL && errno == 0)
+        return 0;  // a TCP close without close_notify: the Close handshake, not TLS, says whether it was clean
+    return -1;
+}
+
+static long ws_tls_write(WebSocketStream *stream, const void *bytes, size_t length)
+{
+    SSL *tls = stream->tls;
+    ERR_clear_error();
+    int count = SSL_write(tls, bytes, length > (1u << 30) ? 1 << 30 : (int)length);
+    if (count > 0)
+        return count;
+    int error = SSL_get_error(tls, count);
+    if (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE)
+        return WEBSOCKET_LINK_WOULD_BLOCK;
+    return -1;
+}
+
+static size_t ws_tls_pending(WebSocketStream *stream)
+{
+    return (size_t)SSL_pending(stream->tls);
+}
+
+typedef struct WsStart {
+    WebSocketLink *link;
+    HttpJob *job;
+    char host[256];
+    char port[8];
+    int secure;
+} WsStart;
+
+static void *ws_main(void *argument)
+{
+    WsStart *start = argument;
+    WebSocketLink *link = start->link;
+    HttpJob *job = start->job;
+    App *app = job->app;
+    Http *http = &app->http;
+    Connection connection;
+    memset(&connection, 0, sizeof connection);
+    connection.socket = -1;
+    char error[512] = "";
+    if (connection_open(app, job, start->host, start->port, start->secure, &connection, error, sizeof error) != 0) {
+        websocket_link_failed(link);
+    } else {
+        // From here the link's thread owns the descriptor; a cancel must not shut it down.
+        set_job_socket(app, job, -1);
+        if (connection.tls)
+            SSL_set_mode(connection.tls, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+        pthread_mutex_lock(&link->lock);
+        int cancelled = link->cancelled;
+        pthread_mutex_unlock(&link->lock);
+        if (cancelled) {
+            websocket_link_failed(link);
+        } else {
+            WebSocketStream stream;
+            memset(&stream, 0, sizeof stream);
+            stream.socket = connection.socket;
+            if (connection.tls) {
+                stream.tls = connection.tls;
+                stream.read = ws_tls_read;
+                stream.write = ws_tls_write;
+                stream.pending = ws_tls_pending;
+            }
+            websocket_link_run(link, &stream);
+        }
+    }
+    if (app->trace && error[0])
+        fprintf(stderr, "websocket %u error=%s\n", link->id, error);
+    connection_close(&connection);
+    websocket_link_finish(link);
+    pthread_mutex_lock(&http->lock);
+    for (HttpJob **at = &http->jobs; *at; at = &(*at)->next) {
+        if (*at == job) {
+            *at = job->next;
+            break;
+        }
+    }
+    http->running--;
+    pthread_cond_broadcast(&http->finished);
+    pthread_mutex_unlock(&http->lock);
+    free_job(job);
+    free(start);
+    return NULL;
+}
+
+void http_ws_open(void *context, const PlatformWebSocket *socket)
+{
+    App *app = context;
+    Http *http = &app->http;
+    WebSocketLinkSink sink = {app, ws_post_open, ws_post_message, ws_post_closed, ws_post_error};
+    WsStart *start = calloc(1, sizeof *start);
+    HttpJob *job = calloc(1, sizeof *job);
+    WebSocketLink *link = NULL;
+    if (start && job) {
+        link = websocket_link_create(&sink, socket->id, socket->url, socket->protocols, socket->headers, socket->headers_length, start->host,
+                                     sizeof start->host, start->port, sizeof start->port, &start->secure);
+    }
+    if (!link) {
+        free(start);
+        free(job);
+        ws_post_error(app, socket->id);
+        ws_post_closed(app, socket->id, 1006, "", 0, 0);
+        return;
+    }
+    job->app = app;
+    job->socket = -1;
+    job->timeout_ms = 30000;
+    start->link = link;
+    start->job = job;
+    link->skin = job;
+    link->cancel_connect = ws_cancel_connect;
+    pthread_mutex_lock(&http->lock);
+    job->next = http->jobs;
+    http->jobs = job;
+    http->running++;
+    pthread_mutex_unlock(&http->lock);
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, 1u << 20);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    int started = pthread_create(&thread, &attributes, ws_main, start);
+    pthread_attr_destroy(&attributes);
+    if (started == 0)
+        return;
+    pthread_mutex_lock(&http->lock);
+    for (HttpJob **at = &http->jobs; *at; at = &(*at)->next) {
+        if (*at == job) {
+            *at = job->next;
+            break;
+        }
+    }
+    http->running--;
+    pthread_mutex_unlock(&http->lock);
+    websocket_link_finish(link);
+    free_job(job);
+    free(start);
+    ws_post_error(app, socket->id);
+    ws_post_closed(app, socket->id, 1006, "", 0, 0);
+}
+
+void http_ws_send(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    (void)context;
+    websocket_link_send(id, binary, bytes, length);
+}
+
+void http_ws_close(void *context, uint32_t id, int code, const char *reason, size_t reason_length)
+{
+    (void)context;
+    websocket_link_close(id, code, reason, reason_length);
+}
+
 // ---- the Platform functions (core thread) ---------------------------------------------------------------
 
 void http_fetch_start(void *context, const PlatformRequest *request)
@@ -1514,6 +1745,9 @@ int http_start(App *app)
 void http_stop(App *app)
 {
     Http *http = &app->http;
+    // WebSocket threads leave without posting (they own TLS objects the exchange code below never
+    // sees); each is counted in http->running, so the wait below also covers their last steps.
+    websocket_links_stop();
     pthread_mutex_lock(&http->lock);
     stopping = 1;
     for (HttpJob *job = http->jobs; job; job = job->next) {

@@ -1,0 +1,30 @@
+<!doctype html>
+<title>WS start</title>
+<body>WebSocket smoke
+<script>
+// ?ws=PORT&wss=PORT (tests/linux_smoke/check.sh): an echo over ws://, then over wss://, each closed
+// with 1000 "bye" (the server echoes the Close). ?only=wss skips the first. The title carries the record.
+var query = new URLSearchParams(location.search);
+var results = [];
+function run(name, url, done) {
+  var socket;
+  try {
+    socket = new WebSocket(url);
+  } catch (error) {
+    results.push(name + ' threw ' + error.name);
+    done();
+    return;
+  }
+  socket.onopen = function () { socket.send('hi ' + name); };
+  socket.onmessage = function (event) { results.push(name + ':' + event.data); socket.close(1000, 'bye'); };
+  socket.onerror = function () { results.push(name + ' error'); };
+  socket.onclose = function (event) { results.push(name + ' close ' + event.code + ' ' + event.wasClean + ' ' + event.reason); done(); };
+}
+function second() {
+  run('wss', 'wss://localhost:' + query.get('wss') + '/echo', function () {
+    document.title = 'WS done ' + results.join(' ; ');
+  });
+}
+if (query.get('only') === 'wss') second();
+else run('ws', 'ws://127.0.0.1:' + query.get('ws') + '/echo', second);
+</script>

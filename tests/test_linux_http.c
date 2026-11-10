@@ -48,6 +48,26 @@ int browser_post_fetch_end(Browser *browser, uint32_t id, const char *error)
     (void)browser, (void)id, (void)error;
     return 0;
 }
+int browser_post_ws_open(Browser *browser, uint32_t id, const char *protocol, size_t protocol_length, const char *headers, size_t headers_length)
+{
+    (void)browser, (void)id, (void)protocol, (void)protocol_length, (void)headers, (void)headers_length;
+    return 0;
+}
+int browser_post_ws_message(Browser *browser, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    (void)browser, (void)id, (void)binary, (void)bytes, (void)length;
+    return 0;
+}
+int browser_post_ws_error(Browser *browser, uint32_t id)
+{
+    (void)browser, (void)id;
+    return 0;
+}
+int browser_post_ws_closed(Browser *browser, uint32_t id, int code, const char *reason, size_t reason_length, int clean)
+{
+    (void)browser, (void)id, (void)code, (void)reason, (void)reason_length, (void)clean;
+    return 0;
+}
 void platform_wake(App *app)
 {
     (void)app;

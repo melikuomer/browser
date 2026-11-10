@@ -691,6 +691,9 @@ static Platform platform_interface(App *app)
     platform.context = app;
     platform.fetch_start = http_fetch_start;
     platform.fetch_cancel = http_fetch_cancel;
+    platform.ws_open = http_ws_open;
+    platform.ws_send = http_ws_send;
+    platform.ws_close = http_ws_close;
     platform.wake = platform_wake_callback;
     platform.request_frame = platform_request_frame;
     platform.monotonic_ms = platform_monotonic;

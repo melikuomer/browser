@@ -9,6 +9,10 @@
 #   https_page      the same page over TLS, trusting the test's own CA through SSL_CERT_FILE
 #   https_untrusted the same server without that CA: refused, with OpenSSL's verify error
 #   example_live    https://example.com/ from the internet (SKIP, said so, when offline)
+#   websocket       ws:// and wss:// echo against tests/ws_server.py: both messages come back, the close
+#                   handshake is clean (the wss one trusts the test's own CA through SSL_CERT_FILE)
+#   websocket_untrusted  the same wss: without that CA: error, then close 1006 (a certificate is judged
+#                   for a WebSocket as for a page)
 #   tabs_restore    two tabs, SIGTERM, a restart with no URLs: both tabs come back
 #   text_widths     ten wide Cyrillic, Greek and Armenian letters per line (site/scripts.html,
 #                   DejaVu here): ten separate ink runs each, i.e. drawn at their own measured
@@ -31,6 +35,7 @@
 #   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
 #   LINUX_DISPLAY=:N    Xvfb display (reused when something already listens there); unset, the suite
 #                       starts its own on the first free display from :100 (scripts/xvfb-private.sh)
+#   LINUX_SMOKE_OFFLINE=1  skip example_live (the one case that loads a live site)
 #   KEEP=1              keep the work directory (PNGs, traces, server logs)
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -46,7 +51,11 @@ fail() { echo "$1: FAIL ($2)"; failed=$((failed + 1)); }
 skip() { echo "$1: SKIP ($2)"; skipped=$((skipped + 1)); }
 SERVER_PID=
 XVFB_PID=
+WS_PID=
+WSS_PID=
 finish() {
+    [ -n "$WS_PID" ] && kill "$WS_PID" 2> /dev/null
+    [ -n "$WSS_PID" ] && kill "$WSS_PID" 2> /dev/null
     [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
     [ -n "$XVFB_PID" ] && kill "$XVFB_PID" 2> /dev/null
     wait 2> /dev/null
@@ -175,8 +184,41 @@ else
     explain https_untrusted
 fi
 
+# ---- WebSocket (#193) ----------------------------------------------------------------------------------
+python3 "$ROOT/tests/ws_server.py" "$WORK/ws-port" > "$WORK/ws-server.log" 2>&1 &
+WS_PID=$!
+python3 "$ROOT/tests/ws_server.py" "$WORK/wss-port" --tls "$TLS/server.pem" "$TLS/server.key" > "$WORK/wss-server.log" 2>&1 &
+WSS_PID=$!
+for _ in $(seq 50); do
+    [ -s "$WORK/ws-port" ] && [ -s "$WORK/wss-port" ] && break
+    sleep 0.1
+done
+WS_PORT=$(cat "$WORK/ws-port" 2> /dev/null)
+WSS_PORT=$(cat "$WORK/wss-port" 2> /dev/null)
+if [ -z "$WS_PORT" ] || [ -z "$WSS_PORT" ]; then
+    fail websocket "ws_server.py did not start: $(tail -1 "$WORK/ws-server.log")"
+else
+    SSL_CERT_FILE=$TLS/ca.pem run websocket --wait-title "WS done" "http://127.0.0.1:$HTTP_PORT/websocket.html?ws=$WS_PORT&wss=$WSS_PORT"
+    if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"ws:hi ws"* ]] && [[ $RUN_CHROME == *"wss:hi wss"* ]] && [[ $RUN_CHROME == *"ws close 1000 true bye"* ]] &&
+        [[ $RUN_CHROME == *"wss close 1000 true bye"* ]]; then
+        pass websocket "ws and wss echo, clean close"
+    else
+        fail websocket "wanted both echoes and clean closes in the title"
+        explain websocket
+    fi
+    run websocket_untrusted --wait-title "WS done" "http://127.0.0.1:$HTTP_PORT/websocket.html?only=wss&wss=$WSS_PORT"
+    if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"wss error"* ]] && [[ $RUN_CHROME == *"wss close 1006 false"* ]]; then
+        pass websocket_untrusted "error, close 1006 not clean"
+    else
+        fail websocket_untrusted "wanted error and close 1006 in the title"
+        explain websocket_untrusted
+    fi
+fi
+
 # ---- the internet ----------------------------------------------------------------------------------
-if timeout 10 curl -sS -o /dev/null https://example.com/ 2> /dev/null; then
+if [ "${LINUX_SMOKE_OFFLINE:-0}" = 1 ]; then
+    skip example_live "LINUX_SMOKE_OFFLINE=1"
+elif timeout 10 curl -sS -o /dev/null https://example.com/ 2> /dev/null; then
     run example --wait-title "Example Domain" https://example.com/
     read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 1100 726 2> /dev/null)"
     dark=${counts[7]:-0}
