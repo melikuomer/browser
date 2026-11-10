@@ -1,0 +1,25 @@
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+FAIL websocket_global_exists_on_the_android_platform: undefined
+FAIL open_and_echo_text: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL echo_binary_as_arraybuffer: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL server_close_with_code_and_reason: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL client_close_3000_is_clean: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL server_saw_the_close_code_and_reason: http /blank
+
+FAIL refused_connection_is_error_then_1006: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL wss_with_a_trusted_certificate_echoes: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL wss_certificate_for_another_host_fails: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL wss_untrusted_self_signed_certificate_fails: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+FAIL socket_left_open_for_shutdown: script threw: ReferenceError: WebSocket is not defined
+    at <eval> (<test>:1:13)
+PASS browser_close_returns_with_a_socket_open
+passed 1 failed 11 skipped 0

@@ -1,0 +1,11 @@
+/home/meliksah/projects/browser-wt/c196/src/java/dev/meliksah/browser/Browser.java:989: error: no suitable method found for createSocket(Socket,String,int,boolean)
+            javax.net.ssl.SSLSocket tls = (javax.net.ssl.SSLSocket) javax.net.ssl.SSLSocketFactory.getDefault().createSocket(raw, host, port, true);
+                                                                                                               ^
+    method SocketFactory.createSocket(String,int,InetAddress,int) is not applicable
+      (argument mismatch; Socket cannot be converted to String)
+    method SocketFactory.createSocket(InetAddress,int,InetAddress,int) is not applicable
+      (argument mismatch; Socket cannot be converted to InetAddress)
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Some messages have been simplified; recompile with -Xdiags:verbose to get full output
+1 error

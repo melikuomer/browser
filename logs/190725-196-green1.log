@@ -1,0 +1,15 @@
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+PASS websocket_global_exists_on_the_android_platform
+PASS open_and_echo_text
+PASS echo_binary_as_arraybuffer
+PASS server_close_with_code_and_reason
+PASS client_close_3000_is_clean
+PASS server_saw_the_close_code_and_reason
+PASS refused_connection_is_error_then_1006
+PASS wss_with_a_trusted_certificate_echoes
+PASS wss_certificate_for_another_host_fails
+PASS wss_untrusted_self_signed_certificate_fails
+PASS socket_left_open_for_shutdown
+PASS browser_close_returns_with_a_socket_open
+passed 12 failed 0 skipped 0

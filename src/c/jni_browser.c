@@ -19,6 +19,7 @@
 #include "chrome_phone.h"
 #include "error_log.h"
 #include "media_fake.h"
+#include "websocket.h"
 #ifdef __ANDROID__
 #include "media_android.h"
 #endif
@@ -38,6 +39,9 @@ typedef struct JavaSkin {
 #endif
     jmethodID fetch_start;
     jmethodID fetch_cancel;
+    jmethodID ws_open;
+    jmethodID ws_send;
+    jmethodID ws_close;
     jmethodID wake;
     jmethodID request_frame;
     jmethodID present;
@@ -144,6 +148,54 @@ static void skin_fetch_cancel(void *context, uint32_t id)
         return;
     (*env)->CallVoidMethod(env, skin->self, skin->fetch_cancel, (jint)id);
     clear_exception(env);
+}
+
+// ---- WebSocket (#196) ----------------------------------------------------------------------------
+// The platform half is Java's: Browser.java runs one socket thread per connection (TCP, TLS with SNI
+// and the name check) and moves bytes. Framing, the handshake, masking, UTF-8 and the close handshake
+// are src/c/websocket.c, the same code Linux and the host tests run; the answers reach the core
+// through the same browser_post_ws_* calls. Nothing here sees a socket.
+
+static void skin_ws_open(void *context, const PlatformWebSocket *socket)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jstring url = (*env)->NewStringUTF(env, socket->url);  // request form: ASCII
+    jstring protocols = (*env)->NewStringUTF(env, socket->protocols);
+    jbyteArray headers = bytes_of(env, socket->headers, socket->headers_length);
+    (*env)->CallVoidMethod(env, skin->self, skin->ws_open, (jint)socket->id, url, protocols, headers, (jint)socket->maximum_message_bytes);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, url);
+    (*env)->DeleteLocalRef(env, protocols);
+    (*env)->DeleteLocalRef(env, headers);
+}
+
+static void skin_ws_send(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray message = bytes_of(env, bytes, length);
+    (*env)->CallVoidMethod(env, skin->self, skin->ws_send, (jint)id, (jboolean)(binary != 0), message);
+    clear_exception(env);
+    if (message)
+        (*env)->DeleteLocalRef(env, message);
+}
+
+static void skin_ws_close(void *context, uint32_t id, int code, const char *reason, size_t reason_length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray text = bytes_of(env, reason, reason_length);
+    (*env)->CallVoidMethod(env, skin->self, skin->ws_close, (jint)id, (jint)code, text);
+    clear_exception(env);
+    if (text)
+        (*env)->DeleteLocalRef(env, text);
 }
 
 static void skin_wake(void *context)
@@ -725,6 +777,9 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
 {
     METHOD(fetch_start, "fetchStart", "(ILjava/lang/String;Ljava/lang/String;[B[BIIZ)V");
     METHOD(fetch_cancel, "fetchCancel", "(I)V");
+    METHOD(ws_open, "wsOpen", "(ILjava/lang/String;Ljava/lang/String;[BI)V");
+    METHOD(ws_send, "wsSend", "(IZ[B)V");
+    METHOD(ws_close, "wsClose", "(II[B)V");
     METHOD(wake, "wakeFromCore", "()V");
     METHOD(request_frame, "requestFrame", "()V");
     METHOD(present, "present", "(I[BFFII)V");
@@ -807,6 +862,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     platform.context = skin;
     platform.fetch_start = skin_fetch_start;
     platform.fetch_cancel = skin_fetch_cancel;
+    platform.ws_open = skin_ws_open;
+    platform.ws_send = skin_ws_send;
+    platform.ws_close = skin_ws_close;
     platform.wake = skin_wake;
     platform.request_frame = skin_request_frame;
     platform.present = skin_present;
@@ -994,6 +1052,166 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFetchEnd(JNIEnv
     int was_empty = browser_post_fetch_end(core(handle), (uint32_t)id, text);
     free(text);
     return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+// ---- WebSocket natives (#196) -------------------------------------------------------------------
+// One JavaWebSocket per connection, created by Browser.wsNew and freed by wsFree. The Java socket thread
+// owns it and serializes every call (its monitor), so nothing here locks. The sink posts into the core
+// from whichever thread made the call and remembers whether the core's inbox was empty, which is the
+// caller's cue to wake it; no JNI call happens inside the sink.
+
+typedef struct JavaWebSocket {
+    WebSocketConnection connection;
+    Browser *browser;
+    uint32_t id;
+    int wake;
+} JavaWebSocket;
+
+enum {
+    JAVA_WS_FEED = 0,
+    JAVA_WS_TEXT,
+    JAVA_WS_BINARY,
+    JAVA_WS_CLOSE,
+    JAVA_WS_ENDED,
+};
+
+// What wsStep returns: bit 0 the connection is finished (CLOSED was posted), bit 1 the core must be
+// woken, bits 4 and up the phase (WEBSOCKET_PHASE_*), so the thread knows when the handshake is over.
+enum {
+    JAVA_WS_FINISHED = 1,
+    JAVA_WS_WAKE = 2,
+    JAVA_WS_PHASE_SHIFT = 4,
+};
+
+static void java_ws_sink(void *context, const WebSocketEvent *event)
+{
+    JavaWebSocket *socket = context;
+    int was_empty = 0;
+    switch (event->kind) {
+    case WEBSOCKET_EVENT_OPEN:
+        was_empty = browser_post_ws_open(socket->browser, socket->id, event->protocol, event->protocol_length, event->headers, event->headers_length);
+        break;
+    case WEBSOCKET_EVENT_MESSAGE:
+        was_empty = browser_post_ws_message(socket->browser, socket->id, event->binary, event->bytes, event->length);
+        break;
+    case WEBSOCKET_EVENT_ERROR:
+        was_empty = browser_post_ws_error(socket->browser, socket->id);
+        break;
+    case WEBSOCKET_EVENT_CLOSED:
+        // Exactly one, whatever ended the connection (websocket.c guarantees it): the core frees the entry on it.
+        was_empty = browser_post_ws_closed(socket->browser, socket->id, event->code, event->reason, event->reason_length, event->clean);
+        break;
+    }
+    if (was_empty)
+        socket->wake = 1;
+}
+
+JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_wsNew(JNIEnv *env, jclass type, jlong handle, jint id, jbyteArray host_header, jbyteArray target,
+                                                                jbyteArray protocols, jbyteArray headers, jint maximum_message_bytes)
+{
+    (void)type;
+    Browser *browser = core(handle);
+    if (!browser)
+        return 0;
+    size_t host_length = 0;
+    size_t target_length = 0;
+    size_t protocols_length = 0;
+    size_t headers_length = 0;
+    char *host_text = copy_bytes(env, host_header, &host_length);
+    char *target_text = copy_bytes(env, target, &target_length);
+    char *protocols_text = copy_bytes(env, protocols, &protocols_length);
+    char *headers_text = copy_bytes(env, headers, &headers_length);
+    JavaWebSocket *socket = calloc(1, sizeof *socket);
+    if (socket && host_text && target_text) {
+        socket->browser = browser;
+        socket->id = (uint32_t)id;
+        websocket_init(&socket->connection, (size_t)maximum_message_bytes);
+        if (websocket_request(&socket->connection, host_text, target_text, protocols_text, headers_text ? headers_text : "", headers_length) != 0) {
+            // Out of memory building the request: the page sees a failed connection, not silence.
+            websocket_transport_ended(&socket->connection, java_ws_sink, socket);
+        }
+    } else {
+        // Nothing to hand back to the thread, so the failure is posted here; the caller wakes the core
+        // when it sees a zero.
+        free(socket);
+        socket = NULL;
+        browser_post_ws_error(browser, (uint32_t)id);
+        browser_post_ws_closed(browser, (uint32_t)id, 1006, "", 0, 0);
+    }
+    free(host_text);
+    free(target_text);
+    free(protocols_text);
+    free(headers_text);
+    return (jlong)(intptr_t)socket;
+}
+
+// One input to the state machine; see JAVA_WS_*. TEXT and BINARY carry a message, CLOSE a code (0: none)
+// and reason, FEED the bytes the socket delivered, ENDED says the transport is gone.
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_wsStep(JNIEnv *env, jclass type, jlong handle, jint kind, jint code, jbyteArray bytes)
+{
+    (void)type;
+    JavaWebSocket *socket = (JavaWebSocket *)(intptr_t)handle;
+    if (!socket)
+        return JAVA_WS_FINISHED;
+    size_t length = 0;
+    char *data = copy_bytes(env, bytes, &length);
+    socket->wake = 0;
+    WebSocketConnection *connection = &socket->connection;
+    switch (kind) {
+    case JAVA_WS_FEED:
+        websocket_feed(connection, (const uint8_t *)data, length, java_ws_sink, socket);
+        break;
+    case JAVA_WS_TEXT:
+    case JAVA_WS_BINARY:
+        websocket_send(connection, kind == JAVA_WS_BINARY, (const uint8_t *)data, length);
+        break;
+    case JAVA_WS_CLOSE:
+        if (connection->phase == WEBSOCKET_PHASE_HANDSHAKE) {
+            // close() before the upgrade was answered: the standard fails the connection.
+            websocket_transport_ended(connection, java_ws_sink, socket);
+        } else {
+            websocket_close(connection, code, data, length);
+        }
+        break;
+    case JAVA_WS_ENDED:
+        websocket_transport_ended(connection, java_ws_sink, socket);
+        break;
+    }
+    free(data);
+    int flags = connection->phase << JAVA_WS_PHASE_SHIFT;
+    if (connection->phase == WEBSOCKET_PHASE_FINISHED)
+        flags |= JAVA_WS_FINISHED;
+    if (socket->wake)
+        flags |= JAVA_WS_WAKE;
+    return flags;
+}
+
+// The bytes the thread must write, or null. They are handed over: the thread writes them or the
+// connection is dead.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_wsTake(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)type;
+    JavaWebSocket *socket = (JavaWebSocket *)(intptr_t)handle;
+    if (!socket)
+        return NULL;
+    size_t length = 0;
+    const uint8_t *output = websocket_output(&socket->connection, &length);
+    if (length == 0)
+        return NULL;
+    jbyteArray array = bytes_of(env, output, length);
+    websocket_output_taken(&socket->connection, length);
+    return array;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_wsFree(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)env;
+    (void)type;
+    JavaWebSocket *socket = (JavaWebSocket *)(intptr_t)handle;
+    if (!socket)
+        return;
+    websocket_free(&socket->connection);
+    free(socket);
 }
 
 JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFrame(JNIEnv *env, jclass type, jlong handle, jdouble time_ms)

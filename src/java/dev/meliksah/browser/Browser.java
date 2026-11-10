@@ -4,13 +4,19 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -451,8 +457,20 @@ final class Browser {
     // Writes the session and cookies, then frees the core. The object is dead afterwards.
     void close() {
         closing = true;
+        // A socket thread must not post into a core that is about to be freed: abort() waits for a step
+        // in progress and makes every later one a no-op.
+        for (WebSocketLink link : sockets.values()) {
+            link.abort();
+        }
+        socketThreads.shutdownNow();
+        synchronized (sockets) {
+            if (closeTimer != null) {
+                closeTimer.shutdownNow();
+            }
+        }
         network.shutdownNow();
         try {
+            socketThreads.awaitTermination(1, TimeUnit.SECONDS);
             network.awaitTermination(2, TimeUnit.SECONDS);
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
@@ -718,6 +736,416 @@ final class Browser {
             // Stops the transfer where the implementation can (Android's closes the socket; not
             // checked on a device). OpenJDK's waits for the reader instead, hence a pool thread.
             network.execute(connection::disconnect);
+        }
+    }
+
+    // ---- WebSocket (#196) ---------------------------------------------------------------------------
+    //
+    // The platform half of a socket is this thread; the protocol is src/c/websocket.c, the code Linux and
+    // the host tests run, reached through four natives (wsNew, wsStep, wsTake, wsFree) that only move
+    // bytes and inputs. Per connection: a reader thread that connects, does TLS, reads and feeds, and a
+    // writer thread that applies the page's send/close and writes what the state machine queued, so a
+    // slow peer never blocks the core thread. Answers (open, message, close, error) are posted by the
+    // natives into the same inbox fetch uses. Only the core's WebSocket policy (origin, mixed content,
+    // ports, cookies) lives above this.
+    //
+    // This has run on the host JVM only (tests/WebSocketTest.java); the TLS stack there is the JDK's,
+    // on the phone it is Conscrypt's.
+
+    static final int WS_FEED = 0;
+    static final int WS_TEXT = 1;
+    static final int WS_BINARY = 2;
+    static final int WS_CLOSE = 3;
+    static final int WS_ENDED = 4;
+    // A writer wake-up with no input: the reader queued bytes (a pong, a close echo) behind a step.
+    static final int WS_FLUSH = 5;
+    // wsStep's answer: bit 0 finished, bit 1 wake the core, bits 4.. the phase (websocket.h).
+    static final int WS_FINISHED = 1;
+    static final int WS_WAKE = 2;
+    static final int WS_PHASE_SHIFT = 4;
+    static final int WS_PHASE_HANDSHAKE = 0;
+    static final int WS_CONNECT_TIMEOUT_MS = 30000;
+    // A Close the peer never answers is cut after this, and the page sees error + 1006 (as on Linux).
+    static final int WS_CLOSE_WAIT_MS = 5000;
+
+    private final ConcurrentHashMap<Integer, WebSocketLink> sockets = new ConcurrentHashMap<>();
+    private final ExecutorService socketThreads = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "websocket");
+        thread.setDaemon(true);
+        return thread;
+    });
+    // Closes sockets whose Close was never answered. Made on first use, under sockets' monitor.
+    private ScheduledExecutorService closeTimer;
+
+    private ScheduledExecutorService closeTimer() {
+        synchronized (sockets) {
+            if (closeTimer == null) {
+                closeTimer = Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "websocket-close");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            return closeTimer;
+        }
+    }
+
+    void wsOpen(int id, String url, String protocols, byte[] headers, int maximumMessageBytes) {
+        transitions.incrementAndGet();
+        WebSocketLink link = new WebSocketLink(id, url, protocols, headers, maximumMessageBytes);
+        sockets.put(id, link);
+        try {
+            socketThreads.execute(link::run);
+        } catch (RejectedExecutionException closingDown) {
+            sockets.remove(id, link);  // the process is stopping: the core frees its entries itself
+        }
+    }
+
+    void wsSend(int id, boolean binary, byte[] bytes) {
+        transitions.incrementAndGet();
+        WebSocketLink link = sockets.get(id);
+        if (link != null) {
+            link.enqueue(binary ? WS_BINARY : WS_TEXT, 0, bytes);
+        }
+    }
+
+    void wsClose(int id, int code, byte[] reason) {
+        transitions.incrementAndGet();
+        WebSocketLink link = sockets.get(id);
+        if (link != null) {
+            link.close(code, reason);
+        }
+    }
+
+    private final class WebSocketLink {
+        final int id;
+        final String protocols;
+        final byte[] headers;
+        final int maximumMessageBytes;
+        final boolean secure;
+        final String hostHeader;
+        final String target;
+        final String host;
+        final int port;
+        // Guards the native connection (every wsStep/wsTake/wsFree), the command queue and the flags below.
+        final Object lock = new Object();
+        long nativeSocket;
+        boolean aborted;
+        boolean stopWriter;
+        final ArrayDeque<Object[]> commands = new ArrayDeque<>();
+        final CountDownLatch writerDone = new CountDownLatch(1);
+        boolean writerStarted;
+        java.util.concurrent.Future<?> closeCut;
+        // The socket the threads use. Closing the plain one unblocks any read, write or connect on it
+        // from another thread, and unlike SSLSocket.close it cannot wait behind a blocked write.
+        volatile Socket plain;
+        volatile java.io.OutputStream output;
+        volatile boolean connected;
+        volatile boolean cancelled;
+
+        WebSocketLink(int id, String url, String protocols, byte[] headers, int maximumMessageBytes) {
+            this.id = id;
+            this.protocols = protocols;
+            this.headers = headers;
+            this.maximumMessageBytes = maximumMessageBytes;
+            // url is ws:// or wss://, absolute, in request form (platform.h). Host header: the authority as written.
+            secure = url.startsWith("wss://");
+            String rest = url.substring(secure ? 6 : 5);
+            int end = 0;
+            while (end < rest.length() && "/?#".indexOf(rest.charAt(end)) < 0) {
+                end++;
+            }
+            hostHeader = rest.substring(0, end);
+            String tail = rest.substring(end);
+            int fragment = tail.indexOf('#');
+            if (fragment >= 0) {
+                tail = tail.substring(0, fragment);
+            }
+            target = tail.isEmpty() ? "/" : tail.charAt(0) == '?' ? "/" + tail : tail;
+            String name = hostHeader;
+            String portText = null;
+            if (name.startsWith("[")) {
+                int close = name.indexOf(']');
+                portText = close >= 0 && close + 1 < name.length() && name.charAt(close + 1) == ':' ? name.substring(close + 2) : null;
+                name = close >= 0 ? name.substring(1, close) : name;
+            } else {
+                int colon = name.lastIndexOf(':');
+                if (colon >= 0) {
+                    portText = name.substring(colon + 1);
+                    name = name.substring(0, colon);
+                }
+            }
+            int parsedPort = secure ? 443 : 80;
+            if (portText != null && !portText.isEmpty()) {
+                try {
+                    parsedPort = Integer.parseInt(portText);
+                } catch (NumberFormatException ignored) {
+                    parsedPort = -1;
+                }
+            }
+            host = name;
+            port = parsedPort;
+        }
+
+        // Core thread (and the writer for its own FLUSH): queue an input for the writer.
+        void enqueue(int kind, int code, byte[] bytes) {
+            synchronized (lock) {
+                if (aborted || stopWriter) {
+                    return;
+                }
+                commands.add(new Object[] {kind, code, bytes});
+                lock.notifyAll();
+            }
+        }
+
+        // The page's close(). While connecting it abandons the connection (the standard fails it, and
+        // the reader answers error + 1006); once connected the Close frame goes out through the writer.
+        void close(int code, byte[] reason) {
+            if (!connected) {
+                cancelled = true;
+                closePlain();
+            }
+            enqueue(WS_CLOSE, code, reason);
+        }
+
+        // Browser.close(): no more natives, nothing more posted. Waits for a step in progress.
+        void abort() {
+            synchronized (lock) {
+                aborted = true;
+                stopWriter = true;
+                lock.notifyAll();
+            }
+            closePlain();
+        }
+
+        void closePlain() {
+            Socket socket = plain;
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                    // nothing to do for a socket that will not close
+                }
+            }
+        }
+
+        // One input to the state machine, under the lock. -1: aborted, nothing was done.
+        private int step(int kind, int code, byte[] bytes) {
+            if (aborted || nativeSocket == 0) {
+                return -1;
+            }
+            transitions.incrementAndGet();
+            int flags = wsStep(nativeSocket, kind, code, bytes);
+            if ((flags & WS_WAKE) != 0) {
+                wake();
+            }
+            return flags;
+        }
+
+        private Socket connect() throws IOException {
+            Socket raw = new Socket();
+            plain = raw;
+            if (cancelled) {
+                throw new IOException("closed while connecting");
+            }
+            if (port < 1 || port > 65535) {
+                throw new IOException("bad port");
+            }
+            long deadline = System.nanoTime() + WS_CONNECT_TIMEOUT_MS * 1000000L;
+            IOException last = null;
+            boolean connectedTcp = false;
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                long left = (deadline - System.nanoTime()) / 1000000L;
+                if (left <= 0 || cancelled) {
+                    break;
+                }
+                try {
+                    raw.connect(new InetSocketAddress(address, port), (int) Math.min(left, 10000));
+                    connectedTcp = true;
+                    break;
+                } catch (IOException failure) {
+                    last = failure;
+                    if (cancelled) {
+                        break;
+                    }
+                    // A socket that failed to connect cannot be reused for the next address.
+                    raw.close();
+                    raw = new Socket();
+                    plain = raw;
+                }
+            }
+            if (!connectedTcp) {
+                throw last != null ? last : new IOException("could not connect");
+            }
+            raw.setTcpNoDelay(true);
+            raw.setSoTimeout(WS_CONNECT_TIMEOUT_MS);
+            if (!secure) {
+                return raw;
+            }
+            // System trust, SNI, and the name check in the handshake: the platform's trust manager compares
+            // the certificate to `host` when the endpoint identification algorithm is HTTPS (on Android that
+            // is HttpsURLConnection's default verifier, called from Conscrypt's trust manager). Nothing here
+            // turns verification down; a certificate that fails ends the connection like a refused one.
+            javax.net.ssl.SSLSocket tls = (javax.net.ssl.SSLSocket) ((javax.net.ssl.SSLSocketFactory) javax.net.ssl.SSLSocketFactory.getDefault())
+                    .createSocket(raw, host, port, true);
+            javax.net.ssl.SSLParameters parameters = tls.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            if (!host.contains(":") && !host.matches("[0-9.]+")) {
+                parameters.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(host)));
+            }
+            tls.setSSLParameters(parameters);
+            tls.startHandshake();
+            return tls;
+        }
+
+        // Takes what the state machine queued and writes it. The caller is the only writer at that moment.
+        private void writeOutput(byte[] bytes) throws IOException {
+            if (bytes != null) {
+                output.write(bytes);
+                output.flush();
+            }
+        }
+
+        void run() {
+            try {
+                synchronized (lock) {
+                    if (aborted) {
+                        return;
+                    }
+                    transitions.incrementAndGet();
+                    nativeSocket = wsNew(handle, id, utf8(hostHeader), utf8(target), utf8(protocols), headers, maximumMessageBytes);
+                    if (nativeSocket == 0) {
+                        wake();  // wsNew posted the failure itself
+                        return;
+                    }
+                }
+                try {
+                    Socket socket = connect();
+                    InputStream input = socket.getInputStream();
+                    output = socket.getOutputStream();
+                    if (cancelled) {
+                        throw new IOException("closed while connecting");
+                    }
+                    connected = true;
+                    byte[] request;
+                    synchronized (lock) {
+                        request = aborted ? null : wsTake(nativeSocket);
+                    }
+                    writeOutput(request);
+                    synchronized (lock) {
+                        writerStarted = true;
+                    }
+                    socketThreads.execute(this::writerLoop);
+                    readLoop(socket, input);
+                } catch (IOException | RuntimeException failure) {
+                    synchronized (lock) {
+                        step(WS_ENDED, 0, null);
+                    }
+                }
+            } finally {
+                finish();
+            }
+        }
+
+        private void readLoop(Socket socket, InputStream input) throws IOException {
+            byte[] buffer = new byte[16384];
+            boolean handshakeOver = false;
+            for (;;) {
+                int count = input.read(buffer);
+                if (count < 0) {
+                    synchronized (lock) {
+                        step(WS_ENDED, 0, null);
+                    }
+                    return;
+                }
+                int flags;
+                synchronized (lock) {
+                    flags = step(WS_FEED, 0, java.util.Arrays.copyOf(buffer, count));
+                }
+                if (flags < 0 || (flags & WS_FINISHED) != 0) {
+                    enqueue(WS_FLUSH, 0, null);
+                    return;
+                }
+                if (!handshakeOver && (flags >> WS_PHASE_SHIFT) != WS_PHASE_HANDSHAKE) {
+                    handshakeOver = true;
+                    socket.setSoTimeout(0);  // the 30 s was for the upgrade answer; an open socket may be quiet
+                }
+                enqueue(WS_FLUSH, 0, null);
+            }
+        }
+
+        private void writerLoop() {
+            try {
+                for (;;) {
+                    Object[] command;
+                    synchronized (lock) {
+                        while (commands.isEmpty() && !stopWriter) {
+                            lock.wait();
+                        }
+                        if (commands.isEmpty()) {
+                            return;
+                        }
+                        command = commands.poll();
+                    }
+                    int kind = (Integer) command[0];
+                    byte[] bytes;
+                    int flags = 0;
+                    synchronized (lock) {
+                        if (kind != WS_FLUSH) {
+                            flags = step(kind, (Integer) command[1], (byte[]) command[2]);
+                        }
+                        if (aborted || nativeSocket == 0) {
+                            return;
+                        }
+                        bytes = wsTake(nativeSocket);
+                        if (kind == WS_CLOSE && (flags & WS_FINISHED) == 0 && closeCut == null) {
+                            closeCut = closeTimer().schedule(this::closePlain, WS_CLOSE_WAIT_MS, TimeUnit.MILLISECONDS);
+                        }
+                    }
+                    writeOutput(bytes);
+                    if ((flags & WS_FINISHED) != 0) {
+                        closePlain();  // failed before it opened; the reader ends and cleans up
+                    }
+                }
+            } catch (IOException failure) {
+                closePlain();  // the reader sees the socket go and ends the connection (error + 1006)
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } catch (RejectedExecutionException closingDown) {
+                // the close timer is gone: the process is stopping
+            } finally {
+                writerDone.countDown();
+            }
+        }
+
+        // The reader's last act. A Close echo may still be queued: give the writer half a second.
+        private void finish() {
+            boolean started;
+            synchronized (lock) {
+                stopWriter = true;
+                lock.notifyAll();
+                started = writerStarted;
+            }
+            if (started) {
+                try {
+                    writerDone.await(500, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            synchronized (lock) {
+                if (closeCut != null) {
+                    closeCut.cancel(false);
+                }
+            }
+            closePlain();
+            synchronized (lock) {
+                if (nativeSocket != 0) {
+                    wsFree(nativeSocket);
+                    nativeSocket = 0;
+                }
+            }
+            sockets.remove(id, this);
         }
     }
 
@@ -1037,6 +1465,14 @@ final class Browser {
     private static native void destroy(long handle);
 
     private static native long run(long handle);
+
+    private static native long wsNew(long handle, int id, byte[] hostHeader, byte[] target, byte[] protocols, byte[] headers, int maximumMessageBytes);
+
+    private static native int wsStep(long socket, int kind, int code, byte[] bytes);
+
+    private static native byte[] wsTake(long socket);
+
+    private static native void wsFree(long socket);
 
     private static native boolean postFetchComplete(long handle, int id, int status, byte[] headers, byte[] body, int bodyLength, byte[] error);
 

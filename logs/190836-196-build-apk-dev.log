@@ -1,0 +1,20 @@
+sources 48ac473ae218a9ff
+== arm64-v8a: compile vendor/quickjs-ng/quickjs.c
+== arm64-v8a: compile vendor/quickjs-ng/libregexp.c
+== arm64-v8a: compile vendor/quickjs-ng/libunicode.c
+== arm64-v8a: compile vendor/quickjs-ng/dtoa.c
+== arm64-v8a: compile src/c and link libbrowser.so
+== x86_64: compile vendor/quickjs-ng/quickjs.c
+== x86_64: compile vendor/quickjs-ng/libregexp.c
+== x86_64: compile vendor/quickjs-ng/libunicode.c
+== x86_64: compile vendor/quickjs-ng/dtoa.c
+== x86_64: compile src/c and link libbrowser.so
+== javac
+Note: /home/meliksah/projects/browser-wt/c196/src/java/dev/meliksah/browser/MainActivity.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== d8
+== aapt2 link
+== add dex and native libraries
+== zipalign (16 KB for .so) and sign with the debug key
+-rw-rw-r-- 1 meliksah meliksah 5617492 Nov 10 19:10 /home/meliksah/projects/browser-wt/c196/out/browser-dev.apk
+4fbd3f833cd0f1ea0214ac1c6f4e19ec827c0271b866c1f89aaaccdef227b054  /home/meliksah/projects/browser-wt/c196/out/browser-dev.apk  versionCode 47  versionName 0.47.0-576620433f94
