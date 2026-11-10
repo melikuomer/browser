@@ -4792,7 +4792,7 @@ Design (written before the code, followed by it):
 | host tests | yes, ws:// only (the host platform has no TLS; wss fails as a refused connection) | suite js_websocket 39/0/0 (tests/test_js_websocket.c, real sockets to tests/ws_server.py), suite websocket 72/0/0 (framing, tests/test_websocket.c) |
 | Linux | yes, ws:// and wss:// (system OpenSSL, same trust store and name check as https) | linux_smoke `websocket` and `websocket_untrusted` (tests/linux_smoke/check.sh); suite linux_smoke 31 passed, 1 skipped (example_live, LINUX_SMOKE_OFFLINE=1) |
 | Windows | yes, over WinHTTP's WebSocket API | built (zig 0.17.0, windows_compile 56/0/0) and run under Wine 10.0 with a fresh prefix: echo text and binary, close 3000 "from the page" clean (tests/wine_websocket.sh, logs/*-193-wine-run3.log). Wine is not Windows; not run on Windows |
-| Android | NO | not built: libbrowser.so compiles with the new core (scripts/build.sh --dev, logs/*-193-build-apk-dev.log) but Platform.ws_open is NULL there, so `typeof WebSocket` is "undefined" (test websocket_absent_when_the_platform_has_no_client). Learn's banner stays on Android |
+| Android | yes as of #196 (see "#196" below); this row is what #193 shipped: NO | not built: libbrowser.so compiles with the new core (scripts/build.sh --dev, logs/*-193-build-apk-dev.log) but Platform.ws_open is NULL there, so `typeof WebSocket` is "undefined" (test websocket_absent_when_the_platform_has_no_client). Learn's banner stays on Android |
 
 Measured or observed, not inferred:
 - learn-irasr fixture at 1920x1017 (host platform): `typeof WebSocket` is "function", #unsupported-browser has display:none, the picture
@@ -4822,3 +4822,33 @@ Decisions and sharp edges (all mine, written where the code is too):
 - **Not measured**: any performance claim. Message throughput, memory per socket and thread cost were not benchmarked.
 - **Not verified**: wss against a real server on the internet; TLS renegotiation inside a WebSocket on Linux (WANT_WRITE on a read maps to
   "wait for readable", which could stall a TLS 1.2 renegotiation); Windows behaviour outside Wine; permessage-deflate (never offered).
+
+## #196 WebSocket on Android (2026-11-10)
+
+#193 left Android without a client, so `typeof WebSocket` was "undefined" there and Learn kept its banner. This item adds it
+without touching the core: `Platform.ws_open/ws_send/ws_close` now exist in src/c/jni_browser.c (skin_ws_*), calling
+Browser.wsOpen/wsSend/wsClose.
+
+- **Split.** Java moves bytes; src/c/websocket.c does everything else (handshake, framing, masking, UTF-8, close handshake), the same
+  code Linux and the host tests run. Four natives: `wsNew` (state machine + queued upgrade request), `wsStep` (one input: feed bytes,
+  text, binary, close, transport ended; returns finished / wake-the-core / phase), `wsTake` (bytes to write), `wsFree`. The answers go
+  to the core from inside wsStep through browser_post_ws_*; no JNI call is made inside the sink.
+- **Threads.** Per connection a reader (connect, TLS, read, feed) and a writer (applies the page's send/close, writes the state
+  machine's output), so a stalled peer never blocks the core thread. One monitor per connection serializes natives. Browser.close()
+  aborts every link first (waits for a step in progress, later steps are no-ops) and only then frees the core, so nothing posts into a
+  freed core.
+- **TLS.** SSLSocket over the connected socket with SNI (not for IP literals), system trust, and the endpoint identification
+  algorithm "HTTPS", which makes the platform's trust manager do the name check. On Android that check is Conscrypt calling
+  HttpsURLConnection.getDefaultHostnameVerifier(); I did not call that verifier by hand because on OpenJDK the default verifier
+  rejects everything, so the host test could not have exercised it. Verification is never turned down.
+- **Timeouts.** 30 s to connect and for the upgrade answer; a Close the peer does not answer is cut after 5 s (a timer closes the
+  plain socket) and the page sees error + 1006, as on Linux. close() while connecting closes the socket; the reader answers error + 1006.
+- **Test.** tests/WebSocketTest.java (suite WebSocketTest in tests/run.sh): libbrowser.so + Browser.java on the host JVM against
+  tests/ws_server.py, through the whole core. Red before (passed 1 failed 11, logs/190202-196-red.log), then passed 12 failed 0:
+  global exists, echo text, echo binary as ArrayBuffer (4 B and 70000 B), server close with code and reason, client close(3000) clean
+  and seen by the server, refused connection (error then 1006), wss with a trusted certificate (echo), wss with a trusted certificate for
+  another host (fails), wss with a certificate in no store (fails), and Browser.close() returning with a socket open.
+  `websocket_absent_when_the_platform_has_no_client` (C suite js_websocket) is unchanged and still covers a platform without a client.
+- **Not verified.** WebSocket on Android has run only on the host JVM: no emulator, no phone. Conscrypt's TLS, Android's DNS and
+  network-change behaviour, and the real-device name check are untested. The JDK's SSLSocket stands in for Conscrypt's.
+- **Not done.** No keepalive pings, no reconnect, Workers still have no WebSocket (as in #193).
