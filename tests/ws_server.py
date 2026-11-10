@@ -235,6 +235,8 @@ def handle(connection):
             handshake(connection, headers, path, parsed.query)
             serve_socket(connection, headers, path, parsed.query)
             return
+        if path != "/log":
+            log("http " + path)
         if path == "/log":
             with LOCK:
                 body = ("\n".join(LOG) + "\n").encode()

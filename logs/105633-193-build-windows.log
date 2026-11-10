@@ -5,3 +5,9 @@
 == QuickJS dtoa
 == embedding src/js
 == core, skin, link -> /home/meliksah/projects/browser-wt/c193/out/browser-dev.exe
+-rwxrwxr-x 1 meliksah meliksah 3807744 Nov 10 11:02 /home/meliksah/projects/browser-wt/c193/out/browser-dev.exe
+3bb39777c9e836e4d0aabc5740f58b727b3d80c31efef40e34532bdf0b5fb12f  /home/meliksah/projects/browser-wt/c193/out/browser-dev.exe
+
+real	6m26.149s
+user	5m55.395s
+sys	0m28.526s

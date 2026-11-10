@@ -1307,7 +1307,6 @@ static LONG WINAPI on_crash(EXCEPTION_POINTERS *exception)
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, int show)
 {
     (void)previous;
-    (void)command_line;
     App *app = &app_storage;
     app->instance = instance;
     // Per-monitor DPI (Windows 10 1703 and later); older systems scale the window as a bitmap.
@@ -1351,6 +1350,19 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, i
         SetUnhandledExceptionFilter(on_crash);
     }
     send_viewport(app);
+    // A URL on the command line opens in the active tab, as the Linux skin's does (#193: how a test
+    // under Wine names its page, since typing into the URL field through synthetic keys does not work there).
+    // The first word only, quotes ignored; the core refuses what is not a navigable address.
+    {
+        const char *start = command_line ? command_line : "";
+        while (*start == ' ' || *start == '"')
+            start++;
+        size_t length = 0;
+        while (start[length] && start[length] != ' ' && start[length] != '"')
+            length++;
+        if (length > 0 && app->browser && browser_post_navigate(app->browser, start, length))
+            platform_wake(app);
+    }
     ShowWindow(app->window, show);
     UpdateWindow(app->window);
     MSG message;
