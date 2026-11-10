@@ -119,6 +119,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/src
 # sockets real on loopback (RFC 8305 lookups and connection racing).
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/linux" -I/usr/include/freetype2 -I"$ROOT/tests" \
     "$ROOT/tests/test_linux_http.c" "$ROOT/src/c/url.c" "$ROOT/src/c/arena.c" -lssl -lcrypto -lz -lpthread -o "$BUILD/test_linux_http"
+# WebSocket framing and handshake (#193): the sans-io state machine every skin but Windows runs.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_websocket.c" "$ROOT/src/c/websocket.c" "$ROOT/src/c/webcrypto.c" -o "$BUILD/test_websocket"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -165,6 +168,8 @@ echo "== suite linux_media"
 timeout 300 "$BUILD/test_linux_media" || failed_suites=$((failed_suites + 1))
 echo "== suite linux_http"
 timeout 120 "$BUILD/test_linux_http" || failed_suites=$((failed_suites + 1))
+echo "== suite websocket"
+timeout 120 "$BUILD/test_websocket" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"

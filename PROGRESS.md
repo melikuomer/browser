@@ -8222,3 +8222,5 @@
 - #192 merged: c192 fast-forwarded into main at c01162f (main was unchanged at c60fb4e while gated; no merge commit needed). Gates as above: suites failed 0, Speedometer 20/20, layout A/B within noise. ASan+UBSan: deferred (owner 2026-11-03). Live loads: 2 curl batches (out/c192/live-loads.txt in the worktree).
 
 - #193 (worker w-b82960) 2026-11-10: read inbox (no new entry past #192's), claude-usage weekly 5 %, df / free 11.5 GB; worktree ~/projects/browser-wt/c193 branch c193 from main 8fceb4f. NOTES.md "#193" design written. tests/ws_server.py written (stdlib; handshake RFC example accept verified by hand: echo, close, /log).
+- #193 step3 RED: tests/test_websocket.c written, links fail (no src/c/websocket.c yet) out/c193 build
+- #193 step3 GREEN: src/c/websocket.c/.h, tests/test_websocket.c, run.sh suite websocket: passed 72 failed 0 skipped 0 (also clean under gcc ASan+UBSan locally, out/c193/test_websocket_asan); RED was the link failure before websocket.c existed
