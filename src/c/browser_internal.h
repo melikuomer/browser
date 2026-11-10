@@ -61,7 +61,23 @@ enum {
     EVENT_WORKER,         // a dedicated worker posted to its page (#83): poll the tabs' workers
     EVENT_PANEL_AREA,     // #104: the skin's area for the page and panels (float width, height)
     EVENT_PANEL_INPUT,    // #104: PanelInput
+    // #193: a WebSocket's open, message, error and close (WebSocketEventHead, then the tail parts).
+    EVENT_WS_OPEN,
+    EVENT_WS_MESSAGE,
+    EVENT_WS_ERROR,
+    EVENT_WS_CLOSED,
 };
+
+// The head of every EVENT_WS_* record. open: first = the chosen subprotocol, second = the answer's
+// header lines; message: number 1 when binary, first = the bytes; closed: number = the close code,
+// flag = wasClean, first = the reason; error: nothing else.
+typedef struct WebSocketEventHead {
+    uint32_t id;
+    int32_t number;
+    int32_t flag;
+    uint32_t first_length;
+    uint32_t second_length;
+} WebSocketEventHead;
 
 // EVENT_COMMAND's head; the name's bytes, then the argument's, follow.
 typedef struct CommandEvent {
@@ -83,6 +99,25 @@ typedef struct Inbox {
     ByteBuffer deferred;  // what a blocking wait set aside, run after front (core thread only)
     ByteBuffer nested;    // a blocking wait's batch (core thread only)
 } Inbox;
+
+// ---- WebSockets (#193, browser_ws.c) ---------------------------------------------------------
+
+// One socket from the page's open until the platform's closed. id 0: free. serial 0: the page is gone
+// (the socket is closing; its events are dropped but the entry stays for the closed).
+typedef struct WebSocketSlot {
+    uint32_t id;           // the platform's name for it
+    uint32_t tab;
+    uint32_t serial;       // the page serial it belongs to
+    uint32_t script_id;    // the id script knows it by
+    char *http_url;        // the http(s) form of its URL: what the cookie jar judges Set-Cookie by
+} WebSocketSlot;
+
+struct BrowserTab;
+void ws_operation(Browser *browser, struct BrowserTab *tab, uint32_t serial, uint32_t script_id, int operation, const char *url, size_t url_length,
+                  const char *headers, size_t headers_length, const uint8_t *body, size_t body_length);
+void ws_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length);
+void ws_tab_page_gone(Browser *browser, uint32_t tab);
+void ws_free_all(Browser *browser);
 
 // ---- fetches -------------------------------------------------------------------------------
 
@@ -534,6 +569,10 @@ struct Browser {
     uint32_t fetch_count;
     uint32_t fetch_capacity;
     uint32_t fetch_slot_limit; // FETCH_SLOT_LIMIT; a test lowers it to reach a full table cheaply
+    struct WebSocketSlot *sockets;  // #193 (browser_ws.c): WebSockets from open until the platform's closed
+    uint32_t socket_count;
+    uint32_t socket_capacity;
+    uint32_t next_socket_id;
     Inbox inbox;
     FileWriter writer;
     int writer_started;

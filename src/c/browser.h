@@ -98,6 +98,13 @@ int browser_post_fetch_complete(Browser *browser, uint32_t id, int status, const
 int browser_post_fetch_head(Browser *browser, uint32_t id, int status, const char *headers, size_t headers_length);
 int browser_post_fetch_body(Browser *browser, uint32_t id, const uint8_t *bytes, size_t length);
 int browser_post_fetch_end(Browser *browser, uint32_t id, const char *error);
+// WebSocket answers (platform.h PlatformWebSocket): open once (protocol the server chose, its
+// answer's header lines "name: value\n"), messages, one closed (clean: the closing handshake
+// completed), error before an unclean closed.
+int browser_post_ws_open(Browser *browser, uint32_t id, const char *protocol, size_t protocol_length, const char *headers, size_t headers_length);
+int browser_post_ws_message(Browser *browser, uint32_t id, int binary, const uint8_t *bytes, size_t length);
+int browser_post_ws_error(Browser *browser, uint32_t id);
+int browser_post_ws_closed(Browser *browser, uint32_t id, int code, const char *reason, size_t reason_length, int clean);
 int browser_post_frame(Browser *browser, double time_ms);
 // The page view: CSS px size, scroll position, device px per CSS px.
 int browser_post_viewport(Browser *browser, float width, float height, float scroll_x, float scroll_y, float density);

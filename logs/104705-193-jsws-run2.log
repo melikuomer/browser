@@ -1,0 +1,61 @@
+PASS websocket_is_a_function
+PASS websocket_ready_state_constants
+PASS websocket_interface_shape
+PASS constructor_and_close_argument_errors
+FAIL echo_text_event_order_and_close_handshake: open 1 true open|msg true string héllo 😀 ws://127.0.0.1:39607|closing 2|error|close true 1006 false  3
+PASS echo_binary_as_arraybuffer
+PASS echo_binary_as_blob_by_default
+PASS send_after_close_is_counted_not_sent_and_no_message_while_closing
+PASS server_close_code_and_reason_reach_the_page
+PASS server_closes_right_after_open
+FAIL client_close_code_and_reason_reach_the_server: close 1006 false |server log: blank-no-upgrade open
+blank-no-upgrade eof
+echo open
+echo message 11 bytes
+echo eof
+echo open
+echo message 4 bytes
+echo message 2 bytes
+echo message 2 bytes
+echo message 3 bytes
+echo eof
+echo open
+echo message 3 bytes
+echo eof
+echo open
+echo eof
+close open
+close close 4001 bye
+close-first open
+close-first close 1000 first
+echo open
+echo eof
+
+FAIL close_without_code_is_1005: close 1006 false []
+PASS bad_handshake/no-upgrade_is_error_then_1006
+PASS bad_handshake/redirect_is_error_then_1006
+PASS bad_handshake/bad-accept_is_error_then_1006
+PASS bad_handshake/ext_is_error_then_1006
+PASS bad_handshake/sub-bad_is_error_then_1006
+PASS refused_connection_is_error_then_close_1006
+PASS connection_dropped_without_close_frame_is_1006
+PASS peer_that_never_answers_close_ends_unclean
+PASS close_while_connecting_fails_the_connection
+PASS ping_is_answered_with_pong
+PASS fragmented_text_with_ping_between_is_one_message
+PASS fragmented_binary_is_one_message
+PASS protocol_violation/bad-utf8_is_error_then_1006
+PASS protocol_violation/masked_is_error_then_1006
+PASS protocol_violation/reserved_is_error_then_1006
+PASS message_over_64_mb_fails_the_connection
+PASS server_chooses_one_of_the_offered_subprotocols
+FAIL upgrade_carries_origin_user_agent_and_the_pages_cookie: http://127.0.0.1:39607|Browser/0.0-test|pagecookie=1
+PASS set_cookie_of_the_upgrade_is_stored
+PASS http_url_is_mapped_to_ws
+PASS handler_property_and_listeners_both_fire
+PASS https_fixture_page_loaded
+PASS ws_from_an_https_page_is_a_security_error
+FAIL page_limit_is_255_sockets: open 0 failed 2
+PASS socket_opens_before_navigation
+FAIL navigation_closes_the_socket_and_the_server_sees_1001: silent open,silent eof,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent open,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent eof,silent open,silent eof
+suite js_websocket: passed 32 failed 6 skipped 0

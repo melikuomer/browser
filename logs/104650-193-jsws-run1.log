@@ -1,0 +1,40 @@
+PASS websocket_is_a_function
+PASS websocket_ready_state_constants
+PASS websocket_interface_shape
+FAIL constructor_and_close_argument_errors: SyntaxError|SyntaxError|ok|SyntaxError|SyntaxError|SecurityError|SecurityError|SyntaxError|TypeError|InvalidStateError|InvalidAccessError|InvalidAccessError|SyntaxError|0 ws:://127.0.0.1:35775/echo [] [] blob 0
+FAIL echo_text_event_order_and_close_handshake: error|close true 1006 false  3
+FAIL echo_binary_as_arraybuffer: arraybuffer|arraybuffer
+FAIL echo_binary_as_blob_by_default: 
+FAIL send_after_close_is_counted_not_sent_and_no_message_while_closing: closed
+FAIL server_close_code_and_reason_reach_the_page: error|close 1006 false 
+FAIL server_closes_right_after_open: close 1006 false 
+FAIL client_close_code_and_reason_reach_the_server: close 1006 false |server log: 
+
+FAIL close_without_code_is_1005: close 1006 false []
+PASS bad_handshake/no-upgrade_is_error_then_1006
+PASS bad_handshake/redirect_is_error_then_1006
+PASS bad_handshake/bad-accept_is_error_then_1006
+PASS bad_handshake/ext_is_error_then_1006
+PASS bad_handshake/sub-bad_is_error_then_1006
+PASS refused_connection_is_error_then_close_1006
+FAIL connection_dropped_without_close_frame_is_1006: error|close 1006 false
+FAIL peer_that_never_answers_close_ends_unclean: close 1006 false
+PASS close_while_connecting_fails_the_connection
+FAIL ping_is_answered_with_pong: 
+FAIL fragmented_text_with_ping_between_is_one_message: 
+FAIL fragmented_binary_is_one_message: 
+PASS protocol_violation/bad-utf8_is_error_then_1006
+PASS protocol_violation/masked_is_error_then_1006
+PASS protocol_violation/reserved_is_error_then_1006
+PASS message_over_64_mb_fails_the_connection
+FAIL server_chooses_one_of_the_offered_subprotocols: 
+FAIL upgrade_carries_origin_user_agent_and_the_pages_cookie: 
+FAIL set_cookie_of_the_upgrade_is_stored: 
+FAIL http_url_is_mapped_to_ws: ws:://127.0.0.1:35775/echo
+FAIL handler_property_and_listeners_both_fire: listener close
+PASS https_fixture_page_loaded
+PASS ws_from_an_https_page_is_a_security_error
+FAIL page_limit_is_255_sockets: open 0 failed 2|open 0 failed 3|open 0 failed 4|open 0 failed 5|open 0 failed 6|open 0 failed 7|open 0 failed 8|open 0 failed 9|open 0 failed 10|open 0 failed 11|open 0 failed 12|open 0 failed 13|open 0 failed 14|open 0 failed 15|open 0 failed 16|open 0 failed 17|open 0 failed 18|open 0 failed 19|open 0 failed 20|open 0 failed 21|open 0 failed 22|open 0 failed 23|open 0 failed 24|open 0 failed 25|open 0 failed 26|open 0 failed 27|open 0 failed 28|open 0 failed 29|open 0 failed 30|open 0 failed 31|open 0 failed 32|open 0 failed 33|open 0 failed 34|open 0 failed 35|open 0 failed 36|open 0 failed 37|open 0 failed 38|open 0 failed 39|open 0 failed 40|open 0 failed 41|open 0 failed 42|open 0 failed 43|open 0 failed 44|open 0 failed 45|open 0 failed 46|open 0 failed 47|open 0 failed 48|open 0 failed 49|open 0 failed 50|open 0 failed 51|open 0 failed 52|open 0 failed 53|open 0 failed 54|open 0 failed 55|open 0 failed 56|open 0 failed 57|open 0 failed 58|open 0 failed 59|open 0 failed 60|open 0 failed 61|open 0 failed 62|open 0 failed 63|open 0 failed 64|open 0 failed 65|open 0 failed 66|open 0 failed 67|open 0 failed 68|open 0 failed 69|open 0 failed 70|open 0 failed 71|open 0 failed 72|open 0 failed 73|open 0 failed 74|open 0 failed 75|open 0 failed 76|open 0 failed 77|open 0 failed 78|open 0 failed 79|open 0 failed 80|open 0 failed 81|open 0 failed 82|open 0 failed 83|open 0 failed 84|open 0 failed 85|open 0 failed 86|open 0 failed 87|open 0 failed 88|open 0 failed 89|open 0 failed 90|open 0 failed 91|open 0 failed 92|open 0 failed 93|open 0 failed 94|open 0 failed 95|open 0 failed 96|open 0 failed 97|open 0 failed 98|open 0 failed 99|open 0 failed 100|open 0 failed 101|open 0 failed 102|open 0 failed 103|open 0 failed 104|open 0 failed 105|open 0 failed 106|open 0 failed 107|open 0 failed 108|open 0 failed 109|open 0 failed 110|open 0 failed 111|open 0 failed 112|open 0 failed 113|open 0 failed 114|open 0 failed 115|open 0 failed 116|open 0 failed 117|open 0 failed 118|open 0 failed 119|open 0 failed 120|open 0 failed 121|open 0 failed 122|open 0 failed 123|open 0 failed 124|open 0 failed 125|open 0 failed 126|open 0 failed 127|open 0 failed 128|open 0 failed 129|open 0 failed 130|open 0 failed 131|open 0 failed 132|open 0 failed 133|open 0 failed 134|open 0 failed 135|open 0 failed 136|open 0 failed 137|open 0 failed 138|open 0 failed 139|open 0 failed 140|open 0 failed 141|open 0 failed 142|open 0 failed 143|open 0 failed 144|open 0 failed 145|open 0 failed 146|open 0 failed 147|open 0 failed 148|open 0 failed 149|open 0 failed 150|open 0 failed 151|open 0 failed 152|open 0 failed 153|open 0 failed 154|open 0 failed 155|open 0 failed 156|open 0 failed 157|open 0 failed 158|open 0 failed 159|open 0 failed 160|open 0 failed 161|open 0 failed 162|open 0 failed 163|open 0 failed 164|open 0 failed 165|open 0 failed 166|open 0 failed 167|open 0 failed 168|open 0 failed 169|open 0 failed 170|open 0 failed 171|open 0 failed 172|open 0 failed 173|open 0 failed 174|open 0 failed 175|open 0 failed 176|open 0 failed 177|open 0 failed 178|open 0 failed 179|open 0 failed 180|open 0 failed 181|open 0 failed 182|open 0 failed 183|open 0 failed 184|open 0 failed 185|open 0 failed 186|open 0 failed 187|open 0 failed 188|open 0 failed 189|open 0 failed 190|open 0 failed 191|open 0 failed 192|open 0 failed 193|open 0 failed 194|open 0 failed 195|open 0 failed 196|open 0 failed 197|open 0 failed 198|open 0 failed 199|open 0 failed 200|open 0 failed 201|open 0 failed 202|open 0 failed 203|open 0 failed 204|open 0 failed 205|open 0 failed 206|open 0 failed 207|open 0 failed 208|open 0 failed 209|open 0 failed 210|open 0 failed 211|open 0 failed 212|open 0 failed 213|open 0 failed 214|open 0 failed 215|open 0 failed 216|open 0 failed 217|open 0 failed 218|open 0 failed 219|open 0 failed 220|open 0 failed 221|open 0 failed 222|open 0 failed 223|open 0 failed 224|open 0 failed 225|open 0 failed 226|open 0 failed 227|open 0 failed 228|open 0 failed 229|open 0 failed 230|open 0 failed 231|open 0 failed 232|open 0 failed 233|open 0 failed 234|open 0 failed 235|open 0 failed 236|open 0 failed 237|open 0 failed 238|open 0 failed 239|open 0 failed 240|open 0 failed 241|open 0 failed 242|open 0 failed 243|open 0 failed 244|open 0 failed 245|open 0 failed 246|open 0 failed 247|open 0 failed 248|open 0 failed 249|open 0 failed 250|open 0 failed 251|open 0 failed 252|open 0 failed 253|open 0 failed 254|open 0 failed 255|open 0 failed 256|open 0 failed 257
+FAIL socket_opens_before_navigation: 
+FAIL navigation_closes_the_socket_and_the_server_sees_1001: 
+suite js_websocket: passed 16 failed 22 skipped 0

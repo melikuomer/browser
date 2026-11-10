@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../posix/websocket_link.h"
 #include "download.h"
 #include "file_io.h"
 #include "url.h"
@@ -489,6 +490,193 @@ finish:
     free(job->body);
     free(job);
     return NULL;
+}
+
+// ---- WebSocket (#193): src/posix/websocket_link.h over a plain socket ---------------------------------
+// ws:// only: this platform has no TLS (the Linux skin's wss is exercised by tests/linux_smoke).
+
+typedef struct HostWebSocketStart {
+    HostPlatform *host;
+    WebSocketLink *link;
+    char host_name[256];
+    char port[8];
+} HostWebSocketStart;
+
+static void host_ws_open_event(void *context, uint32_t id, const char *protocol, size_t protocol_length, const char *headers, size_t headers_length)
+{
+    HostPlatform *host = context;
+    __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
+    browser_post_ws_open(host->browser, id, protocol, protocol_length, headers, headers_length);
+    wake_loop(host);
+}
+
+static void host_ws_message_event(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    HostPlatform *host = context;
+    __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
+    browser_post_ws_message(host->browser, id, binary, bytes, length);
+    wake_loop(host);
+}
+
+static void host_ws_closed_event(void *context, uint32_t id, int code, const char *reason, size_t reason_length, int clean)
+{
+    HostPlatform *host = context;
+    __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
+    browser_post_ws_closed(host->browser, id, code, reason, reason_length, clean);
+    wake_loop(host);
+}
+
+static void host_ws_error_event(void *context, uint32_t id)
+{
+    HostPlatform *host = context;
+    __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
+    browser_post_ws_error(host->browser, id);
+    wake_loop(host);
+}
+
+static void host_ws_cancel_connect(WebSocketLink *link)
+{
+    pthread_mutex_lock(&link->lock);
+    if (link->socket >= 0)
+        shutdown(link->socket, SHUT_RDWR);
+    pthread_mutex_unlock(&link->lock);
+}
+
+static void *host_ws_main(void *argument)
+{
+    HostWebSocketStart *start = argument;
+    HostPlatform *host = start->host;
+    WebSocketLink *link = start->link;
+    int socket_descriptor = -1;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *addresses = NULL;
+    if (getaddrinfo(start->host_name, start->port, &hints, &addresses) == 0) {
+        for (struct addrinfo *address = addresses; address && socket_descriptor < 0; address = address->ai_next) {
+            int candidate = socket(address->ai_family, address->ai_socktype, address->ai_protocol);
+            if (candidate < 0)
+                continue;
+            fcntl(candidate, F_SETFL, fcntl(candidate, F_GETFL) | O_NONBLOCK);
+            pthread_mutex_lock(&link->lock);
+            link->socket = candidate;
+            pthread_mutex_unlock(&link->lock);
+            int status = connect(candidate, address->ai_addr, address->ai_addrlen);
+            int connected = status == 0;
+            if (status < 0 && errno == EINPROGRESS) {
+                // Up to 30 s, looking at the cancel flag every 100 ms.
+                for (int waited = 0; waited < 300 && !connected; waited++) {
+                    struct pollfd wait = {candidate, POLLOUT, 0};
+                    int ready = poll(&wait, 1, 100);
+                    pthread_mutex_lock(&link->lock);
+                    int cancelled = link->cancelled;
+                    pthread_mutex_unlock(&link->lock);
+                    if (cancelled)
+                        break;
+                    if (ready > 0) {
+                        int error = 0;
+                        socklen_t size = sizeof error;
+                        getsockopt(candidate, SOL_SOCKET, SO_ERROR, &error, &size);
+                        connected = error == 0;
+                        break;
+                    }
+                }
+            }
+            if (connected) {
+                // From here the link's thread owns the descriptor; a cancel must no longer shut it.
+                socket_descriptor = candidate;
+                pthread_mutex_lock(&link->lock);
+                link->socket = -1;
+                pthread_mutex_unlock(&link->lock);
+            } else {
+                pthread_mutex_lock(&link->lock);
+                link->socket = -1;
+                pthread_mutex_unlock(&link->lock);
+                close(candidate);
+            }
+        }
+        freeaddrinfo(addresses);
+    }
+    pthread_mutex_lock(&link->lock);
+    int cancelled = link->cancelled;
+    pthread_mutex_unlock(&link->lock);
+    if (socket_descriptor < 0 || cancelled) {
+        websocket_link_failed(link);
+    } else {
+        WebSocketStream stream;
+        memset(&stream, 0, sizeof stream);
+        stream.socket = socket_descriptor;
+        websocket_link_run(link, &stream);
+    }
+    pthread_mutex_lock(&link->lock);
+    link->socket = -1;
+    pthread_mutex_unlock(&link->lock);
+    if (socket_descriptor >= 0)
+        close(socket_descriptor);
+    websocket_link_finish(link);
+    free(start);
+    pthread_mutex_lock(&host->lock);
+    host->threads_running--;
+    pthread_cond_signal(&host->changed);
+    pthread_mutex_unlock(&host->lock);
+    return NULL;
+}
+
+static void host_ws_open(void *context, const PlatformWebSocket *socket)
+{
+    HostPlatform *host = context;
+    WebSocketLinkSink sink = {host, host_ws_open_event, host_ws_message_event, host_ws_closed_event, host_ws_error_event};
+    char host_name[256];
+    char port[8];
+    int secure = 0;
+    WebSocketLink *link = websocket_link_create(&sink, socket->id, socket->url, socket->protocols, socket->headers, socket->headers_length, host_name,
+                                                sizeof host_name, port, sizeof port, &secure);
+    HostWebSocketStart *start = link ? calloc(1, sizeof *start) : NULL;
+    if (!link || !start || secure) {
+        // No TLS here (see above), or no memory: the page sees a failed connection.
+        host_ws_error_event(host, socket->id);
+        host_ws_closed_event(host, socket->id, 1006, "", 0, 0);
+        if (link)
+            websocket_link_finish(link);
+        free(start);
+        return;
+    }
+    start->host = host;
+    start->link = link;
+    snprintf(start->host_name, sizeof start->host_name, "%s", host_name);
+    snprintf(start->port, sizeof start->port, "%s", port);
+    link->cancel_connect = host_ws_cancel_connect;
+    pthread_mutex_lock(&host->lock);
+    host->threads_running++;
+    pthread_mutex_unlock(&host->lock);
+    pthread_t thread;
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    int created = pthread_create(&thread, &attributes, host_ws_main, start);
+    pthread_attr_destroy(&attributes);
+    if (created != 0) {
+        pthread_mutex_lock(&host->lock);
+        host->threads_running--;
+        pthread_mutex_unlock(&host->lock);
+        host_ws_error_event(host, socket->id);
+        host_ws_closed_event(host, socket->id, 1006, "", 0, 0);
+        websocket_link_finish(link);
+        free(start);
+    }
+}
+
+static void host_ws_send(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    (void)context;
+    websocket_link_send(id, binary, bytes, length);
+}
+
+static void host_ws_close(void *context, uint32_t id, int code, const char *reason, size_t reason_length)
+{
+    (void)context;
+    websocket_link_close(id, code, reason, reason_length);
 }
 
 // ---- the Platform functions ------------------------------------------------------------------------
@@ -1120,6 +1308,9 @@ Platform host_platform_interface(HostPlatform *host)
     platform.context = host;
     platform.fetch_start = host_fetch_start;
     platform.fetch_cancel = host_fetch_cancel;
+    platform.ws_open = host_ws_open;
+    platform.ws_send = host_ws_send;
+    platform.ws_close = host_ws_close;
     platform.wake = host_wake;
     platform.request_frame = host_request_frame;
     platform.monotonic_ms = host_monotonic;
@@ -1171,6 +1362,8 @@ void host_platform_init(HostPlatform *host, int virtual_clock)
 
 void host_platform_destroy(HostPlatform *host)
 {
+    // WebSocket threads first: they leave without posting, and the wait below counts them.
+    websocket_links_stop();
     // HTTP threads still reading would post into a destroyed browser: wait them out.
     pthread_mutex_lock(&host->lock);
     while (host->threads_running > 0)

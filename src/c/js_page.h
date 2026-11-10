@@ -296,14 +296,6 @@ typedef struct NetRoute {
     uint32_t local;  // the id the requester knows it by (a worker numbers its own)
 } NetRoute;
 
-enum {
-    NET_REQUEST_FETCH = 0,
-    NET_REQUEST_XHR = 1,
-    NET_REQUEST_EVENTSOURCE = 2,
-    NET_REQUEST_MEDIA = 3,
-    NET_REQUEST_WORKER = 4,
-};
-
 typedef struct NetRequest {
     uint32_t id;
     uint8_t credentials;  // send cookies (same-origin, or credentials: 'include')
@@ -315,6 +307,10 @@ typedef struct NetRequest {
     // the answer to request id (CORS). initiator: the calling script's URL (page arena), or NULL.
     uint8_t kind;
     uint8_t note;
+    // #193, NET_REQUEST_WEBSOCKET: NET_WS_*. For an OPEN, url is the ws(s) URL and headers the offered
+    // protocols; TEXT and BINARY carry the message in body; CLOSE carries the code as decimal text in
+    // url ("" none) and the reason in headers. 0 on every other request.
+    uint8_t operation;
     char *initiator;
     uint32_t initiator_length;
     uint32_t worker_realm;  // a worker's request (js_worker.c): its realm and its own id; 0 otherwise
@@ -373,6 +369,7 @@ struct JsProcess {
     size_t module_bytecode_length[JS_MODULE_LIMIT];
     int module_count;
     char *environment;
+    uint8_t websocket;          // #193: the platform has a WebSocket client; pages get the interface
     StorageArea local_storage;
     // The one cookie jar: document.cookie here, Cookie / Set-Cookie from the shell's network
     // threads through JNI (it has its own lock).

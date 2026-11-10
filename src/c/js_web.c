@@ -212,6 +212,11 @@ JSValue js_native_module(JSContext *context, JSValueConst this_value, int argume
     return result;
 }
 
+void js_process_set_websocket(JsProcess *process, int available)
+{
+    process->websocket = (uint8_t)(available != 0);
+}
+
 void js_process_set_environment(JsProcess *process, const char *json, size_t length)
 {
     char *copy = malloc(length + 1);
@@ -673,7 +678,8 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
         // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel, bit 3 note (#112), bits 8-15 the
         // kind (#112); then method, url, headers, body and (#112) initiator (browser_tab.c poll_net).
         uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2 |
-                               (uint32_t)request->note << 3 | (uint32_t)(request->worker_realm ? NET_REQUEST_WORKER : request->kind) << 8;
+                               (uint32_t)request->note << 3 | (uint32_t)(request->worker_realm ? NET_REQUEST_WORKER : request->kind) << 8 |
+                               (uint32_t)request->operation << 16;
         memcpy(packed + *at, &request->id, 4);
         memcpy(packed + *at + 4, &credentials, 4);
         *at += 8;
@@ -690,6 +696,8 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
         arena_release(arena, request->initiator);
         if (request->note)
             continue;  // a note asked for nothing: no route
+        if (request->kind == NET_REQUEST_WEBSOCKET && request->operation != NET_WS_OPEN)
+            continue;  // a send or a close rides the route its open made
         if (page != top && request->cancel) {
             // The frame no longer wants this request: its route goes now. Adding one more for
             // the cancel (it has the same id) left two that one answer could not both remove,
@@ -817,6 +825,47 @@ void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, cons
                       size_t headers_length, const char *body, size_t body_length)
 {
     deliver_net(tab, serial, id, status, url, url_length, headers, headers_length, body, body_length, NULL, 0, 0);
+}
+
+// #193. A frame's socket is found by the route its open made; the route goes with the last event
+// (closed). The page's own sockets have no route. A socket whose frame is gone gets nothing.
+void js_tab_ws_event(JsTab *tab, uint32_t serial, uint32_t id, int kind, int number, int flag, const char *bytes, size_t length)
+{
+    JsPage *page = tab->page;
+    if (!page || serial != js_tab_page_serial(tab))
+        return;
+    for (uint32_t index = 0; index < page->net_route_count; index++) {
+        if (page->net_routes[index].id != id)
+            continue;
+        uint32_t realm = page->net_routes[index].realm;
+        if (kind == WS_EVENT_CLOSED)
+            page->net_routes[index] = page->net_routes[--page->net_route_count];
+        JsPage *target = realm_page(page, realm);
+        if (!target)
+            return;
+        page = target;
+        break;
+    }
+    if (JS_IsUndefined(page->hooks) || !page->context)
+        return;
+    JSContext *context = page->context;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "wsEvent");
+    JSValue arguments[5];
+    arguments[0] = JS_NewUint32(context, id);
+    arguments[1] = JS_NewInt32(context, kind);
+    arguments[2] = JS_NewInt32(context, number);
+    arguments[3] = JS_NewInt32(context, flag);
+    arguments[4] = JS_NewArrayBufferCopy(context, (const uint8_t *)(bytes ? bytes : ""), bytes ? length : 0);
+    JSValue result = JS_Call(context, hook, JS_UNDEFINED, 5, (JSValueConst *)arguments);
+    if (JS_IsException(result))
+        js_report_exception(page, "Uncaught ");
+    JS_FreeValue(context, result);
+    for (int index = 0; index < 5; index++)
+        JS_FreeValue(context, arguments[index]);
+    JS_FreeValue(context, hook);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
 }
 
 // ---- structured serialize and deserialize (HTML 2.7: #54 structuredClone, #83 postMessage) -------
@@ -2025,6 +2074,47 @@ JSValue js_native_structured_clone(JSContext *context, JSValueConst this_value, 
     JSValue result = js_clone_deserialize(context, realm, bytes, length);
     free(bytes);
     return result;
+}
+
+// native.ws(operation, id, text, more, bytes) (#193): the WebSocket interface's way to the core. OPEN
+// (text: the ws(s) URL, more: the offered protocols joined by ", ") returns the socket's id; the
+// others take it (TEXT, BINARY: bytes is the message; CLOSE: text is the code in decimal or "",
+// more the reason). Queued like a request; browser_tab.c poll_net hands them to browser_ws.c.
+static JSValue native_ws(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    int32_t operation;
+    uint32_t id = 0;
+    if (!page || argument_count < 5 || JS_ToInt32(context, &operation, arguments[0]) != 0 || JS_ToUint32(context, &id, arguments[1]) != 0)
+        return JS_ThrowTypeError(context, "ws: bad arguments");
+    if (operation < NET_WS_OPEN || operation > NET_WS_CLOSE)
+        return JS_ThrowTypeError(context, "ws: bad operation");
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_ThrowOutOfMemory(context);
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    NetRequest *request = &page->net_requests[page->net_request_count];
+    memset(request, 0, sizeof *request);
+    request->kind = NET_REQUEST_WEBSOCKET;
+    request->operation = (uint8_t)operation;
+    request->url = argument_bytes(page, context, arguments[2], &request->url_length);
+    request->headers = argument_bytes(page, context, arguments[3], &request->headers_length);
+    request->body = argument_bytes(page, context, arguments[4], &request->body_length);
+    if (operation == NET_WS_OPEN) {
+        JsPage *top = page;
+        while (top->parent)
+            top = top->parent;
+        id = ++top->next_net_id;
+    }
+    request->id = id;
+    page->net_request_count++;
+    page->requests.wants_frame = 1;
+    return JS_NewUint32(context, id);
 }
 
 // native.netCancel(id): the shell stops a streamed request (EventSource.close()).
@@ -3466,6 +3556,7 @@ void js_web_install(JsPage *page)
     JSValue native = JS_NewObject(context);
     const char *environment = page->environment ? page->environment : process->environment ? process->environment : js_default_environment;
     JS_SetPropertyStr(context, native, "environment", JS_NewString(context, environment));
+    JS_SetPropertyStr(context, native, "webSocket", JS_NewBool(context, process->websocket));
     static const struct {
         const char *name;
         JSCFunction *function;
@@ -3482,7 +3573,7 @@ void js_web_install(JsPage *page)
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"setTrustedScriptPrototype", native_set_trusted_script_prototype, 1}, {"random", js_native_random, 1},
         {"cryptoDigest", js_native_crypto_digest, 2}, {"cryptoHmac", js_native_crypto_hmac, 3}, {"cryptoAesGcm", js_native_crypto_aes_gcm, 6}, {"cryptoP256", js_native_crypto_p256, 3},
-        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
+        {"net", native_net, 5},           {"ws", native_ws, 5},           {"netCancel", native_net_cancel, 1}, {"netNote", native_net_note, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"atob", js_native_atob, 1}, {"timing", native_timing, 0}, {"serverTiming", native_server_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},

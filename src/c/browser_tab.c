@@ -59,6 +59,7 @@ BrowserTab *tab_create(Browser *browser)
 void tab_destroy(Browser *browser, BrowserTab *tab)
 {
     load_cancel_all(browser, tab);
+    ws_tab_page_gone(browser, tab->id);
     int mask = fetch_owner_mask(OWNER_IMAGE) | fetch_owner_mask(OWNER_FRAME_IMAGE) | fetch_owner_mask(OWNER_NET) | fetch_owner_mask(OWNER_STREAM);
     fetch_orphan(browser, tab->id, UINT32_MAX, mask);
     if (tab->js)
@@ -616,6 +617,12 @@ static void poll_net(Browser *browser, BrowserTab *tab)
         // #112: what made it, for the network log (js_page.h NET_REQUEST_*, in order).
         static const uint8_t net_types[] = {NET_TYPE_FETCH, NET_TYPE_XHR, NET_TYPE_EVENTSOURCE, NET_TYPE_MEDIA, NET_TYPE_WORKER};
         uint32_t kind = (flags >> 8) & 0xFF;
+        if (kind == NET_REQUEST_WEBSOCKET) {
+            // #193: a WebSocket's open, send or close; fields are url, headers and body as js_web.c native_ws set them.
+            ws_operation(browser, tab, serial, id, (int)((flags >> 16) & 0xFF), fields[1], lengths[1], fields[2], lengths[2],
+                         (const uint8_t *)fields[3], lengths[3]);
+            continue;
+        }
         if (cancel) {
             for (uint32_t slot_index = 0; slot_index < browser->fetch_count; slot_index++) {
                 FetchSlot *slot = browser->fetches[slot_index];

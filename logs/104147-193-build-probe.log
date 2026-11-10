@@ -1,0 +1,23 @@
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:77:29: error: unused parameter 'browser' [-Werror,-Wunused-parameter]
+   77 | static void refuse(Browser *browser, BrowserTab *tab, uint32_t serial, uint32_t script_id, const char *url, const char *reason)
+      |                             ^
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:99:22: error: use of undeclared identifier 'NET_WS_TEXT'
+   99 |     if (operation == NET_WS_TEXT || operation == NET_WS_BINARY) {
+      |                      ^~~~~~~~~~~
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:99:50: error: use of undeclared identifier 'NET_WS_BINARY'
+   99 |     if (operation == NET_WS_TEXT || operation == NET_WS_BINARY) {
+      |                                                  ^~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:103:89: error: use of undeclared identifier 'NET_WS_BINARY'
+  103 |             browser->platform.ws_send(browser->platform.context, slot->id, operation == NET_WS_BINARY, body, body_length);
+      |                                                                                         ^~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:107:22: error: use of undeclared identifier 'NET_WS_CLOSE'
+  107 |     if (operation == NET_WS_CLOSE) {
+      |                      ^~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/c193/src/c/browser_ws.c:118:22: error: use of undeclared identifier 'NET_WS_OPEN'
+  118 |     if (operation != NET_WS_OPEN)
+      |                      ^~~~~~~~~~~
+6 errors generated.
+
+real	0m50.266s
+user	0m48.062s
+sys	0m2.104s

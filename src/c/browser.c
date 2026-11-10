@@ -162,6 +162,36 @@ int browser_post_fetch_end(Browser *browser, uint32_t id, const char *error)
     return post(browser, EVENT_FETCH_END, &head, sizeof head, parts, lengths, 1);
 }
 
+int browser_post_ws_open(Browser *browser, uint32_t id, const char *protocol, size_t protocol_length, const char *headers, size_t headers_length)
+{
+    WebSocketEventHead head = {id, 0, 0, (uint32_t)(protocol ? protocol_length : 0), (uint32_t)(headers ? headers_length : 0)};
+    const void *parts[2] = {protocol, headers};
+    size_t lengths[2] = {head.first_length, head.second_length};
+    return post(browser, EVENT_WS_OPEN, &head, sizeof head, parts, lengths, 2);
+}
+
+int browser_post_ws_message(Browser *browser, uint32_t id, int binary, const uint8_t *bytes, size_t length)
+{
+    WebSocketEventHead head = {id, binary != 0, 0, (uint32_t)length, 0};
+    const void *parts[1] = {bytes};
+    size_t lengths[1] = {length};
+    return post(browser, EVENT_WS_MESSAGE, &head, sizeof head, parts, lengths, 1);
+}
+
+int browser_post_ws_error(Browser *browser, uint32_t id)
+{
+    WebSocketEventHead head = {id, 0, 0, 0, 0};
+    return post(browser, EVENT_WS_ERROR, &head, sizeof head, NULL, NULL, 0);
+}
+
+int browser_post_ws_closed(Browser *browser, uint32_t id, int code, const char *reason, size_t reason_length, int clean)
+{
+    WebSocketEventHead head = {id, code, clean != 0, (uint32_t)(reason ? reason_length : 0), 0};
+    const void *parts[1] = {reason};
+    size_t lengths[1] = {head.first_length};
+    return post(browser, EVENT_WS_CLOSED, &head, sizeof head, parts, lengths, 1);
+}
+
 int browser_post_frame(Browser *browser, double time_ms)
 {
     return post_simple(browser, EVENT_FRAME, &time_ms, sizeof time_ms);
@@ -967,6 +997,12 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
     case EVENT_FETCH_END:
         fetch_handle_event(browser, kind, payload, length);
         break;
+    case EVENT_WS_OPEN:
+    case EVENT_WS_MESSAGE:
+    case EVENT_WS_ERROR:
+    case EVENT_WS_CLOSED:
+        ws_handle_event(browser, kind, payload, length);
+        break;
     case EVENT_FRAME: {
         double time_ms;
         memcpy(&time_ms, payload, sizeof time_ms);
@@ -1467,6 +1503,7 @@ Browser *browser_create(const BrowserConfig *config)
         js_process_set_prelude(browser->js, config->prelude, config->prelude_length);
     for (uint32_t index = 0; index < config->module_count; index++)
         js_process_add_module(browser->js, config->modules[index].name, config->modules[index].source, config->modules[index].length);
+    js_process_set_websocket(browser->js, browser->platform.ws_open != NULL);
     if (config->environment_json)
         js_process_set_environment(browser->js, config->environment_json, config->environment_length);
     const char *environment = config->environment_json ? config->environment_json : js_default_environment;
@@ -1505,6 +1542,7 @@ void browser_destroy(Browser *browser)
         file_writer_stop(&browser->writer);
     download_shutdown(browser);
     fetch_free_all(browser);
+    ws_free_all(browser);
     config_tree_release(browser->config);
     if (browser->js)
         js_process_destroy(browser->js);

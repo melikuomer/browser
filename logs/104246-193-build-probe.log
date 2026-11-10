@@ -1,0 +1,8 @@
+/home/meliksah/projects/browser-wt/c193/src/c/browser_tab.c:620:21: error: use of undeclared identifier 'NET_REQUEST_WEBSOCKET'
+  620 |         if (kind == NET_REQUEST_WEBSOCKET) {
+      |                     ^~~~~~~~~~~~~~~~~~~~~
+1 error generated.
+
+real	0m7.069s
+user	0m6.465s
+sys	0m0.532s

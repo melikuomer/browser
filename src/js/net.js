@@ -1301,6 +1301,198 @@
         });
     }
 
+    // ---- WebSocket (WHATWG WebSockets, #193) ------------------------------------------------
+    // The page's side of a socket: argument checks, the state machine the standard defines
+    // (readyState, bufferedAmount, event order), and the queue to the core (native.ws), which does
+    // the policy and hands the connection to the platform. Framing and the closing handshake are
+    // src/c/websocket.c (Windows: WinHTTP). Events come back through the prelude's wsEvent hook,
+    // one per task, so a handler that throws does not stop the next event.
+    // Not here: permessage-deflate (so `extensions` is always ""), WebSocketStream, workers.
+    var WS_OPEN = 1, WS_TEXT = 2, WS_BINARY = 3, WS_CLOSE = 4;
+    var WS_EVENT_OPEN = 1, WS_EVENT_MESSAGE = 2, WS_EVENT_CLOSED = 3, WS_EVENT_ERROR = 4;
+    // Chrome counts 255 per host; per page is the simple bound that still stops a page opening
+    // thousands of threads in the shell. Past it the constructor succeeds and the socket fails
+    // asynchronously, as Chrome's does.
+    var WS_PAGE_LIMIT = 255;
+    // Fetch's bad ports (the same list is in browser_ws.c, which refuses them again).
+    var BAD_PORTS = {};
+    [1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119,
+     123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990,
+     993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080].forEach(function (port) {
+        BAD_PORTS[port] = true;
+    });
+    var sockets = new Map();  // id -> WebSocket, until its close event
+
+    function utf8Bytes(text) {
+        return new (shared.blob().TextEncoder)().encode(text);
+    }
+
+    function WebSocket(url, protocols) {
+        if (!(this instanceof WebSocket)) throw typeError("Failed to construct 'WebSocket': Please use the 'new' operator");
+        if (arguments.length < 1) throw typeError("Failed to construct 'WebSocket': 1 argument required, but only 0 present.");
+        global.EventTarget.call(this);
+        var parsed;
+        try {
+            parsed = new URL(String(url), global.location.href);
+        } catch (error) {
+            throw domError('SyntaxError', "Failed to construct 'WebSocket': The URL '" + url + "' is invalid.");
+        }
+        var scheme = parsed.protocol === 'http:' ? 'ws:' : parsed.protocol === 'https:' ? 'wss:' : parsed.protocol;
+        if (scheme !== 'ws:' && scheme !== 'wss:')
+            throw domError('SyntaxError', "Failed to construct 'WebSocket': The URL's scheme must be either 'http', 'https', 'ws', or 'wss'. '" +
+                           parsed.protocol.slice(0, -1) + "' is not allowed.");
+        if (parsed.href.indexOf('#') >= 0)
+            throw domError('SyntaxError', "Failed to construct 'WebSocket': The URL contains a fragment identifier ('" + parsed.hash + "'). Fragment identifiers are not allowed in WebSocket URLs.");
+        var list = [];
+        if (protocols !== undefined) {
+            list = typeof protocols === 'string' ? [protocols] : Array.prototype.map.call(protocols, String);
+            var seen = {};
+            list.forEach(function (name) {
+                if (!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(name))
+                    throw domError('SyntaxError', "Failed to construct 'WebSocket': The subprotocol '" + name + "' is invalid.");
+                if (seen[name] === true)
+                    throw domError('SyntaxError', "Failed to construct 'WebSocket': The subprotocol '" + name + "' is duplicated.");
+                seen[name] = true;
+            });
+        }
+        var pageScheme = global.location.protocol;
+        if (pageScheme === 'file:')
+            throw domError('SecurityError', "Failed to construct 'WebSocket': a page loaded from a file cannot open a WebSocket.");
+        if (pageScheme === 'https:' && scheme === 'ws:')
+            throw domError('SecurityError', "Failed to construct 'WebSocket': An insecure WebSocket connection may not be initiated from a page loaded over HTTPS.");
+        var port = parsed.port || (scheme === 'wss:' ? '443' : '80');
+        if (BAD_PORTS[port] === true)
+            throw domError('SecurityError', "Failed to construct 'WebSocket': The port " + port + ' is not allowed.');
+        var href = scheme.slice(0, -1) + parsed.href.slice(parsed.href.indexOf(':'));
+        Object.defineProperty(this, 'url', { value: href, enumerable: true });
+        Object.defineProperty(this, '_state', { value: { handlers: {}, binaryType: 'blob', readyState: 0, protocol: '', buffered: 0, id: 0 } });
+        var socket = this;
+        if (sockets.size >= WS_PAGE_LIMIT) {
+            shared.intrinsics.setTimeout(function () {
+                socket._state.readyState = 3;
+                socketFire(socket, 'error');
+                socketFire(socket, 'close', { wasClean: false, code: 1006, reason: '' });
+            }, 0);
+            return;
+        }
+        var origin = global.location.origin;
+        this._state.id = native.ws(WS_OPEN, 0, href, list.join(', '), origin === 'null' || !origin ? 'null' : origin);
+        sockets.set(this._state.id, this);
+    }
+    function wireWebSocket() {
+        if (Object.getPrototypeOf(WebSocket.prototype) === Object.prototype && global.EventTarget)
+            Object.setPrototypeOf(WebSocket.prototype, global.EventTarget.prototype);
+    }
+    WebSocket.CONNECTING = WebSocket.prototype.CONNECTING = 0;
+    WebSocket.OPEN = WebSocket.prototype.OPEN = 1;
+    WebSocket.CLOSING = WebSocket.prototype.CLOSING = 2;
+    WebSocket.CLOSED = WebSocket.prototype.CLOSED = 3;
+    ['open', 'message', 'error', 'close'].forEach(function (type) {
+        Object.defineProperty(WebSocket.prototype, 'on' + type, {
+            get: function () { return this._state.handlers[type] || null; },
+            set: function (value) { this._state.handlers[type] = typeof value === 'function' ? value : null; },
+            enumerable: true, configurable: true
+        });
+    });
+    Object.defineProperty(WebSocket.prototype, 'readyState', { get: function () { return this._state.readyState; }, enumerable: true, configurable: true });
+    Object.defineProperty(WebSocket.prototype, 'protocol', { get: function () { return this._state.protocol; }, enumerable: true, configurable: true });
+    Object.defineProperty(WebSocket.prototype, 'extensions', { get: function () { return ''; }, enumerable: true, configurable: true });
+    Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { get: function () { return this._state.buffered; }, enumerable: true, configurable: true });
+    Object.defineProperty(WebSocket.prototype, 'binaryType', {
+        get: function () { return this._state.binaryType; },
+        set: function (value) {
+            value = String(value);
+            if (value === 'blob' || value === 'arraybuffer') this._state.binaryType = value;
+        },
+        enumerable: true, configurable: true
+    });
+    function socketFire(socket, type, init) {
+        var event;
+        if (type === 'message') event = new global.MessageEvent(type, init);
+        else if (type === 'close') event = new global.CloseEvent(type, init);
+        else event = new global.Event(type);
+        var handler = socket._state.handlers[type];
+        if (typeof handler === 'function') {
+            try { handler.call(socket, event); } catch (error) { shared.reportError(error); }
+        }
+        socket.dispatchEvent(event);
+    }
+    WebSocket.prototype.send = function (data) {
+        var state = this._state;
+        if (state.readyState === 0) throw domError('InvalidStateError', "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.");
+        var bytes;
+        var binary = true;
+        if (typeof data === 'string') {
+            bytes = utf8Bytes(data);
+            binary = false;
+        } else if (global.Blob && data instanceof global.Blob) {
+            bytes = data._bytes;
+        } else if (data instanceof ArrayBuffer) {
+            bytes = new Uint8Array(data);
+        } else if (ArrayBuffer.isView(data)) {
+            bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        } else {
+            bytes = utf8Bytes(String(data));
+            binary = false;
+        }
+        // After close() the data is not sent, and bufferedAmount still grows by its size (the standard).
+        if (state.readyState !== 1) {
+            state.buffered += bytes.length;
+            return;
+        }
+        var length = bytes.length;
+        state.buffered += length;
+        native.ws(binary ? WS_BINARY : WS_TEXT, state.id, '', '', bytes);
+        // The core hands a message to the platform in the same turn it takes it from here, so what
+        // is "buffered" is only what has not left this call stack's task; there is no deeper queue
+        // to observe. The count drops on the next task, as it does in browsers for a small message.
+        shared.intrinsics.setTimeout(function () { state.buffered -= length; }, 0);
+    };
+    WebSocket.prototype.close = function (code, reason) {
+        var state = this._state;
+        var given = code !== undefined;
+        if (given) {
+            code = Number(code);
+            code = code !== code ? 0 : Math.min(Math.max(code, 0), 65535);
+            code = Math.round(code);
+            if (code !== 1000 && (code < 3000 || code > 4999))
+                throw domError('InvalidAccessError', "Failed to execute 'close' on 'WebSocket': The code must be either 1000, or between 3000 and 4999. " + code + ' is neither.');
+        }
+        var reasonBytes = reason === undefined ? null : utf8Bytes(String(reason));
+        if (reasonBytes && reasonBytes.length > 123)
+            throw domError('SyntaxError', "Failed to execute 'close' on 'WebSocket': The message must not be greater than 123 bytes.");
+        if (state.readyState === 2 || state.readyState === 3) return;
+        // While CONNECTING the core abandons the connection and the platform answers with error and a
+        // 1006 close, as the standard's "fail the WebSocket connection" has it.
+        state.readyState = 2;
+        native.ws(WS_CLOSE, state.id, given ? String(code) : '', reasonBytes ? String(reason) : '', null);
+    };
+    function wsEvent(id, kind, number, flag, bytes) {
+        var socket = sockets.get(id);
+        if (!socket) return;
+        var state = socket._state;
+        if (kind === WS_EVENT_OPEN) {
+            if (state.readyState !== 0) return;
+            state.readyState = 1;
+            state.protocol = bytes.byteLength ? native.decodeUtf8(bytes) : '';
+            socketFire(socket, 'open');
+        } else if (kind === WS_EVENT_MESSAGE) {
+            // A message that arrives once close() was called is not delivered (the standard).
+            if (state.readyState !== 1) return;
+            var data;
+            if (!number) data = native.decodeUtf8(bytes);
+            else if (state.binaryType === 'arraybuffer') data = bytes;
+            else data = new global.Blob([bytes]);
+            socketFire(socket, 'message', { data: data, origin: originOf(socket.url) });
+        } else if (kind === WS_EVENT_ERROR) {
+            socketFire(socket, 'error');
+        } else if (kind === WS_EVENT_CLOSED) {
+            sockets['delete'](id);
+            state.readyState = 3;
+            socketFire(socket, 'close', { wasClean: !!flag, code: number, reason: bytes.byteLength ? native.decodeUtf8(bytes) : '' });
+        }
+    }
+
     return {
         fetch: fetch, Headers: Headers, Request: Request, Response: Response, XMLHttpRequest: XMLHttpRequest,
         AbortController: AbortController, AbortSignal: AbortSignal, sendBeacon: sendBeacon,
@@ -1309,6 +1501,8 @@
             return value instanceof AbortSignal && Object.prototype.hasOwnProperty.call(value, '_listeners');
         },
         get EventSource() { wireEventSource(); return EventSource; },
+        get WebSocket() { wireWebSocket(); return WebSocket; },
+        wsEvent: wsEvent,
         // A piece of a streamed answer (EventSource, fetch): the head first (no bytes), then
         // the body as it arrives; done() ends it.
         chunk: function (id, status, url, headerText, bytes) {

@@ -428,6 +428,8 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     js_tab_set_page_features(js, &features);
     Document *document = load->document;
     load->document = NULL;
+    // The old page's WebSockets go with it (#193): closed 1001, and nothing they say reaches the new page.
+    ws_tab_page_gone(browser, tab->id);
     js_tab_navigate(js, document, load->final_url);
     // Whatever the tab showed before is gone: only an about:config page made by start_about
     // may edit settings, and only while it is the page shown (#103).

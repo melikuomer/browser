@@ -241,6 +241,21 @@ typedef struct PlatformMediaOutput {
     uint32_t sample_rate;
 } PlatformMediaOutput;
 
+// A WebSocket the page asked for (#193, NOTES.md "#193"). The core has applied the policy (scheme,
+// mixed content, ports, cookies, Origin); the platform connects, does the opening handshake and
+// moves whole messages. Answers (any thread): browser_post_ws_open once, browser_post_ws_message
+// per message, then exactly one browser_post_ws_closed, preceded by browser_post_ws_error when
+// the close was not clean. Whatever the page does (ws_close, navigating away) the platform still
+// posts its one closed, so the core can free the socket's entry then and not before.
+typedef struct PlatformWebSocket {
+    uint32_t id;                   // the core's, unique per process; every later call and answer carries it
+    const char *url;               // ws:// or wss://, absolute, in request form (no fragment)
+    const char *protocols;         // offered subprotocols, "a, b", "" for none
+    const char *headers;           // "Name: value\n" lines for the upgrade request: Origin, User-Agent,
+    size_t headers_length;         // Accept-Language, Cookie. The platform adds the rest (Host, Upgrade, key...)
+    uint32_t maximum_message_bytes;  // a message past this fails the connection (close code 1009)
+} PlatformWebSocket;
+
 typedef struct Platform {
     void *context;
     void (*fetch_start)(void *context, const PlatformRequest *request);
@@ -348,6 +363,15 @@ typedef struct Platform {
     // Core thread; copy what you keep (the lists live until the core's next refresh) and hop to
     // the UI thread as for chrome. NULL: the core keeps no panels for this skin.
     void (*panels)(void *context, const PlatformPanels *panels);
+
+    // WebSocket (#193), core thread. NULL ws_open: this platform has no WebSocket client, and the
+    // core does not expose the interface to pages (a feature check then fails cleanly; nothing
+    // pretends). ws_send: one message, copied before returning; ignored for an id whose closed
+    // was posted. ws_close: starts the closing handshake (code 0: none; reason <= 123 bytes);
+    // while the socket is still connecting it abandons the connection.
+    void (*ws_open)(void *context, const PlatformWebSocket *socket);
+    void (*ws_send)(void *context, uint32_t id, int binary, const uint8_t *bytes, size_t length);
+    void (*ws_close)(void *context, uint32_t id, int code, const char *reason, size_t reason_length);
 } Platform;
 
 #endif

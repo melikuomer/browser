@@ -29,7 +29,7 @@ The path is the whole script of a test, so a test names what it wants in its URL
   /no-upgrade      answers 200 and a body instead of 101
   /redirect        answers 302 (a WebSocket handshake must not follow it)
   /ext             answers with Sec-WebSocket-Extensions the client never offered
-  /silent          accepts and says nothing, never closes (the client closes)
+  /silent          accepts, logs a Close it receives, never answers it (the client must give up)
   /drop            accepts, then closes the TCP connection without a close frame
   /log             (plain GET) the server's event log, one line per event, as text
 
@@ -197,8 +197,10 @@ def serve_socket(connection, headers, path, query):
             code = struct.unpack("!H", payload[:2])[0] if len(payload) >= 2 else 1005
             reason = payload[2:].decode("utf-8", "replace")
             log("%s close %d %s" % (name, code, reason))
+            if path == "/silent":
+                continue  # sees the Close, never answers it: the client must give up by itself
             try:
-                connection.sendall(frame(8, payload[:2]))
+                connection.sendall(frame(8, payload))
             except OSError:
                 pass
             return

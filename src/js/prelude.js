@@ -11,10 +11,12 @@
 // (localStorage per origin, sessionStorage per tab).
 //
 // Deliberately absent, so `'x' in navigator` style feature checks fail cleanly instead of
-// half-working: navigator.serviceWorker/userAgentData, WebSocket. (navigator.clipboard exists
+// half-working: navigator.serviceWorker/userAgentData. (navigator.clipboard exists
 // since #133: writeText copies, reading is refused.) (fetch,
 // XMLHttpRequest and EventSource exist since m7.3, src/js/net.js; navigator.sendBeacon
-// since #74, on the same path.)
+// since #74, on the same path.) WebSocket (#193, net.js) exists only where the platform has a
+// client that really connects (native.webSocket): on a platform without one the name is absent,
+// not a class whose connections all fail.
 (function (native) {
     'use strict';
     var global = globalThis;
@@ -236,6 +238,8 @@
     ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
         lazy(global, name, function () { return netModule()[name]; });
     });
+    if (native.webSocket)
+        lazy(global, 'WebSocket', function () { return netModule().WebSocket; });
 
     // ---- Intl: src/js/intl.js, a minimal stand-in (QuickJS-ng has none), on first use ----
     if (typeof global.Intl === 'undefined') {
@@ -3810,6 +3814,12 @@
         netChunk: function (id, status, url, headers, body) {
             if (netExports)
                 netExports.chunk(id, status, url, headers, body);
+        },
+        // A WebSocket's open, message, close or error (js_tab_ws_event). The module exists
+        // whenever a socket does.
+        wsEvent: function (id, kind, number, flag, bytes) {
+            if (netExports)
+                netExports.wsEvent(id, kind, number, flag, bytes);
         },
         // What a dedicated worker posted (js_worker.c): an event on its Worker object.
         worker: function (id, kind, a, b, c, d) {

@@ -298,6 +298,34 @@ char *js_tab_take_net_requests(JsTab *tab, size_t *length);
 // the caller runs what follows script (timers, js_tab_take_net_requests...).
 int js_tab_poll_workers(JsTab *tab);
 
+// A WebSocket event for the socket the page asked for as id (browser_ws.c), in the realm that asked.
+// kind: WS_EVENT_*; number: closed: the close code; message: 1 when binary; flag: closed: wasClean;
+// bytes: message: the data; closed: the reason (UTF-8); open: the chosen subprotocol. Dropped when
+// the page has gone (serial).
+// What made a request (NetRequest.kind; the high bits of poll_net's flags, #112).
+enum {
+    NET_REQUEST_FETCH = 0,
+    NET_REQUEST_XHR = 1,
+    NET_REQUEST_EVENTSOURCE = 2,
+    NET_REQUEST_MEDIA = 3,
+    NET_REQUEST_WORKER = 4,
+    NET_REQUEST_WEBSOCKET = 5,  // #193: an operation on a WebSocket, NetRequest.operation says which
+};
+
+// What a page asked of a socket (native.ws): NetRequest.operation, browser_ws.c ws_operation.
+enum {
+    NET_WS_OPEN = 1,
+    NET_WS_TEXT = 2,
+    NET_WS_BINARY = 3,
+    NET_WS_CLOSE = 4,
+};
+enum {
+    WS_EVENT_OPEN = 1,
+    WS_EVENT_MESSAGE,
+    WS_EVENT_CLOSED,
+    WS_EVENT_ERROR,
+};
+void js_tab_ws_event(JsTab *tab, uint32_t serial, uint32_t id, int kind, int number, int flag, const char *bytes, size_t length);
 // A piece of a streamed answer (EventSource); js_tab_net_done ends it.
 void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
                       size_t headers_length, const char *body, size_t body_length);
@@ -345,6 +373,8 @@ int js_process_set_prelude(JsProcess *process, const char *source, size_t length
 // hardwareConcurrency, deviceMemory, maxTouchPoints, screenWidth, screenHeight,
 // devicePixelRatio. userAgent must be the HTTP User-Agent header.
 void js_process_set_environment(JsProcess *process, const char *json, size_t length);
+// 1: pages get WebSocket (native.webSocket). Set when the platform can connect; never faked.
+void js_process_set_websocket(JsProcess *process, int available);
 // What pages see when nobody set an environment (tests and tools).
 extern const char js_default_environment[];
 // A part of the prelude a page reads only when it first needs it (native.module(name) in

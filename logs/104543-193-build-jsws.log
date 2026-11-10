@@ -1,0 +1,16 @@
+tests/test_js_websocket.c:507:24: error: variable has incomplete type 'struct sockaddr_in'
+  507 |     struct sockaddr_in address;
+      |                        ^
+/home/meliksah/tools/zig/lib/libc/include/generic-glibc/sys/socket.h:79:17: note: forward declaration of 'struct sockaddr_in'
+   79 | typedef union { __SOCKADDR_ALLTYPES
+      |                 ^
+/home/meliksah/tools/zig/lib/libc/include/generic-glibc/sys/socket.h:69:23: note: expanded from macro '__SOCKADDR_ALLTYPES'
+   69 |   __SOCKADDR_ONETYPE (sockaddr_in) \
+      |                       ^
+tests/test_js_websocket.c:510:31: error: call to undeclared function 'htonl'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  510 |     address.sin_addr.s_addr = htonl(0x7F000001);
+      |                               ^
+tests/test_js_websocket.c:515:16: error: call to undeclared function 'ntohs'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  515 |     int port = ntohs(address.sin_port);
+      |                ^
+3 errors generated.
