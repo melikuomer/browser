@@ -18,7 +18,7 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/zig-cache.sh"
-ZIG=$HOME/tools/zig/zig
+ZIG=${ZIG:-$(command -v zig || echo "$HOME/tools/zig/zig")}
 TOOL="python3 -I $ROOT/scripts/macos-tool.py"
 SOURCE=$ROOT/src/platform/macos/probe.c
 OUT=$ROOT/out/mac

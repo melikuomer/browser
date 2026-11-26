@@ -15,7 +15,8 @@
 #   LINUX_CC=gcc OPT="-O1 -g -fsanitize=address,undefined" STRIP= scripts/build-linux.sh asan
 #                                                    a sanitized build (unstripped)
 set -euo pipefail
-source "$HOME/tools/env.sh"
+# The build VM keeps its toolchains under ~/tools; anywhere else they are expected on PATH.
+if [ -f "$HOME/tools/env.sh" ]; then source "$HOME/tools/env.sh"; fi
 source "$(dirname "$0")/zig-cache.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/release-name.sh"

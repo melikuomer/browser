@@ -26,7 +26,8 @@
 # only build counter left). A measurement variant keeps the same versionCode, so either installs
 # over the other.
 set -euo pipefail
-source "$HOME/tools/env.sh"
+# The build VM keeps its toolchains under ~/tools; anywhere else they are expected on PATH.
+if [ -f "$HOME/tools/env.sh" ]; then source "$HOME/tools/env.sh"; fi
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/out
 VARIANT=

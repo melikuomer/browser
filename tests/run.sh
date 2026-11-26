@@ -7,7 +7,8 @@
 #                                                    suites are skipped (see below)
 # zig cc silently ignores -fsanitize=address, so sanitized runs need gcc.
 set -euo pipefail
-source "$HOME/tools/env.sh"
+# The build VM keeps its toolchains under ~/tools; anywhere else they are expected on PATH.
+if [ -f "$HOME/tools/env.sh" ]; then source "$HOME/tools/env.sh"; fi
 source "$(dirname "$0")/../scripts/zig-cache.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BUILD=$ROOT/out/host${SANITIZE:+-sanitized}

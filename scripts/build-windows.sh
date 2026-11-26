@@ -11,7 +11,8 @@
 #                                      The commit is also the label in the user agent and --help.
 #                                      Any other label is a working copy for tools.
 set -euo pipefail
-source "$HOME/tools/env.sh"
+# The build VM keeps its toolchains under ~/tools; anywhere else they are expected on PATH.
+if [ -f "$HOME/tools/env.sh" ]; then source "$HOME/tools/env.sh"; fi
 source "$(dirname "$0")/zig-cache.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/release-name.sh"
@@ -23,7 +24,7 @@ if [ "$LABEL" = release ]; then
     LABEL=$(release_commit)
 fi
 OPT=${OPT:--O2}
-ZIG=$HOME/tools/zig/zig
+ZIG=${ZIG:-$(command -v zig || echo "$HOME/tools/zig/zig")}
 OUT=$ROOT/out/windows
 QJS=$ROOT/vendor/quickjs-ng
 C=$ROOT/src/c
@@ -41,7 +42,10 @@ for name in quickjs libregexp libunicode dtoa; do
 done
 # The prelude and its modules as C data, in the order browser.c lists them.
 echo "== embedding src/js"
-python3 - "$ROOT/src/js" "$OUT/embedded_js.c" <<'PYTHON'
+# On Windows "python3" is often the Microsoft Store stub that only opens the Store, so fall
+# back to "python" when python3 cannot run a script.
+PYTHON=${PYTHON:-$(python3 -c "" >/dev/null 2>&1 && echo python3 || echo python)}
+"$PYTHON" - "$ROOT/src/js" "$OUT/embedded_js.c" <<'PYTHON'
 import os
 import sys
 source_directory, output_path = sys.argv[1], sys.argv[2]
